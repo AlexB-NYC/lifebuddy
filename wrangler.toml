@@ -1,0 +1,8 @@
+name = "lifebuddy"
+compatibility_date = "2026-05-13"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lifebuddy_db"
+database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"

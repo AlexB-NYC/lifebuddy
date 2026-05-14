@@ -1,0 +1,16 @@
+:root {
+  color-scheme: dark;
+
+  --color-bg: #0b1020;
+  --color-surface: #121a2f;
+  --color-surface-strong: #18233d;
+  --color-text: #f4f7fb;
+  --color-muted: #95a3b8;
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-accent: #38bdf8;
+  --color-accent-2: #f59e0b;
+
+  --radius-lg: 24px;
+  --shadow-soft: 0 24px 80px rgba(0, 0, 0, 0.35);
+  --space-page: clamp(1rem, 4vw, 3rem);
+}
