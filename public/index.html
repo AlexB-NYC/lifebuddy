@@ -8,13 +8,64 @@
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-  <main class="app-shell">
-    <section class="hero-card">
-      <p class="eyebrow">LifeBuddy</p>
-      <h1>Your life organizer is coming online.</h1>
-      <p>Dashboard, To-Do, Calendar, Nutrition, and Project Manager modules are being scaffolded.</p>
-    </section>
-  </main>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Primary">
+      <div class="brand">
+        <p class="brand__eyebrow">LifeBuddy</p>
+        <h1 class="brand__title">Dashboard</h1>
+      </div>
+      <nav class="nav" aria-label="Main modules">
+        <button class="nav__item is-active" type="button">Dashboard</button>
+        <button class="nav__item" type="button" disabled>Calendar</button>
+        <button class="nav__item" type="button" disabled>Nutrition</button>
+        <button class="nav__item" type="button" disabled>Project Manager</button>
+      </nav>
+      <p class="sidebar__meta">MVP phase · Auth coming next milestone</p>
+    </aside>
+
+    <main class="main" id="app-root">
+      <header class="page-header card">
+        <p class="page-header__eyebrow">Welcome back</p>
+        <h2>Organize your day with clarity</h2>
+        <p>Track tasks now and expand into calendar, nutrition, and project planning as LifeBuddy grows.</p>
+      </header>
+
+      <section class="summary-grid" aria-label="Summary metrics">
+        <article class="summary-card card"><h3>Active To-Dos</h3><p class="summary-value" id="summary-active">—</p></article>
+        <article class="summary-card card"><h3>Due Soon</h3><p class="summary-value" id="summary-due-soon">—</p></article>
+        <article class="summary-card card"><h3>Completed</h3><p class="summary-value" id="summary-completed">—</p></article>
+        <article class="summary-card card placeholder"><h3>Calendar</h3><p>Coming soon</p></article>
+        <article class="summary-card card placeholder"><h3>Nutrition</h3><p>Coming soon</p></article>
+        <article class="summary-card card placeholder"><h3>Project Manager</h3><p>Coming soon</p></article>
+      </section>
+
+      <section class="todo-panel card" aria-labelledby="todo-panel-title">
+        <div class="todo-panel__head">
+          <h3 id="todo-panel-title">To-Do Planner</h3>
+          <div class="todo-filters" role="tablist" aria-label="To-Do filters">
+            <button type="button" class="filter-btn is-active" data-filter="all">All</button>
+            <button type="button" class="filter-btn" data-filter="active">Active</button>
+            <button type="button" class="filter-btn" data-filter="completed">Completed</button>
+          </div>
+        </div>
+
+        <form id="todo-form" class="todo-form" novalidate>
+          <label>Name <input type="text" name="name" required maxlength="200" placeholder="e.g. Plan Friday goals"></label>
+          <label>Description <textarea name="description" rows="2" maxlength="1000" placeholder="Optional notes"></textarea></label>
+          <div class="todo-form__row">
+            <label>Do on <input type="datetime-local" name="do_at"></label>
+            <label>Due by <input type="datetime-local" name="due_at"></label>
+          </div>
+          <label>Project <input type="text" name="project" maxlength="120" placeholder="Optional project"></label>
+          <button class="btn-primary" type="submit">Add To-Do</button>
+          <p class="form-message" id="todo-form-message" aria-live="polite"></p>
+        </form>
+
+        <div class="todo-states" id="todo-status" aria-live="polite"></div>
+        <ul id="todo-list" class="todo-list" aria-label="To-Do items"></ul>
+      </section>
+    </main>
+  </div>
 
   <script type="module" src="/js/app.js"></script>
 </body>
