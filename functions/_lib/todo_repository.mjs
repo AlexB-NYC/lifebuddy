@@ -1,0 +1,196 @@
+const TODO_FIELDS = `
+  id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
+  created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed
+`;
+
+export function has_db(env = {}) {
+  return !!env.DB;
+}
+
+export function normalize_todo(row) {
+  if (!row) return null;
+  const title = row.title || row.name || '';
+  const status = row.status || (row.completed ? 'done' : 'open');
+  const due_date = row.due_date || (row.due_at ? String(row.due_at).slice(0, 10) : null);
+
+  return {
+    ...row,
+    user_id: row.user_id || 'default',
+    title,
+    notes: row.notes ?? row.description ?? null,
+    status,
+    priority: row.priority || 'normal',
+    due_date,
+    due_time: row.due_time || null,
+    timezone: row.timezone || 'America/Los_Angeles',
+    source: row.source || 'web',
+    raw_input: row.raw_input || null,
+    name: row.name || title,
+    description: row.description ?? row.notes ?? null,
+    completed: row.completed ?? (status === 'done' ? 1 : 0),
+  };
+}
+
+export async function create_todo(db, todo) {
+  const completed = todo.status === 'done' ? 1 : 0;
+  const name = todo.name || todo.title;
+  const description = todo.description ?? todo.notes ?? null;
+  const due_at = todo.due_at ?? todo.due_date ?? null;
+  const do_at = todo.do_at ?? null;
+
+  await db.prepare(`
+    INSERT INTO todos (
+      id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
+      created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+  `).bind(
+    todo.id,
+    todo.user_id,
+    todo.title,
+    todo.notes ?? null,
+    todo.status || 'open',
+    todo.priority || 'normal',
+    todo.due_date ?? null,
+    todo.due_time ?? null,
+    todo.timezone || 'America/Los_Angeles',
+    todo.source || 'api',
+    todo.raw_input ?? null,
+    todo.created_at,
+    todo.updated_at,
+    todo.completed_at ?? null,
+    name,
+    description,
+    due_at,
+    do_at,
+    todo.project ?? null,
+    completed,
+  ).run();
+
+  return normalize_todo(todo);
+}
+
+export async function get_todo(db, todo_id, user_id = null) {
+  const sql = user_id
+    ? `SELECT ${TODO_FIELDS} FROM todos WHERE id = ?1 AND user_id = ?2`
+    : `SELECT ${TODO_FIELDS} FROM todos WHERE id = ?1`;
+  const stmt = user_id ? db.prepare(sql).bind(todo_id, user_id) : db.prepare(sql).bind(todo_id);
+  return normalize_todo(await stmt.first());
+}
+
+export async function list_todos(db, filters = {}) {
+  const clauses = [];
+  const binds = [];
+
+  if (filters.user_id) {
+    clauses.push(`user_id = ?${binds.length + 1}`);
+    binds.push(filters.user_id);
+  }
+  if (filters.status) {
+    clauses.push(`status = ?${binds.length + 1}`);
+    binds.push(filters.status);
+  }
+  if (filters.due_date) {
+    clauses.push(`due_date = ?${binds.length + 1}`);
+    binds.push(filters.due_date);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const result = await db.prepare(`
+    SELECT ${TODO_FIELDS}
+    FROM todos
+    ${where}
+    ORDER BY
+      due_date IS NULL ASC,
+      due_date ASC,
+      due_time IS NULL ASC,
+      due_time ASC,
+      created_at ASC
+    LIMIT 100
+  `).bind(...binds).all();
+
+  return (result.results || []).map(normalize_todo);
+}
+
+export async function update_todo(db, todo_id, updates, user_id = null) {
+  const current = await get_todo(db, todo_id, user_id);
+  if (!current) return null;
+
+  const next = normalize_todo({ ...current, ...updates });
+  if (Object.prototype.hasOwnProperty.call(updates, 'status')) {
+    next.completed = next.status === 'done' ? 1 : 0;
+    if (next.status === 'done' && !next.completed_at) next.completed_at = new Date().toISOString();
+    if (next.status !== 'done') next.completed_at = null;
+  }
+  next.updated_at = updates.updated_at || new Date().toISOString();
+
+  await db.prepare(`
+    UPDATE todos
+    SET title = ?2, notes = ?3, status = ?4, priority = ?5, due_date = ?6, due_time = ?7,
+        timezone = ?8, source = ?9, raw_input = ?10, updated_at = ?11, completed_at = ?12,
+        name = ?13, description = ?14, due_at = ?15, do_at = ?16, project = ?17, completed = ?18
+    WHERE id = ?1
+  `).bind(
+    todo_id,
+    next.title,
+    next.notes ?? null,
+    next.status,
+    next.priority,
+    next.due_date ?? null,
+    next.due_time ?? null,
+    next.timezone,
+    next.source,
+    next.raw_input ?? null,
+    next.updated_at,
+    next.completed_at ?? null,
+    next.name || next.title,
+    next.description ?? next.notes ?? null,
+    next.due_at ?? next.due_date ?? null,
+    next.do_at ?? null,
+    next.project ?? null,
+    next.completed ? 1 : 0,
+  ).run();
+
+  return get_todo(db, todo_id, user_id);
+}
+
+export async function upsert_user_identity(db, identity) {
+  await db.prepare(`
+    INSERT INTO user_identities (id, user_id, provider, external_user_id, display_name, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    ON CONFLICT(provider, external_user_id) DO UPDATE SET
+      user_id = excluded.user_id,
+      display_name = excluded.display_name,
+      updated_at = excluded.updated_at
+  `).bind(
+    identity.id,
+    identity.user_id,
+    identity.provider,
+    identity.external_user_id,
+    identity.display_name ?? null,
+    identity.created_at,
+    identity.updated_at,
+  ).run();
+}
+
+export async function has_processed_message(db, provider, external_message_id) {
+  if (!external_message_id) return false;
+  const row = await db.prepare(`
+    SELECT id FROM processed_messages
+    WHERE provider = ?1 AND external_message_id = ?2
+  `).bind(provider, external_message_id).first();
+  return !!row;
+}
+
+export async function mark_processed_message(db, message) {
+  if (!message.external_message_id) return;
+  await db.prepare(`
+    INSERT OR IGNORE INTO processed_messages (id, provider, external_message_id, processed_at)
+    VALUES (?1, ?2, ?3, ?4)
+  `).bind(
+    crypto.randomUUID(),
+    message.channel,
+    message.external_message_id,
+    new Date().toISOString(),
+  ).run();
+}
