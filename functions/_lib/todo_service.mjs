@@ -1,0 +1,170 @@
+import { add_days_to_date_string, get_app_timezone, to_local_date_string } from './date_utils.mjs';
+import { parse_todo_input } from './todo_parser.mjs';
+import {
+  create_todo,
+  has_processed_message,
+  list_todos,
+  mark_processed_message,
+  update_todo,
+  upsert_user_identity,
+} from './todo_repository.mjs';
+
+const MAX_MESSAGE_LENGTH = 2000;
+
+function default_user_id(env = {}) {
+  return env.DEFAULT_USER_ID || 'default';
+}
+
+function allowed_telegram_ids(env = {}) {
+  return String(env.TELEGRAM_ALLOWED_USER_IDS || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+export function is_authorized_message(message, env = {}) {
+  if (message.channel !== 'telegram') return true;
+  const allowed = allowed_telegram_ids(env);
+  return allowed.length === 0 || allowed.includes(String(message.external_user_id));
+}
+
+function help_text() {
+  return [
+    'Lifebuddy turns your messages into todos.',
+    '',
+    'Examples:',
+    '- remind me to pay rent Friday',
+    '- call the dentist tomorrow morning',
+    '- list',
+    '- list today',
+    '- done 1',
+    '- delete 1',
+  ].join('\n');
+}
+
+function format_due(todo) {
+  if (!todo.due_date && !todo.due_time) return '';
+  return ` (${[todo.due_date, todo.due_time].filter(Boolean).join(' ')})`;
+}
+
+function format_todo_list(todos, empty_text = 'No open todos.') {
+  if (!todos.length) return empty_text;
+  return todos.map((todo, index) => `${index + 1}. ${todo.title}${format_due(todo)}`).join('\n');
+}
+
+function parse_number_arg(text) {
+  const match = text.match(/^(?:\/?done|\/?delete)\s+(\d+)\s*$/i);
+  return match ? Number(match[1]) : null;
+}
+
+function command_kind(text) {
+  const normalized = text.trim().toLowerCase();
+  if (normalized === '/start') return 'start';
+  if (normalized === '/help' || normalized === 'help') return 'help';
+  if (normalized === 'list' || normalized === '/list') return 'list';
+  if (normalized === 'list today' || normalized === '/today') return 'today';
+  if (normalized === 'list tomorrow' || normalized === '/tomorrow') return 'tomorrow';
+  if (/^\/?done(?:\s+\d+)?$/i.test(normalized)) return 'done';
+  if (/^\/?delete(?:\s+\d+)?$/i.test(normalized)) return 'delete';
+  return null;
+}
+
+async function run_list_command(db, user_id, filter, timezone, now) {
+  const filters = { user_id, status: 'open' };
+  const today = to_local_date_string(now, timezone);
+  if (filter === 'today') filters.due_date = today;
+  if (filter === 'tomorrow') filters.due_date = add_days_to_date_string(today, 1);
+  const todos = await list_todos(db, filters);
+  if (filter === 'today') return { text: format_todo_list(todos, 'No open todos due today.') };
+  if (filter === 'tomorrow') return { text: format_todo_list(todos, 'No open todos due tomorrow.') };
+  return { text: format_todo_list(todos) };
+}
+
+async function run_numbered_update(db, user_id, text, status) {
+  const index = parse_number_arg(text);
+  if (!index) return { text: status === 'done' ? 'Use done 1 to complete a todo.' : 'Use delete 1 to cancel a todo.' };
+  const todos = await list_todos(db, { user_id, status: 'open' });
+  const todo = todos[index - 1];
+  if (!todo) return { text: `Todo ${index} was not found in the open list.` };
+
+  const updated = await update_todo(db, todo.id, {
+    status,
+    updated_at: new Date().toISOString(),
+    completed_at: status === 'done' ? new Date().toISOString() : todo.completed_at,
+  }, user_id);
+
+  if (status === 'done') return { text: `Done: ${updated.title}` };
+  return { text: `Cancelled: ${updated.title}` };
+}
+
+export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
+  if (!db) return { text: 'Todo storage is not configured.' };
+
+  const text = String(message?.text || '').trim();
+  if (!text) return { text: 'Send a todo or /help for examples.' };
+  if (text.length > MAX_MESSAGE_LENGTH) return { text: 'Message is too long. Please keep todos under 2000 characters.' };
+  if (!is_authorized_message(message, env)) return { text: 'Not authorized.' };
+
+  if (message.external_message_id && await has_processed_message(db, message.channel, message.external_message_id)) {
+    return { text: 'OK.' };
+  }
+
+  const user_id = default_user_id(env);
+  const timezone = get_app_timezone(env);
+  const received_at = message.received_at || now.toISOString();
+
+  if (message.channel === 'telegram') {
+    await upsert_user_identity(db, {
+      id: crypto.randomUUID(),
+      user_id,
+      provider: 'telegram',
+      external_user_id: String(message.external_user_id),
+      display_name: message.display_name || null,
+      created_at: received_at,
+      updated_at: now.toISOString(),
+    });
+  }
+
+  const command = command_kind(text);
+  let outgoing;
+
+  if (command === 'start' || command === 'help') {
+    outgoing = { text: help_text() };
+  } else if (command === 'list') {
+    outgoing = await run_list_command(db, user_id, 'all', timezone, now);
+  } else if (command === 'today') {
+    outgoing = await run_list_command(db, user_id, 'today', timezone, now);
+  } else if (command === 'tomorrow') {
+    outgoing = await run_list_command(db, user_id, 'tomorrow', timezone, now);
+  } else if (command === 'done') {
+    outgoing = await run_numbered_update(db, user_id, text, 'done');
+  } else if (command === 'delete') {
+    outgoing = await run_numbered_update(db, user_id, text, 'cancelled');
+  } else {
+    const parsed = parse_todo_input(text, { timezone, now });
+    if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
+
+    const created_at = now.toISOString();
+    const todo = await create_todo(db, {
+      id: crypto.randomUUID(),
+      user_id,
+      title: parsed.title,
+      notes: parsed.notes,
+      status: 'open',
+      priority: parsed.priority,
+      due_date: parsed.due_date,
+      due_time: parsed.due_time_label || parsed.due_time,
+      timezone,
+      source: message.channel,
+      raw_input: text,
+      created_at,
+      updated_at: created_at,
+      completed_at: null,
+    });
+
+    outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+  }
+
+  await mark_processed_message(db, message);
+  return outgoing;
+}

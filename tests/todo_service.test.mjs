@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeD1 } from './fake_d1.mjs';
+import { handle_incoming_message } from '../functions/_lib/todo_service.mjs';
+import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
+
+const env = {
+  DEFAULT_USER_ID: 'test-user',
+  APP_TIMEZONE: 'America/Los_Angeles',
+};
+
+const now = new Date('2026-06-07T12:00:00Z');
+
+function api_message(text, external_message_id = undefined) {
+  return {
+    channel: 'api',
+    external_user_id: 'api-user',
+    text,
+    received_at: now.toISOString(),
+    external_message_id,
+  };
+}
+
+test('creates todo from natural language', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({ db, env, message: api_message('remind me to pay rent Friday'), now });
+
+  assert.equal(response.text, 'Added: pay rent (2026-06-12)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos.length, 1);
+  assert.equal(todos[0].title, 'pay rent');
+  assert.equal(todos[0].due_date, '2026-06-12');
+});
+
+test('creates todo with no due date', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });
+
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'buy duct tape');
+  assert.equal(todos[0].due_date, null);
+});
+
+test('lists open todos and today todos', async () => {
+  const db = new FakeD1();
+  await create_todo(db, {
+    id: 'today',
+    user_id: 'test-user',
+    title: 'today task',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-07',
+    due_time: null,
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-07T01:00:00.000Z',
+    updated_at: '2026-06-07T01:00:00.000Z',
+    completed_at: null,
+  });
+  await create_todo(db, {
+    id: 'later',
+    user_id: 'test-user',
+    title: 'later task',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-08',
+    due_time: null,
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-07T02:00:00.000Z',
+    updated_at: '2026-06-07T02:00:00.000Z',
+    completed_at: null,
+  });
+
+  const list = await handle_incoming_message({ db, env, message: api_message('list'), now });
+  assert.match(list.text, /1\. today task/);
+  assert.match(list.text, /2\. later task/);
+
+  const today = await handle_incoming_message({ db, env, message: api_message('list today'), now });
+  assert.match(today.text, /today task/);
+  assert.doesNotMatch(today.text, /later task/);
+});
+
+test('marks todo done and cancels todo by deterministic open list order', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({ db, env, message: api_message('first task'), now });
+  await handle_incoming_message({ db, env, message: api_message('second task'), now });
+
+  const done = await handle_incoming_message({ db, env, message: api_message('done 1'), now });
+  assert.match(done.text, /Done: first task/);
+
+  const cancel = await handle_incoming_message({ db, env, message: api_message('delete 1'), now });
+  assert.match(cancel.text, /Cancelled: second task/);
+
+  const open = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(open.length, 0);
+});
+
+test('rejects unauthorized telegram users', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, TELEGRAM_ALLOWED_USER_IDS: '123' },
+    message: {
+      channel: 'telegram',
+      external_user_id: '456',
+      text: 'buy tape',
+      received_at: now.toISOString(),
+    },
+    now,
+  });
+
+  assert.equal(response.text, 'Not authorized.');
+  assert.equal(db.todos.size, 0);
+});
+
+test('prevents duplicate todos for duplicate messages', async () => {
+  const db = new FakeD1();
+  const message = api_message('buy duct tape', 'msg-1');
+
+  await handle_incoming_message({ db, env, message, now });
+  const duplicate = await handle_incoming_message({ db, env, message, now });
+
+  assert.equal(duplicate.text, 'OK.');
+  assert.equal(db.todos.size, 1);
+});
+
+test('repository uses prepared statements', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });
+
+  assert.ok(db.prepared_sql.length > 0);
+  assert.ok(db.prepared_sql.every((sql) => /\?1|\?/.test(sql) || /select/.test(sql.toLowerCase())));
+});
