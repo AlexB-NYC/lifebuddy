@@ -72,8 +72,9 @@ export async function onRequestPost(context) {
     due_at: clean_optional_text(body.due_at ?? parsed?.due_at) ?? clean_optional_text(body.due_date ?? parsed?.due_date) ?? null,
     do_at: clean_optional_text(body.do_at) ?? null,
     project: clean_optional_text(body.project) ?? null,
+    tags: body.tags ?? body.tag_names ?? parsed?.tags,
   };
 
-  await create_todo(context.env.DB, todo);
-  return json_response({ success: true, data: todo, error: null }, { status: 201 });
+  const created = await create_todo(context.env.DB, todo);
+  return json_response({ success: true, data: created, error: null }, { status: 201 });
 }

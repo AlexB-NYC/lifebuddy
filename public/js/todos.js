@@ -41,6 +41,25 @@ function todo_meta_tags(todo_item) {
   return _tags;
 }
 
+function todo_tag_names(todo_item) {
+  return (todo_item.tags || []).map((_tag) => _tag.name).filter(Boolean);
+}
+
+function render_tag_chips(todo_item) {
+  const _names = todo_tag_names(todo_item);
+  if (!_names.length) return null;
+
+  const _wrap = document.createElement('div');
+  _wrap.className = 'todo-tags';
+  _names.forEach((_name) => {
+    const _tag = document.createElement('span');
+    _tag.className = 'todo-tag';
+    _tag.textContent = _name;
+    _wrap.appendChild(_tag);
+  });
+  return _wrap;
+}
+
 function render_empty_state(show_completed) {
   const _list = document.getElementById('todo-list');
   const _item = document.createElement('li');
@@ -93,11 +112,37 @@ export function render_todos(store, on_after_change) {
       _li.appendChild(_desc);
     }
 
+    const _tag_chips = render_tag_chips(todo_item);
+    if (_tag_chips) _li.appendChild(_tag_chips);
+
     const _meta_wrap = document.createElement('div'); _meta_wrap.className = 'todo-meta';
     todo_meta_tags(todo_item).forEach((_text) => {
       const _tag = document.createElement('span'); _tag.className = 'tag'; _tag.textContent = _text; _meta_wrap.appendChild(_tag);
     });
     if (_meta_wrap.children.length) _li.appendChild(_meta_wrap);
+
+    const _tag_editor = document.createElement('div'); _tag_editor.className = 'todo-tag-editor';
+    const _tag_label = document.createElement('label'); _tag_label.textContent = 'Tags';
+    const _tag_input = document.createElement('input');
+    _tag_input.type = 'text';
+    _tag_input.maxLength = 240;
+    _tag_input.placeholder = 'Tags, comma separated';
+    _tag_input.value = todo_tag_names(todo_item).join(', ');
+    _tag_label.appendChild(_tag_input);
+    const _save_tags = document.createElement('button');
+    _save_tags.type = 'button';
+    _save_tags.className = 'btn-subtle';
+    _save_tags.textContent = 'Save tags';
+    _save_tags.addEventListener('click', async () => {
+      set_status('Updating tags...');
+      try {
+        await todo_api.update(todo_item.id, { tags: _tag_input.value });
+        await on_after_change();
+        set_status('Tags updated.');
+      } catch (_error) { set_status(_error.message); }
+    });
+    _tag_editor.append(_tag_label, _save_tags);
+    _li.appendChild(_tag_editor);
 
     _list.appendChild(_li);
   });
@@ -134,6 +179,7 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
       do_at: to_iso_or_null(String(_form_data.get('do_at') || '')),
       due_at: to_iso_or_null(String(_form_data.get('due_at') || '')),
       project: String(_form_data.get('project') || '').trim() || null,
+      tags: String(_form_data.get('tags') || '').trim() || null,
     };
 
     set_form_message('Creating to-do...');

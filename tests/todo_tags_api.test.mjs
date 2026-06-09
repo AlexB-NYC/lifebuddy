@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeD1 } from './fake_d1.mjs';
+import { onRequestGet as listTodos, onRequestPost as createTodo } from '../functions/api/todos/index.js';
+import { onRequestGet as getTodo, onRequestPatch as updateTodo } from '../functions/api/todos/[id].js';
+import { onRequestGet as listTags } from '../functions/api/tags/index.js';
+
+function json_request(url, body) {
+  return new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function env(db) {
+  return {
+    DB: db,
+    DEFAULT_USER_ID: 'test-user',
+    APP_TIMEZONE: 'America/Anchorage',
+  };
+}
+
+test('todo create/list/detail responses include tags', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'finish deck',
+      tags: 'ACME, errands',
+    }),
+    env: env(db),
+  });
+  const created_body = await create_response.json();
+
+  assert.equal(create_response.status, 201);
+  assert.deepEqual(created_body.data.tags.map((tag) => tag.name), ['ACME', 'errands']);
+
+  const list_response = await listTodos({
+    request: new Request('https://example.com/api/todos'),
+    env: env(db),
+  });
+  const list_body = await list_response.json();
+  assert.deepEqual(list_body.data[0].tags.map((tag) => tag.name), ['ACME', 'errands']);
+
+  const detail_response = await getTodo({
+    request: new Request(`https://example.com/api/todos/${created_body.data.id}`),
+    params: { id: created_body.data.id },
+    env: env(db),
+  });
+  const detail_body = await detail_response.json();
+  assert.deepEqual(detail_body.data.tags.map((tag) => tag.name), ['ACME', 'errands']);
+});
+
+test('todo update replaces tags only when tags are provided', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'finish deck',
+      tags: ['ACME', 'errands'],
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+
+  const title_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { name: 'finish deck draft' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const title_body = await title_response.json();
+  assert.deepEqual(title_body.data.tags.map((tag) => tag.name), ['ACME', 'errands']);
+
+  const tag_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { tags: 'home' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const tag_body = await tag_response.json();
+  assert.deepEqual(tag_body.data.tags.map((tag) => tag.name), ['home']);
+});
+
+test('tags endpoint lists auto-created tags', async () => {
+  const db = new FakeD1();
+  await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'finish deck',
+      tags: 'ACME, errands',
+    }),
+    env: env(db),
+  });
+
+  const response = await listTags({
+    request: new Request('https://example.com/api/tags'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.deepEqual(body.data.map((tag) => tag.slug), ['acme', 'errands']);
+});

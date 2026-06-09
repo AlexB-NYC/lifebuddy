@@ -13,9 +13,10 @@ V1 does not use paid LLM APIs and does not implement reminders, recurring todos,
 3. Create a D1 database for Lifebuddy.
 4. Open the D1 database console.
 5. Copy and run the SQL from `migrations/0001_initial_todos.sql`.
-6. Open the Lifebuddy Pages project settings.
-7. Add a D1 database binding with binding name `DB`.
-8. Select the D1 database you created.
+6. Copy and run the SQL from `migrations/0002_tags.sql`.
+7. Open the Lifebuddy Pages project settings.
+8. Add a D1 database binding with binding name `DB`.
+9. Select the D1 database you created.
 
 The binding name must be exactly `DB`.
 
@@ -128,11 +129,12 @@ Examples:
 - `I have a call tomorrow with GOAT at 7am, Alaska time`
 - `I have a call with Ex Machina at 3pm NY time`
 - `I have a call with Ex Machina at 3pm NY time, 11am Alaska time`
+- `finish deck by 10 a.m. on Thursday for the ACME project`
 
 Supported clock formats include:
 
 - `7am`, `7 am`, `7:00am`, `7:30 am`
-- `11am`, `3pm`, `3:15pm`
+- `10 a.m.`, `11am`, `3pm`, `3:15pm`
 - `15:00`
 - `noon`, `midnight`
 - `@ 7am`, `at 7am`, `by 5pm`, `due at 11am`
@@ -161,6 +163,19 @@ If a time has no date, Lifebuddy assumes today when the app-local time has not p
 Multiple equivalent time mentions are accepted. For example, `3pm NY time, 11am Alaska time` stores `11:00` in `America/Anchorage` and does not warn when both times resolve to the same instant. If multiple time mentions conflict, Lifebuddy uses the app-timezone candidate when present, otherwise the first candidate, and adds a parser warning.
 
 No D1 migration is required for date/time parser improvements. The parser uses the existing `due_date`, `due_time`, and dashboard-compatible `due_at` fields.
+
+## Tags
+
+Todos can have tags. The web UI accepts comma-separated tags when creating a todo and lets you replace tags on existing todo cards. Todo API responses include a `tags` array with `{ id, name, slug }` objects.
+
+Telegram-created todos can create tags from explicit trailing project phrases:
+
+- `finish deck by 10 a.m. on Thursday for the ACME project` creates tag `ACME`.
+- `finish deck for ACME project` creates tag `ACME`.
+- `finish deck for the such and such project` creates tag `such and such`.
+- `call Bob for advice` does not create a tag.
+
+Only explicit `for ... project` phrases are parsed into tags. The word `project` is removed from parser-created tag names, but manually entered tags are not globally stripped.
 
 ## Supported Commands
 
