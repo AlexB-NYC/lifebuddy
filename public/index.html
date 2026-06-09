@@ -42,27 +42,45 @@
       <section class="todo-panel card" aria-labelledby="todo-panel-title">
         <div class="todo-panel__head">
           <h3 id="todo-panel-title">To-Do Planner</h3>
-          <label class="todo-toggle">
-            <input type="checkbox" id="show-completed-toggle">
-            Show completed
-          </label>
-        </div>
-
-        <form id="todo-form" class="todo-form" novalidate>
-          <label>Name <input type="text" name="name" required maxlength="200" placeholder="e.g. Plan Friday goals"></label>
-          <label>Description <textarea name="description" rows="2" maxlength="1000" placeholder="Optional notes"></textarea></label>
-          <div class="todo-form__row">
-            <label>Do on <input type="datetime-local" name="do_at"></label>
-            <label>Due by <input type="datetime-local" name="due_at"></label>
+          <div class="todo-panel__controls">
+            <label class="todo-toggle">
+              <input type="checkbox" id="show-completed-toggle">
+              Show completed
+            </label>
+            <button class="btn-primary todo-add-task-button" type="button" id="open-task-modal">
+              <span aria-hidden="true">+</span>
+              Add Task
+            </button>
           </div>
-          <label>Project <input type="text" name="project" maxlength="120" placeholder="Optional project"></label>
-          <button class="btn-primary" type="submit">Add To-Do</button>
-          <p class="form-message" id="todo-form-message" aria-live="polite"></p>
-        </form>
+        </div>
 
         <div class="todo-states" id="todo-status" aria-live="polite"></div>
         <ul id="todo-list" class="todo-list" aria-label="To-Do items"></ul>
       </section>
+
+      <div class="modal-backdrop" id="task-modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+          <div class="modal-card__head">
+            <h3 id="task-modal-title">Add Task</h3>
+            <button class="modal-close" type="button" id="close-task-modal" aria-label="Close add task dialog">x</button>
+          </div>
+
+          <form id="todo-form" class="todo-form todo-form--modal" novalidate>
+            <label>Name <input type="text" name="name" required maxlength="200" placeholder="e.g. Plan Friday goals"></label>
+            <label>Description <textarea name="description" rows="2" maxlength="1000" placeholder="Optional notes"></textarea></label>
+            <div class="todo-form__row">
+              <label>Do on <input type="datetime-local" name="do_at"></label>
+              <label>Due by <input type="datetime-local" name="due_at"></label>
+            </div>
+            <label>Project <input type="text" name="project" maxlength="120" placeholder="Optional project"></label>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-task-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Add Task</button>
+            </div>
+            <p class="form-message" id="todo-form-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
     </main>
   </div>
 

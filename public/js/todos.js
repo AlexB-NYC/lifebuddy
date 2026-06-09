@@ -208,6 +208,41 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
   }
 
   const _form = document.getElementById('todo-form');
+  const _modal = document.getElementById('task-modal');
+  const _open_modal_button = document.getElementById('open-task-modal');
+  const _close_modal_button = document.getElementById('close-task-modal');
+  const _cancel_modal_button = document.getElementById('cancel-task-modal');
+  const _name_input = _form?.querySelector('input[name="name"]');
+
+  const _is_modal_open = () => _modal && !_modal.hidden;
+
+  const _open_modal = () => {
+    if (!_modal) return;
+    _modal.hidden = false;
+    document.body.classList.add('has-open-modal');
+    set_form_message('');
+    window.setTimeout(() => _name_input?.focus(), 0);
+  };
+
+  const _close_modal = ({ reset_form = false } = {}) => {
+    if (!_modal) return;
+    _modal.hidden = true;
+    document.body.classList.remove('has-open-modal');
+    set_form_message('');
+    if (reset_form) _form?.reset();
+    _open_modal_button?.focus();
+  };
+
+  _open_modal_button?.addEventListener('click', _open_modal);
+  _close_modal_button?.addEventListener('click', () => _close_modal());
+  _cancel_modal_button?.addEventListener('click', () => _close_modal());
+  _modal?.addEventListener('click', (_event) => {
+    if (_event.target === _modal) _close_modal();
+  });
+  document.addEventListener('keydown', (_event) => {
+    if (_event.key === 'Escape' && _is_modal_open()) _close_modal();
+  });
+
   _form.addEventListener('submit', async (_event) => {
     _event.preventDefault();
     const _form_data = new FormData(_form);
@@ -226,8 +261,9 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
     try {
       await todo_api.create(_payload);
       _form.reset();
-      set_form_message('To-do created.');
       await refresh_handler();
+      _close_modal();
+      set_status('Task created.');
     } catch (_error) {
       set_form_message(_error.message);
     }
