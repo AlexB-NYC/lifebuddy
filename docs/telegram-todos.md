@@ -36,7 +36,7 @@ Set these in the Lifebuddy Pages project dashboard. Do not commit real values.
 : MVP Lifebuddy user ID. Defaults to `default` when unset.
 
 `APP_TIMEZONE`
-: Timezone for parsing relative dates like today/tomorrow. Defaults to `America/Los_Angeles`.
+: Timezone for parsing relative dates and storing parsed times. Set this to `America/Anchorage` for the current Lifebuddy deployment. The code defaults to `America/Los_Angeles` if unset.
 
 ## Telegram BotFather Setup
 
@@ -116,6 +116,52 @@ curl -X POST http://localhost:8788/api/telegram/webhook \
   }'
 ```
 
+## Date And Time Parsing
+
+The parser is deterministic and uses `APP_TIMEZONE` as the destination timezone. Parsed `due_date` values are stored as `YYYY-MM-DD` in `APP_TIMEZONE`, and explicit parsed `due_time` values are stored as `HH:mm` in `APP_TIMEZONE`.
+
+Examples:
+
+- `remind me to pay rent Friday`
+- `call the dentist tomorrow morning`
+- `Call GOAT at 7am tomorrow morning`
+- `I have a call tomorrow with GOAT at 7am, Alaska time`
+- `I have a call with Ex Machina at 3pm NY time`
+- `I have a call with Ex Machina at 3pm NY time, 11am Alaska time`
+
+Supported clock formats include:
+
+- `7am`, `7 am`, `7:00am`, `7:30 am`
+- `11am`, `3pm`, `3:15pm`
+- `15:00`
+- `noon`, `midnight`
+- `@ 7am`, `at 7am`, `by 5pm`, `due at 11am`
+
+Supported date formats include:
+
+- `today`, `tomorrow`, `tonight`
+- `Friday`, `this Friday`, `next Friday`
+- `Monday morning`, `tomorrow morning`, `tomorrow afternoon`, `tomorrow evening`
+- `June 12`, `Jun 12`, `June 12th`
+- `6/12`, `6/12/2026`, `2026-06-12`
+
+Supported timezone aliases:
+
+- Alaska: `Alaska time`, `AK time`, `AK`, `AKST`, `AKDT`, `Anchorage time`
+- New York/Eastern: `NY time`, `NYC time`, `New York time`, `Eastern time`, `ET`, `EST`, `EDT`
+- Pacific: `Pacific time`, `PT`, `PST`, `PDT`, `LA time`, `Los Angeles time`
+- Central: `Central time`, `CT`
+- Mountain: `Mountain time`, `MT`
+- UTC/GMT: `UTC`, `GMT`
+
+If a time includes a source timezone, Lifebuddy interprets that local source date/time and converts it to `APP_TIMEZONE` using IANA timezone rules. For example, with `APP_TIMEZONE=America/Anchorage`, `3pm NY time` is stored as `11:00` during US daylight saving time.
+
+If a time has no date, Lifebuddy assumes today when the app-local time has not passed yet. If that time has already passed, it assumes tomorrow and adds a parser warning.
+
+Multiple equivalent time mentions are accepted. For example, `3pm NY time, 11am Alaska time` stores `11:00` in `America/Anchorage` and does not warn when both times resolve to the same instant. If multiple time mentions conflict, Lifebuddy uses the app-timezone candidate when present, otherwise the first candidate, and adds a parser warning.
+
+No D1 migration is required for date/time parser improvements. The parser uses the existing `due_date`, `due_time`, and dashboard-compatible `due_at` fields.
+
 ## Supported Commands
 
 - `/start`
@@ -138,6 +184,7 @@ Numbered `done` and `delete` actions use the current deterministic open-list ord
 - No email intake.
 - Simple single-user mapping through `DEFAULT_USER_ID`.
 - Duplicate Telegram retries do not create duplicate todos, but duplicate responses are not replayed exactly.
+- Date/time parsing is deterministic and intentionally limited to supported phrases and timezone aliases.
 
 ## Future Adapter Plan
 

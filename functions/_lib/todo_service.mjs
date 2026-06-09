@@ -153,13 +153,14 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       status: 'open',
       priority: parsed.priority,
       due_date: parsed.due_date,
-      due_time: parsed.due_time_label || parsed.due_time,
+      due_time: parsed.due_time || parsed.due_time_label,
       timezone,
       source: message.channel,
       raw_input: text,
       created_at,
       updated_at: created_at,
       completed_at: null,
+      due_at: parsed.due_at,
     });
 
     outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
