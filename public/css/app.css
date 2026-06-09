@@ -39,9 +39,12 @@ input, textarea { width: 100%; border-radius: var(--radius-sm); border: 1px soli
 .todo-item--completed .todo-item__name { text-decoration: line-through; color: var(--color-muted); }
 .todo-meta { margin-top: .55rem; display: flex; gap: .4rem; flex-wrap: wrap; }
 .tag { font-size: .76rem; border: 1px solid var(--color-border); border-radius: 999px; padding: .18rem .55rem; color: var(--color-muted); }
-.todo-tags { margin-top: .55rem; display: flex; gap: .4rem; flex-wrap: wrap; }
-.todo-tag { font-size: .76rem; border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; padding: .18rem .55rem; color: var(--color-text); background: rgba(76, 201, 240, .12); }
-.todo-tag-editor { margin-top: .7rem; display: grid; gap: .5rem; grid-template-columns: 1fr; align-items: end; }
+.todo-tags { margin-top: .55rem; display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.todo-tag { position: relative; font-size: .76rem; border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; padding: .18rem .55rem; color: var(--color-text); background: rgba(76, 201, 240, .12); }
+.todo-tag__remove { position: absolute; top: -.38rem; right: -.35rem; display: none; width: .95rem; height: .95rem; border: 1px solid rgba(202, 216, 237, .35); border-radius: 999px; background: var(--color-surface-2); color: var(--color-accent); font-size: .7rem; line-height: .8rem; padding: 0; cursor: pointer; }
+.todo-tag:hover .todo-tag__remove, .todo-tag:focus-within .todo-tag__remove { display: grid; place-items: center; }
+.todo-add-tag { border: 0; background: transparent; color: var(--color-accent); padding: .18rem 0; font: inherit; font-size: .82rem; font-style: italic; text-decoration: underline; cursor: pointer; }
+.todo-add-tag-input { width: 9rem; max-width: 55vw; padding: .28rem .45rem; font-size: .82rem; }
 .todo-actions { display: flex; gap: .4rem; }
 .btn-subtle { background: transparent; color: var(--color-muted); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: .35rem .5rem; cursor: pointer; }
 .btn-danger { border-color: rgba(251,113,133,.45); color: #fecdd3; }
@@ -52,5 +55,4 @@ input, textarea { width: 100%; border-radius: var(--radius-sm); border: 1px soli
   .sidebar { display: grid; align-content: start; gap: var(--space-4); }
   .main { padding: var(--space-4); }
   .todo-form__row { grid-template-columns: repeat(2, 1fr); }
-  .todo-tag-editor { grid-template-columns: minmax(0, 1fr) auto; }
 }

@@ -153,7 +153,7 @@ test('handles UTC conversion date rollover into app timezone', () => {
   assert.equal(parsed.source_timezone, 'UTC');
 });
 
-test('extracts trailing project phrase as tag and preserves exact time parsing', () => {
+test('extracts final for phrase as tag and preserves exact time parsing', () => {
   const parsed = parse_todo_input('finish deck by 10 a.m. on Thursday for the ACME project', alaska_options);
   assert.equal(parsed.title, 'finish deck');
   assert.equal(parsed.due_date, '2026-06-11');
@@ -161,18 +161,39 @@ test('extracts trailing project phrase as tag and preserves exact time parsing',
   assert.deepEqual(parsed.tags, ['ACME']);
 });
 
-test('extracts simple project tag phrases', () => {
-  const acme = parse_todo_input('finish deck for ACME project', alaska_options);
-  assert.equal(acme.title, 'finish deck');
-  assert.deepEqual(acme.tags, ['ACME']);
+test('extracts simple final for tag phrases', () => {
+  const workout = parse_todo_input('finish workout plan for personal fitness', alaska_options);
+  assert.equal(workout.title, 'finish workout plan');
+  assert.deepEqual(workout.tags, ['personal fitness']);
 
-  const phrase = parse_todo_input('finish deck for the such and such project', alaska_options);
-  assert.equal(phrase.title, 'finish deck');
-  assert.deepEqual(phrase.tags, ['such and such']);
+  const mountaineering = parse_todo_input('prep gear list for mountaineering project', alaska_options);
+  assert.equal(mountaineering.title, 'prep gear list');
+  assert.deepEqual(mountaineering.tags, ['mountaineering']);
+
+  const planning = parse_todo_input('draft notes for project planning', alaska_options);
+  assert.equal(planning.title, 'draft notes');
+  assert.deepEqual(planning.tags, ['project planning']);
 });
 
-test('does not tag non-project for phrases', () => {
+test('extracts non-project final for phrases as tags', () => {
   const parsed = parse_todo_input('call Bob for advice', alaska_options);
-  assert.equal(parsed.title, 'call Bob for advice');
-  assert.deepEqual(parsed.tags, []);
+  assert.equal(parsed.title, 'call Bob');
+  assert.deepEqual(parsed.tags, ['advice']);
+});
+
+test('uses final standalone for as tag delimiter', () => {
+  const parsed = parse_todo_input('GOAT executive team call at 7am for GOAT', alaska_options);
+  assert.equal(parsed.title, 'GOAT executive team call');
+  assert.equal(parsed.due_time, '07:00');
+  assert.deepEqual(parsed.tags, ['GOAT']);
+});
+
+test('does not match for inside other words', () => {
+  const forecast = parse_todo_input('forecast review tomorrow', alaska_options);
+  assert.equal(forecast.title, 'forecast review');
+  assert.deepEqual(forecast.tags, []);
+
+  const before = parse_todo_input('check notes before lunch', alaska_options);
+  assert.equal(before.title, 'check notes before lunch');
+  assert.deepEqual(before.tags, []);
 });

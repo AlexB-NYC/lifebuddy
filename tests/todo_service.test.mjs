@@ -74,6 +74,22 @@ test('creates todo tags from project phrase', async () => {
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['ACME']);
 });
 
+test('creates todo tags from final for phrase without project keyword', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: api_message('GOAT executive team call at 7am for GOAT'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: GOAT executive team call (2026-06-08 07:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'GOAT executive team call');
+  assert.equal(todos[0].due_time, '07:00');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
 test('lists open todos and today todos', async () => {
   const db = new FakeD1();
   await create_todo(db, {

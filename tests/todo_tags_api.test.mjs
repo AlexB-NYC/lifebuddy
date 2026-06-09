@@ -79,6 +79,41 @@ test('todo update replaces tags only when tags are provided', async () => {
   assert.deepEqual(tag_body.data.tags.map((tag) => tag.name), ['home']);
 });
 
+test('todo update deduplicates added tags and can remove one association', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'finish deck',
+      tags: ['ACME'],
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+
+  const duplicate_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { tags: ['ACME', 'acme', 'errands'] }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const duplicate_body = await duplicate_response.json();
+  assert.deepEqual(duplicate_body.data.tags.map((tag) => tag.name), ['ACME', 'errands']);
+
+  const remove_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { tags: ['errands'] }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const remove_body = await remove_response.json();
+  assert.deepEqual(remove_body.data.tags.map((tag) => tag.name), ['errands']);
+
+  const tags_response = await listTags({
+    request: new Request('https://example.com/api/tags'),
+    env: env(db),
+  });
+  const tags_body = await tags_response.json();
+  assert.deepEqual(tags_body.data.map((tag) => tag.slug), ['acme', 'errands']);
+});
+
 test('tags endpoint lists auto-created tags', async () => {
   const db = new FakeD1();
   await createTodo({
