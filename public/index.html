@@ -42,11 +42,10 @@
       <section class="todo-panel card" aria-labelledby="todo-panel-title">
         <div class="todo-panel__head">
           <h3 id="todo-panel-title">To-Do Planner</h3>
-          <div class="todo-filters" role="tablist" aria-label="To-Do filters">
-            <button type="button" class="filter-btn is-active" data-filter="all">All</button>
-            <button type="button" class="filter-btn" data-filter="active">Active</button>
-            <button type="button" class="filter-btn" data-filter="completed">Completed</button>
-          </div>
+          <label class="todo-toggle">
+            <input type="checkbox" id="show-completed-toggle">
+            Show completed
+          </label>
         </div>
 
         <form id="todo-form" class="todo-form" novalidate>
