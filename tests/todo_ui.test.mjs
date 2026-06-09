@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { format_time_remaining } from '../public/js/date_utils.js';
 import { create_todo_store, visible_todo_items } from '../public/js/todos.js';
 
 function with_local_storage(storage, callback) {
@@ -40,4 +41,33 @@ test('visible todo items include completed items only when enabled', () => {
 
   assert.deepEqual(visible_todo_items({ items, show_completed: false }).map((todo) => todo.id), ['active']);
   assert.deepEqual(visible_todo_items({ items, show_completed: true }).map((todo) => todo.id), ['active', 'done']);
+});
+
+function minutes_from_now(now, minutes) {
+  return new Date(now.getTime() + minutes * 60000).toISOString();
+}
+
+test('formats countdowns with human-readable units', () => {
+  const now = new Date('2026-06-09T12:00:00.000Z');
+
+  assert.equal(format_time_remaining(minutes_from_now(now, 12), now), '12 minutes');
+  assert.equal(format_time_remaining(minutes_from_now(now, 2 * 60 + 35), now), '2 hours, 35 minutes');
+  assert.equal(format_time_remaining(minutes_from_now(now, 3 * 24 * 60 + 12 * 60 + 5), now), '3 days, 12 hours, 5 minutes');
+  assert.equal(format_time_remaining(minutes_from_now(now, 64 * 24 * 60 + 3 * 60 + 8), now), '2 months, 4 days, 3 hours, 8 minutes');
+  assert.equal(format_time_remaining(minutes_from_now(now, 431 * 24 * 60), now), '1 year, 2 months, 6 days');
+});
+
+test('formats due-now and overdue countdown states', () => {
+  const now = new Date('2026-06-09T12:00:00.000Z');
+
+  assert.equal(format_time_remaining(minutes_from_now(now, 0.5), now), 'Due now');
+  assert.equal(format_time_remaining(minutes_from_now(now, -14), now), 'Overdue by 14 minutes');
+  assert.equal(format_time_remaining(minutes_from_now(now, -(2 * 24 * 60 + 3 * 60)), now), 'Overdue by 2 days, 3 hours');
+});
+
+test('omits countdowns for missing or invalid due dates', () => {
+  const now = new Date('2026-06-09T12:00:00.000Z');
+
+  assert.equal(format_time_remaining(null, now), null);
+  assert.equal(format_time_remaining('not-a-date', now), null);
 });

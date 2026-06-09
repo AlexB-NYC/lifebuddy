@@ -1,10 +1,8 @@
-import { render_summary } from './dashboard.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
 
 const todo_store = create_todo_store();
 
 function render_current() {
-  render_summary(todo_store.items);
   render_todos(todo_store, refresh);
 }
 
