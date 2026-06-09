@@ -114,6 +114,26 @@ test('todo update deduplicates added tags and can remove one association', async
   assert.deepEqual(tags_body.data.map((tag) => tag.slug), ['acme', 'errands']);
 });
 
+test('todo update splits comma-separated tag names inside arrays', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'run',
+      tags: ['conditioning'],
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+
+  const update_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { tags: ['conditioning', 'running, mobility'] }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const update_body = await update_response.json();
+  assert.deepEqual(update_body.data.tags.map((tag) => tag.name), ['conditioning', 'mobility', 'running']);
+});
+
 test('tags endpoint lists auto-created tags', async () => {
   const db = new FakeD1();
   await createTodo({

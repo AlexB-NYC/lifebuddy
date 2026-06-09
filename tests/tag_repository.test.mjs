@@ -15,6 +15,8 @@ test('normalizes and slugifies tag names', () => {
   assert.equal(normalize_tag_name('  #"ACME Project"  '), 'ACME Project');
   assert.equal(slugify_tag_name('ACME Project'), 'acme-project');
   assert.deepEqual(parse_tag_names(' ACME, #errands, acme '), ['ACME', 'errands']);
+  assert.deepEqual(parse_tag_names(['conditioning, running', 'running']), ['conditioning', 'running']);
+  assert.deepEqual(parse_tag_names('mountaineering project, conditioning', { strip_trailing_project: true }), ['mountaineering', 'conditioning']);
 });
 
 test('ensures tags with stable first-created casing', async () => {

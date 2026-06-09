@@ -8,6 +8,7 @@ import {
   weekday_date,
   WEEKDAYS,
 } from './date_utils.mjs';
+import { parse_tag_names } from './tag_repository.mjs';
 
 const PREFIX_PATTERNS = [
   /^remind me to\s+/i,
@@ -100,10 +101,10 @@ function extract_for_tag(input) {
   const raw_tag = input.slice(match.index + match[0].length);
   if (!raw_tag.trim()) return { text: input, tags: [] };
 
-  const tag_name = cleanup_tag_fragment(raw_tag);
+  const tag_names = parse_tag_names(cleanup_tag_fragment(raw_tag), { strip_trailing_project: true });
   return {
     text: clean_spaces(input.slice(0, match.index)),
-    tags: tag_name ? [tag_name] : [],
+    tags: tag_names,
   };
 }
 
