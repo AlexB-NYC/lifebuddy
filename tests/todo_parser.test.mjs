@@ -188,6 +188,35 @@ test('uses final standalone for as tag delimiter', () => {
   assert.deepEqual(parsed.tags, ['GOAT']);
 });
 
+test('splits comma-separated final for tags', () => {
+  const spaced = parse_todo_input('Run at 9:30am for conditioning, running', alaska_options);
+  assert.equal(spaced.title, 'Run');
+  assert.equal(spaced.due_time, '09:30');
+  assert.deepEqual(spaced.tags, ['conditioning', 'running']);
+
+  const compact = parse_todo_input('Run at 9:30am for conditioning,running', alaska_options);
+  assert.deepEqual(compact.tags, ['conditioning', 'running']);
+
+  const extra_spaces = parse_todo_input('Run at 9:30am for conditioning,   running', alaska_options);
+  assert.deepEqual(extra_spaces.tags, ['conditioning', 'running']);
+
+  const trailing = parse_todo_input('Run at 9:30am for conditioning, running,', alaska_options);
+  assert.deepEqual(trailing.tags, ['conditioning', 'running']);
+});
+
+test('keeps single final for tag behavior', () => {
+  const parsed = parse_todo_input('Calisthenics at 10:30am for conditioning', alaska_options);
+  assert.equal(parsed.title, 'Calisthenics');
+  assert.equal(parsed.due_time, '10:30');
+  assert.deepEqual(parsed.tags, ['conditioning']);
+});
+
+test('strips trailing project from each parsed tag', () => {
+  const parsed = parse_todo_input('prep gear for mountaineering project, conditioning', alaska_options);
+  assert.equal(parsed.title, 'prep gear');
+  assert.deepEqual(parsed.tags, ['mountaineering', 'conditioning']);
+});
+
 test('does not match for inside other words', () => {
   const forecast = parse_todo_input('forecast review tomorrow', alaska_options);
   assert.equal(forecast.title, 'forecast review');

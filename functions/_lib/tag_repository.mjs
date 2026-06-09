@@ -2,10 +2,16 @@ function clean_spaces(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
-export function normalize_tag_name(raw_tag) {
+export function normalize_tag_name(raw_tag, options = {}) {
   let name = clean_spaces(raw_tag)
     .replace(/^#/, '')
     .replace(/^["'`]+|["'`]+$/g, '');
+  if (options.strip_trailing_project) {
+    name = name
+      .replace(/[,.;:!?]+$/g, '')
+      .replace(/\s+project\s*$/i, '')
+      .replace(/[,.;:!?]+$/g, '');
+  }
   name = clean_spaces(name);
   return name || null;
 }
@@ -19,14 +25,15 @@ export function slugify_tag_name(name) {
     .replace(/^-+|-+$/g, '');
 }
 
-export function parse_tag_names(value) {
+export function parse_tag_names(value, options = {}) {
   if (value === undefined || value === null) return [];
-  const raw_tags = Array.isArray(value) ? value : String(value).split(',');
+  const raw_values = Array.isArray(value) ? value : [value];
+  const raw_tags = raw_values.flatMap((raw_value) => String(raw_value).split(','));
   const seen = new Set();
   const tags = [];
 
   for (const raw_tag of raw_tags) {
-    const name = normalize_tag_name(raw_tag);
+    const name = normalize_tag_name(raw_tag, options);
     if (!name) continue;
     const slug = slugify_tag_name(name);
     if (!slug || seen.has(slug)) continue;
