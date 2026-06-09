@@ -1,7 +1,8 @@
 import { todo_api } from './api.js';
-import { format_datetime, to_iso_or_null } from './date_utils.js';
+import { format_datetime, format_time_remaining, to_iso_or_null } from './date_utils.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed';
+let countdown_timer_id = null;
 
 function read_show_completed_preference() {
   try {
@@ -30,6 +31,24 @@ export function visible_todo_items(store) {
 
 function set_status(message) { document.getElementById('todo-status').textContent = message || ''; }
 function set_form_message(message) { document.getElementById('todo-form-message').textContent = message || ''; }
+
+function update_countdown_elements(now = new Date()) {
+  document.querySelectorAll('[data-countdown-due-at]').forEach((_element) => {
+    const _label = format_time_remaining(_element.dataset.countdownDueAt, now);
+    if (_label) _element.textContent = _label;
+  });
+}
+
+function start_countdown_updates() {
+  if (countdown_timer_id) return () => {};
+  update_countdown_elements();
+  countdown_timer_id = window.setInterval(update_countdown_elements, 60000);
+  return () => {
+    if (!countdown_timer_id) return;
+    window.clearInterval(countdown_timer_id);
+    countdown_timer_id = null;
+  };
+}
 
 function todo_meta_tags(todo_item) {
   const _tags = [];
@@ -144,7 +163,18 @@ export function render_todos(store, on_after_change) {
     _li.className = `todo-item ${todo_item.completed ? 'todo-item--completed' : ''}`;
 
     const _top = document.createElement('div'); _top.className = 'todo-item__top';
+    const _title_line = document.createElement('div'); _title_line.className = 'todo-item__title-line';
     const _name = document.createElement('h4'); _name.className = 'todo-item__name'; _name.textContent = todo_item.name;
+    _title_line.appendChild(_name);
+
+    const _countdown_label = format_time_remaining(todo_item.due_at);
+    if (_countdown_label) {
+      const _countdown = document.createElement('span');
+      _countdown.className = 'todo-countdown';
+      _countdown.dataset.countdownDueAt = todo_item.due_at;
+      _countdown.textContent = _countdown_label;
+      _title_line.appendChild(_countdown);
+    }
 
     const _actions = document.createElement('div'); _actions.className = 'todo-actions';
     const _toggle = document.createElement('button'); _toggle.className = 'btn-subtle'; _toggle.textContent = todo_item.completed ? 'Mark active' : 'Complete';
@@ -168,7 +198,7 @@ export function render_todos(store, on_after_change) {
     });
 
     _actions.append(_toggle, _delete);
-    _top.append(_name, _actions);
+    _top.append(_title_line, _actions);
     _li.appendChild(_top);
 
     if (todo_item.description) {
@@ -187,6 +217,7 @@ export function render_todos(store, on_after_change) {
 
     _list.appendChild(_li);
   });
+  update_countdown_elements();
 }
 
 export async function load_todos(store) {
@@ -242,6 +273,8 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
   document.addEventListener('keydown', (_event) => {
     if (_event.key === 'Escape' && _is_modal_open()) _close_modal();
   });
+  const _stop_countdown_updates = start_countdown_updates();
+  window.addEventListener('pagehide', _stop_countdown_updates, { once: true });
 
   _form.addEventListener('submit', async (_event) => {
     _event.preventDefault();
@@ -268,4 +301,6 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
       set_form_message(_error.message);
     }
   });
+
+  return _stop_countdown_updates;
 }
