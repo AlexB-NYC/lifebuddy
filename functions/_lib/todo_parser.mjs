@@ -83,11 +83,24 @@ function strip_prefix(input) {
   return next;
 }
 
-function extract_project_tags(input) {
-  const match = input.match(/\s+for\s+(?:the\s+)?(.+?)\s+project\s*[.!,;:]*$/i);
-  if (!match) return { text: input, tags: [] };
+function cleanup_tag_fragment(input) {
+  return clean_spaces(input)
+    .replace(/^[,.;:!?]+|[,.;:!?]+$/g, '')
+    .replace(/^the\s+/i, '')
+    .replace(/\s+project\s*$/i, '')
+    .replace(/[,.;:!?]+$/g, '')
+    .trim();
+}
 
-  const tag_name = clean_spaces(match[1]);
+function extract_for_tag(input) {
+  const matches = [...input.matchAll(/\bfor\b/gi)];
+  if (!matches.length) return { text: input, tags: [] };
+
+  const match = matches[matches.length - 1];
+  const raw_tag = input.slice(match.index + match[0].length);
+  if (!raw_tag.trim()) return { text: input, tags: [] };
+
+  const tag_name = cleanup_tag_fragment(raw_tag);
   return {
     text: clean_spaces(input.slice(0, match.index)),
     tags: tag_name ? [tag_name] : [],
@@ -401,8 +414,8 @@ export function parse_todo_input(input, options = {}) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const original = clean_spaces(input);
   const without_prefix = strip_prefix(original);
-  const project_info = extract_project_tags(without_prefix);
-  const todo_text = project_info.text;
+  const tag_info = extract_for_tag(without_prefix);
+  const todo_text = tag_info.text;
   const parser_warnings = [];
 
   const date_info = detect_relative_date(todo_text, { timezone, now: options.now });
@@ -431,6 +444,6 @@ export function parse_todo_input(input, options = {}) {
     due_at: time_info?.due_at || null,
     due_at_utc: time_info?.due_at_utc || null,
     time_was_converted: time_info?.time_was_converted || false,
-    tags: project_info.tags,
+    tags: tag_info.tags,
   };
 }

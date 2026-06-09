@@ -166,16 +166,17 @@ No D1 migration is required for date/time parser improvements. The parser uses t
 
 ## Tags
 
-Todos can have tags. The web UI accepts comma-separated tags when creating a todo and lets you replace tags on existing todo cards. Todo API responses include a `tags` array with `{ id, name, slug }` objects.
+Todos can have tags. The web UI shows tags as small chips on each todo card. Use the inline `add tag` link after the chips to add one tag at a time; press Enter to save or Escape/blur to cancel. Hover a tag chip on desktop and click its small `x` to remove that tag from that todo. Todo API responses include a `tags` array with `{ id, name, slug }` objects.
 
-Telegram-created todos can create tags from explicit trailing project phrases:
+Telegram-created todos create tags from text after the final standalone word `for`:
 
 - `finish deck by 10 a.m. on Thursday for the ACME project` creates tag `ACME`.
-- `finish deck for ACME project` creates tag `ACME`.
-- `finish deck for the such and such project` creates tag `such and such`.
-- `call Bob for advice` does not create a tag.
+- `GOAT executive team call at 7am for GOAT` creates tag `GOAT`.
+- `finish workout plan for personal fitness` creates tag `personal fitness`.
+- `prep gear list for mountaineering project` creates tag `mountaineering`.
+- `call Bob for advice` creates tag `advice`.
 
-Only explicit `for ... project` phrases are parsed into tags. The word `project` is removed from parser-created tag names, but manually entered tags are not globally stripped.
+The parser uses the final standalone `for` so words like `forecast`, `before`, and `therefore` are not tag delimiters. If the parsed tag ends with the final word `project`, that word is removed. The word `project` is not globally stripped from manually entered tags.
 
 ## Supported Commands
 

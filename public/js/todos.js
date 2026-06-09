@@ -45,18 +45,83 @@ function todo_tag_names(todo_item) {
   return (todo_item.tags || []).map((_tag) => _tag.name).filter(Boolean);
 }
 
-function render_tag_chips(todo_item) {
-  const _names = todo_tag_names(todo_item);
-  if (!_names.length) return null;
-
+function render_tag_chips(todo_item, on_after_change) {
   const _wrap = document.createElement('div');
   _wrap.className = 'todo-tags';
-  _names.forEach((_name) => {
+
+  (todo_item.tags || []).forEach((_todo_tag) => {
     const _tag = document.createElement('span');
     _tag.className = 'todo-tag';
-    _tag.textContent = _name;
+    _tag.textContent = _todo_tag.name;
+
+    const _remove = document.createElement('button');
+    _remove.type = 'button';
+    _remove.className = 'todo-tag__remove';
+    _remove.setAttribute('aria-label', `Remove ${_todo_tag.name} tag`);
+    _remove.textContent = 'x';
+    _remove.addEventListener('click', async (_event) => {
+      _event.stopPropagation();
+      const _next_tags = (todo_item.tags || [])
+        .filter((_tag_item) => _tag_item.id !== _todo_tag.id)
+        .map((_tag_item) => _tag_item.name);
+      set_status('Removing tag...');
+      try {
+        await todo_api.update(todo_item.id, { tags: _next_tags });
+        await on_after_change();
+        set_status('Tag removed.');
+      } catch (_error) { set_status(_error.message); }
+    });
+
+    _tag.appendChild(_remove);
     _wrap.appendChild(_tag);
   });
+
+  const _add_link = document.createElement('button');
+  _add_link.type = 'button';
+  _add_link.className = 'todo-add-tag';
+  _add_link.textContent = 'add tag';
+
+  const _show_input = () => {
+    const _input = document.createElement('input');
+    _input.type = 'text';
+    _input.className = 'todo-add-tag-input';
+    _input.maxLength = 120;
+    _input.placeholder = 'Tag';
+    _add_link.replaceWith(_input);
+    _input.focus();
+
+    const _cancel = () => {
+      if (_input.isConnected) _input.replaceWith(_add_link);
+    };
+
+    _input.addEventListener('keydown', async (_event) => {
+      if (_event.key === 'Escape') {
+        _event.preventDefault();
+        _cancel();
+        return;
+      }
+
+      if (_event.key !== 'Enter') return;
+      _event.preventDefault();
+      const _tag_name = _input.value.trim();
+      if (!_tag_name) {
+        _cancel();
+        return;
+      }
+
+      set_status('Adding tag...');
+      try {
+        await todo_api.update(todo_item.id, { tags: [...todo_tag_names(todo_item), _tag_name] });
+        await on_after_change();
+        set_status('Tag added.');
+      } catch (_error) { set_status(_error.message); }
+    });
+
+    _input.addEventListener('blur', _cancel);
+  };
+
+  _add_link.addEventListener('click', _show_input);
+  _wrap.appendChild(_add_link);
   return _wrap;
 }
 
@@ -112,37 +177,13 @@ export function render_todos(store, on_after_change) {
       _li.appendChild(_desc);
     }
 
-    const _tag_chips = render_tag_chips(todo_item);
-    if (_tag_chips) _li.appendChild(_tag_chips);
+    _li.appendChild(render_tag_chips(todo_item, on_after_change));
 
     const _meta_wrap = document.createElement('div'); _meta_wrap.className = 'todo-meta';
     todo_meta_tags(todo_item).forEach((_text) => {
       const _tag = document.createElement('span'); _tag.className = 'tag'; _tag.textContent = _text; _meta_wrap.appendChild(_tag);
     });
     if (_meta_wrap.children.length) _li.appendChild(_meta_wrap);
-
-    const _tag_editor = document.createElement('div'); _tag_editor.className = 'todo-tag-editor';
-    const _tag_label = document.createElement('label'); _tag_label.textContent = 'Tags';
-    const _tag_input = document.createElement('input');
-    _tag_input.type = 'text';
-    _tag_input.maxLength = 240;
-    _tag_input.placeholder = 'Tags, comma separated';
-    _tag_input.value = todo_tag_names(todo_item).join(', ');
-    _tag_label.appendChild(_tag_input);
-    const _save_tags = document.createElement('button');
-    _save_tags.type = 'button';
-    _save_tags.className = 'btn-subtle';
-    _save_tags.textContent = 'Save tags';
-    _save_tags.addEventListener('click', async () => {
-      set_status('Updating tags...');
-      try {
-        await todo_api.update(todo_item.id, { tags: _tag_input.value });
-        await on_after_change();
-        set_status('Tags updated.');
-      } catch (_error) { set_status(_error.message); }
-    });
-    _tag_editor.append(_tag_label, _save_tags);
-    _li.appendChild(_tag_editor);
 
     _list.appendChild(_li);
   });
@@ -179,7 +220,6 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
       do_at: to_iso_or_null(String(_form_data.get('do_at') || '')),
       due_at: to_iso_or_null(String(_form_data.get('due_at') || '')),
       project: String(_form_data.get('project') || '').trim() || null,
-      tags: String(_form_data.get('tags') || '').trim() || null,
     };
 
     set_form_message('Creating to-do...');
