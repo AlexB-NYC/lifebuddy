@@ -39,6 +39,9 @@ function normalize_updates(body) {
     updates.status = body.completed ? 'done' : 'open';
   }
 
+  if (Object.prototype.hasOwnProperty.call(body, 'tags')) updates.tags = body.tags;
+  if (Object.prototype.hasOwnProperty.call(body, 'tag_names')) updates.tag_names = body.tag_names;
+
   if (updates.title !== undefined && !updates.title) return null;
   return updates;
 }
@@ -58,6 +61,14 @@ export async function onRequestPatch(context) {
 
   const updated = await update_todo(context.env.DB, todo_id, updates, user_id(context.env));
   return json_response({ success: true, data: updated, error: null });
+}
+
+export async function onRequestGet(context) {
+  if (!has_db(context.env)) return error_response('Todo storage is not configured.', 503);
+
+  const todo = await get_todo(context.env.DB, context.params.id, user_id(context.env));
+  if (!todo) return error_response('To-do not found.', 404);
+  return json_response({ success: true, data: todo, error: null });
 }
 
 export async function onRequestDelete(context) {

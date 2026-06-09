@@ -152,3 +152,27 @@ test('handles UTC conversion date rollover into app timezone', () => {
   assert.equal(parsed.due_time, '17:00');
   assert.equal(parsed.source_timezone, 'UTC');
 });
+
+test('extracts trailing project phrase as tag and preserves exact time parsing', () => {
+  const parsed = parse_todo_input('finish deck by 10 a.m. on Thursday for the ACME project', alaska_options);
+  assert.equal(parsed.title, 'finish deck');
+  assert.equal(parsed.due_date, '2026-06-11');
+  assert.equal(parsed.due_time, '10:00');
+  assert.deepEqual(parsed.tags, ['ACME']);
+});
+
+test('extracts simple project tag phrases', () => {
+  const acme = parse_todo_input('finish deck for ACME project', alaska_options);
+  assert.equal(acme.title, 'finish deck');
+  assert.deepEqual(acme.tags, ['ACME']);
+
+  const phrase = parse_todo_input('finish deck for the such and such project', alaska_options);
+  assert.equal(phrase.title, 'finish deck');
+  assert.deepEqual(phrase.tags, ['such and such']);
+});
+
+test('does not tag non-project for phrases', () => {
+  const parsed = parse_todo_input('call Bob for advice', alaska_options);
+  assert.equal(parsed.title, 'call Bob for advice');
+  assert.deepEqual(parsed.tags, []);
+});

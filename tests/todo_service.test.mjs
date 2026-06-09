@@ -58,6 +58,22 @@ test('creates todo with converted explicit timezone time', async () => {
   assert.equal(todos[0].source, 'api');
 });
 
+test('creates todo tags from project phrase', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: api_message('finish deck by 10 a.m. on Thursday for the ACME project'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: finish deck (2026-06-11 10:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'finish deck');
+  assert.equal(todos[0].due_time, '10:00');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['ACME']);
+});
+
 test('lists open todos and today todos', async () => {
   const db = new FakeD1();
   await create_todo(db, {

@@ -161,6 +161,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       updated_at: created_at,
       completed_at: null,
       due_at: parsed.due_at,
+      tags: parsed.tags,
     });
 
     outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };

@@ -89,6 +89,45 @@ class FakeStatement {
       });
       return { success: true };
     }
+    if (normalized.startsWith('insert or ignore into tags')) {
+      const key = `${this.values[1]}:${this.values[3]}`;
+      if (!this.db.tags.has(key)) {
+        this.db.tags.set(key, {
+          id: this.values[0],
+          user_id: this.values[1],
+          name: this.values[2],
+          slug: this.values[3],
+          created_at: this.values[4],
+          updated_at: this.values[5],
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from taggings')) {
+      for (const [key, tagging] of this.db.taggings.entries()) {
+        if (
+          tagging.user_id === this.values[0]
+          && tagging.entity_type === this.values[1]
+          && tagging.entity_id === this.values[2]
+        ) {
+          this.db.taggings.delete(key);
+        }
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert or ignore into taggings')) {
+      const key = `${this.values[0]}:${this.values[2]}:${this.values[3]}:${this.values[1]}`;
+      if (!this.db.taggings.has(key)) {
+        this.db.taggings.set(key, {
+          user_id: this.values[0],
+          tag_id: this.values[1],
+          entity_type: this.values[2],
+          entity_id: this.values[3],
+          created_at: this.values[4],
+        });
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('insert or ignore into processed_messages')) {
       const key = `${this.values[1]}:${this.values[2]}`;
       if (!this.db.processed_messages.has(key)) {
@@ -116,11 +155,45 @@ class FakeStatement {
     if (normalized.includes('from processed_messages')) {
       return this.db.processed_messages.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
+    if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
+      return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
+    }
     throw new Error(`Unsupported first SQL: ${this.sql}`);
   }
 
   async all() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.includes('from taggings') && normalized.includes('join tags')) {
+      const user_id = this.values[0];
+      const entity_type = this.values[1];
+      const entity_ids = new Set(this.values.slice(2));
+      const rows = [];
+
+      for (const tagging of this.db.taggings.values()) {
+        if (tagging.user_id !== user_id || tagging.entity_type !== entity_type || !entity_ids.has(tagging.entity_id)) continue;
+        const tag = [...this.db.tags.values()].find((_tag) => _tag.user_id === user_id && _tag.id === tagging.tag_id);
+        if (!tag) continue;
+        rows.push({
+          entity_id: tagging.entity_id,
+          id: tag.id,
+          name: tag.name,
+          slug: tag.slug,
+        });
+      }
+
+      rows.sort((left, right) => left.name.toLowerCase().localeCompare(right.name.toLowerCase()) || left.name.localeCompare(right.name));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from tags')) {
+      const user_id = this.values[0];
+      const rows = [...this.db.tags.values()]
+        .filter((tag) => tag.user_id === user_id)
+        .map((tag) => ({ id: tag.id, name: tag.name, slug: tag.slug }))
+        .sort((left, right) => left.name.toLowerCase().localeCompare(right.name.toLowerCase()) || left.name.localeCompare(right.name));
+      return { results: rows };
+    }
+
     if (!normalized.includes('from todos')) throw new Error(`Unsupported all SQL: ${this.sql}`);
 
     let index = 0;
@@ -144,6 +217,8 @@ class FakeStatement {
 export class FakeD1 {
   constructor() {
     this.todos = new Map();
+    this.tags = new Map();
+    this.taggings = new Map();
     this.user_identities = new Map();
     this.processed_messages = new Map();
     this.prepared_sql = [];

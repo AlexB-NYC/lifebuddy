@@ -1,3 +1,5 @@
+import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
+
 const TODO_FIELDS = `
   id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
   created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed
@@ -28,6 +30,7 @@ export function normalize_todo(row) {
     name: row.name || title,
     description: row.description ?? row.notes ?? null,
     completed: row.completed ?? (status === 'done' ? 1 : 0),
+    tags: row.tags || [],
   };
 }
 
@@ -67,7 +70,33 @@ export async function create_todo(db, todo) {
     completed,
   ).run();
 
-  return normalize_todo(todo);
+  const created = normalize_todo(todo);
+  if (todo.tags !== undefined || todo.tag_names !== undefined) {
+    created.tags = await set_entity_tags(db, created.user_id, 'todo', created.id, todo.tags ?? todo.tag_names);
+  }
+
+  return created;
+}
+
+async function attach_tags_to_todos(db, todos) {
+  const normalized = todos.map(normalize_todo).filter(Boolean);
+  if (!normalized.length) return normalized;
+
+  const by_user = new Map();
+  for (const todo of normalized) {
+    if (!by_user.has(todo.user_id)) by_user.set(todo.user_id, []);
+    by_user.get(todo.user_id).push(todo.id);
+  }
+
+  const tag_maps = new Map();
+  for (const [user_id, ids] of by_user.entries()) {
+    tag_maps.set(user_id, await get_tags_for_entities(db, user_id, 'todo', ids));
+  }
+
+  return normalized.map((todo) => ({
+    ...todo,
+    tags: tag_maps.get(todo.user_id)?.[todo.id] || [],
+  }));
 }
 
 export async function get_todo(db, todo_id, user_id = null) {
@@ -75,7 +104,10 @@ export async function get_todo(db, todo_id, user_id = null) {
     ? `SELECT ${TODO_FIELDS} FROM todos WHERE id = ?1 AND user_id = ?2`
     : `SELECT ${TODO_FIELDS} FROM todos WHERE id = ?1`;
   const stmt = user_id ? db.prepare(sql).bind(todo_id, user_id) : db.prepare(sql).bind(todo_id);
-  return normalize_todo(await stmt.first());
+  const todo = normalize_todo(await stmt.first());
+  if (!todo) return null;
+  const [with_tags] = await attach_tags_to_todos(db, [todo]);
+  return with_tags;
 }
 
 export async function list_todos(db, filters = {}) {
@@ -109,7 +141,7 @@ export async function list_todos(db, filters = {}) {
     LIMIT 100
   `).bind(...binds).all();
 
-  return (result.results || []).map(normalize_todo);
+  return attach_tags_to_todos(db, result.results || []);
 }
 
 export async function update_todo(db, todo_id, updates, user_id = null) {
@@ -150,6 +182,10 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     next.project ?? null,
     next.completed ? 1 : 0,
   ).run();
+
+  if (updates.tags !== undefined || updates.tag_names !== undefined) {
+    await set_entity_tags(db, next.user_id, 'todo', todo_id, updates.tags ?? updates.tag_names);
+  }
 
   return get_todo(db, todo_id, user_id);
 }

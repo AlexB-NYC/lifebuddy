@@ -59,7 +59,7 @@ const TIMEZONE_SUFFIXES = [
   { timezone: 'UTC', pattern: /^[\s,]*(utc|gmt)\b/i },
 ];
 
-const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(am|pm)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
+const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,.!?;:]|$)|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -81,6 +81,17 @@ function strip_prefix(input) {
     if (next === before) break;
   }
   return next;
+}
+
+function extract_project_tags(input) {
+  const match = input.match(/\s+for\s+(?:the\s+)?(.+?)\s+project\s*[.!,;:]*$/i);
+  if (!match) return { text: input, tags: [] };
+
+  const tag_name = clean_spaces(match[1]);
+  return {
+    text: clean_spaces(input.slice(0, match.index)),
+    tags: tag_name ? [tag_name] : [],
+  };
 }
 
 function escape_regex(value) {
@@ -227,8 +238,8 @@ function parse_time_match(match) {
     let hour = Number(match[2]);
     const minute = Number(match[3] || '0');
     const meridiem = match[4].toLowerCase();
-    if (meridiem === 'am' && hour === 12) hour = 0;
-    if (meridiem === 'pm' && hour !== 12) hour += 12;
+    if (meridiem.startsWith('a') && hour === 12) hour = 0;
+    if (meridiem.startsWith('p') && hour !== 12) hour += 12;
     return { time: `${pad2(hour)}:${pad2(minute)}`, source_due_time: clean_spaces(match[0]) };
   }
 
@@ -390,18 +401,20 @@ export function parse_todo_input(input, options = {}) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const original = clean_spaces(input);
   const without_prefix = strip_prefix(original);
+  const project_info = extract_project_tags(without_prefix);
+  const todo_text = project_info.text;
   const parser_warnings = [];
 
-  const date_info = detect_relative_date(without_prefix, { timezone, now: options.now });
-  const due_time_label = detect_time_label(without_prefix);
-  const time_candidates = extract_time_candidates(without_prefix, timezone);
+  const date_info = detect_relative_date(todo_text, { timezone, now: options.now });
+  const due_time_label = detect_time_label(todo_text);
+  const time_candidates = extract_time_candidates(todo_text, timezone);
   const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now: options.now }, parser_warnings);
 
   if (time_candidates.some((candidate) => candidate.interpreted_do_at)) {
     parser_warnings.push('"do at" was interpreted as "due at".');
   }
 
-  const title = clean_title(without_prefix, date_info, time_candidates, due_time_label);
+  const title = clean_title(todo_text, date_info, time_candidates, due_time_label);
   if (!title) parser_warnings.push('No todo title found.');
 
   return {
@@ -418,5 +431,6 @@ export function parse_todo_input(input, options = {}) {
     due_at: time_info?.due_at || null,
     due_at_utc: time_info?.due_at_utc || null,
     time_was_converted: time_info?.time_was_converted || false,
+    tags: project_info.tags,
   };
 }
