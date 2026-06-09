@@ -41,6 +41,23 @@ test('creates todo with no due date', async () => {
   assert.equal(todos[0].due_date, null);
 });
 
+test('creates todo with converted explicit timezone time', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: api_message('I have a call with Ex Machina at 3pm NY time'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: call with Ex Machina (2026-06-08 11:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'call with Ex Machina');
+  assert.equal(todos[0].due_date, '2026-06-08');
+  assert.equal(todos[0].due_time, '11:00');
+  assert.equal(todos[0].source, 'api');
+});
+
 test('lists open todos and today todos', async () => {
   const db = new FakeD1();
   await create_todo(db, {

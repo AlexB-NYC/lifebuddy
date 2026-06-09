@@ -4,6 +4,8 @@ import { parse_todo_input } from '../functions/_lib/todo_parser.mjs';
 
 const now = new Date('2026-06-07T12:00:00Z');
 const options = { timezone: 'America/Los_Angeles', now };
+const alaska_now = new Date('2026-06-08T08:15:00.000Z');
+const alaska_options = { timezone: 'America/Anchorage', now: alaska_now };
 
 test('strips common todo prefixes', () => {
   assert.equal(parse_todo_input('remind me to pay rent Friday', options).title, 'pay rent');
@@ -36,4 +38,117 @@ test('handles no-date todos', () => {
   assert.equal(parsed.title, 'buy duct tape');
   assert.equal(parsed.due_date, null);
   assert.equal(parsed.due_time_label, null);
+});
+
+test('extracts explicit local time and assumes today when still future', () => {
+  const parsed = parse_todo_input('Call ex machina at 11am', alaska_options);
+  assert.equal(parsed.title, 'Call ex machina');
+  assert.equal(parsed.due_date, '2026-06-08');
+  assert.equal(parsed.due_time, '11:00');
+  assert.match(parsed.parser_warnings.join(' '), /assumed today/i);
+});
+
+test('extracts explicit tomorrow local time and cleans broad time label', () => {
+  const parsed = parse_todo_input('Call GOAT at 7am tomorrow morning', alaska_options);
+  assert.equal(parsed.title, 'Call GOAT');
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, '07:00');
+  assert.equal(parsed.due_time_label, 'morning');
+});
+
+test('cleans scheduling sentence and Alaska timezone phrase', () => {
+  const parsed = parse_todo_input('I have a call tomorrow with GOAT at 7am, Alaska time', alaska_options);
+  assert.equal(parsed.title, 'call with GOAT');
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, '07:00');
+  assert.equal(parsed.source_timezone, 'America/Anchorage');
+});
+
+test('converts NY time to app timezone', () => {
+  const parsed = parse_todo_input('I have a call with Ex Machina at 3pm NY time', alaska_options);
+  assert.equal(parsed.title, 'call with Ex Machina');
+  assert.equal(parsed.due_date, '2026-06-08');
+  assert.equal(parsed.due_time, '11:00');
+  assert.equal(parsed.source_timezone, 'America/New_York');
+  assert.equal(parsed.time_was_converted, true);
+});
+
+test('deduplicates equivalent multiple time mentions without conflict warning', () => {
+  const parsed = parse_todo_input('I have a call with Ex Machina at 3pm NY time, 11am Alaska time', alaska_options);
+  assert.equal(parsed.title, 'call with Ex Machina');
+  assert.equal(parsed.due_date, '2026-06-08');
+  assert.equal(parsed.due_time, '11:00');
+  assert.equal(parsed.source_timezone, 'America/Anchorage');
+  assert.equal(parsed.parser_warnings.some((warning) => /conflict/i.test(warning)), false);
+});
+
+test('interprets voice typo do at as due at', () => {
+  const parsed = parse_todo_input('Call ex machina do at 11am', alaska_options);
+  assert.equal(parsed.title, 'Call ex machina');
+  assert.equal(parsed.due_date, '2026-06-08');
+  assert.equal(parsed.due_time, '11:00');
+  assert.match(parsed.parser_warnings.join(' '), /do at/i);
+});
+
+test('preserves existing weekday todo behavior with explicit time', () => {
+  const parsed = parse_todo_input('remind me to pay rent Friday at 5pm', alaska_options);
+  assert.equal(parsed.title, 'pay rent');
+  assert.equal(parsed.due_date, '2026-06-12');
+  assert.equal(parsed.due_time, '17:00');
+});
+
+test('assumes tomorrow when no-date time has passed today', () => {
+  const parsed = parse_todo_input('call Bob at 11am', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-08T22:00:00.000Z'),
+  });
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, '11:00');
+  assert.match(parsed.parser_warnings.join(' '), /assumed tomorrow/i);
+});
+
+test('extracts 24-hour time', () => {
+  const parsed = parse_todo_input('submit report tomorrow at 15:30', alaska_options);
+  assert.equal(parsed.title, 'submit report');
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, '15:30');
+});
+
+test('extracts noon and midnight', () => {
+  const lunch = parse_todo_input('lunch with Sam tomorrow at noon', alaska_options);
+  assert.equal(lunch.title, 'lunch with Sam');
+  assert.equal(lunch.due_date, '2026-06-09');
+  assert.equal(lunch.due_time, '12:00');
+
+  const maintenance = parse_todo_input('server maintenance Friday at midnight', alaska_options);
+  assert.equal(maintenance.title, 'server maintenance');
+  assert.equal(maintenance.due_date, '2026-06-12');
+  assert.equal(maintenance.due_time, '00:00');
+});
+
+test('extracts explicit month date', () => {
+  const parsed = parse_todo_input('file taxes June 12 at 5pm', alaska_options);
+  assert.equal(parsed.title, 'file taxes');
+  assert.equal(parsed.due_date, '2026-06-12');
+  assert.equal(parsed.due_time, '17:00');
+});
+
+test('extracts numeric and ISO dates', () => {
+  const numeric = parse_todo_input('renew tabs 6/12 at 9am', alaska_options);
+  assert.equal(numeric.title, 'renew tabs');
+  assert.equal(numeric.due_date, '2026-06-12');
+  assert.equal(numeric.due_time, '09:00');
+
+  const iso = parse_todo_input('renew insurance 2026-06-12 at 15:00', alaska_options);
+  assert.equal(iso.title, 'renew insurance');
+  assert.equal(iso.due_date, '2026-06-12');
+  assert.equal(iso.due_time, '15:00');
+});
+
+test('handles UTC conversion date rollover into app timezone', () => {
+  const parsed = parse_todo_input('standup Friday at 1am UTC', alaska_options);
+  assert.equal(parsed.title, 'standup');
+  assert.equal(parsed.due_date, '2026-06-11');
+  assert.equal(parsed.due_time, '17:00');
+  assert.equal(parsed.source_timezone, 'UTC');
 });

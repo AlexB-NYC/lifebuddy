@@ -8,6 +8,12 @@ export async function onRequestPost(context) {
   if (!text) return error_response('Text is required.', 400);
   if (text.length > 2000) return error_response('Text is too long.', 400);
 
-  const parsed = parse_todo_input(text, { timezone: get_app_timezone(context.env) });
+  const now = body?.now ? new Date(body.now) : undefined;
+  if (body?.now && Number.isNaN(now.getTime())) return error_response('Invalid now value.', 400);
+
+  const parsed = parse_todo_input(text, {
+    timezone: get_app_timezone(context.env),
+    now,
+  });
   return json_response({ success: true, data: parsed, error: null });
 }

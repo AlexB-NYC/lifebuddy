@@ -60,7 +60,7 @@ export async function onRequestPost(context) {
     status: clean_optional_text(body.status) || 'open',
     priority: clean_optional_text(body.priority ?? parsed?.priority) || 'normal',
     due_date: clean_optional_text(body.due_date ?? parsed?.due_date) ?? null,
-    due_time: clean_optional_text(body.due_time ?? parsed?.due_time_label ?? parsed?.due_time) ?? null,
+    due_time: clean_optional_text(body.due_time ?? parsed?.due_time ?? parsed?.due_time_label) ?? null,
     timezone,
     source: clean_optional_text(body.source) || (raw_text ? 'api' : 'web'),
     raw_input: raw_text,
@@ -69,7 +69,7 @@ export async function onRequestPost(context) {
     completed_at: null,
     name: title,
     description: clean_optional_text(body.description ?? body.notes) ?? null,
-    due_at: clean_optional_text(body.due_at) ?? clean_optional_text(body.due_date ?? parsed?.due_date) ?? null,
+    due_at: clean_optional_text(body.due_at ?? parsed?.due_at) ?? clean_optional_text(body.due_date ?? parsed?.due_date) ?? null,
     do_at: clean_optional_text(body.do_at) ?? null,
     project: clean_optional_text(body.project) ?? null,
   };
