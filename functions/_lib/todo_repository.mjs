@@ -230,3 +230,38 @@ export async function mark_processed_message(db, message) {
     new Date().toISOString(),
   ).run();
 }
+
+export async function get_pending_message(db, { provider, external_user_id, kind }) {
+  return db.prepare(`
+    SELECT id, user_id, provider, external_user_id, kind, payload, created_at, updated_at
+    FROM pending_messages
+    WHERE provider = ?1 AND external_user_id = ?2 AND kind = ?3
+  `).bind(provider, String(external_user_id), kind).first();
+}
+
+export async function upsert_pending_message(db, pending) {
+  await db.prepare(`
+    INSERT INTO pending_messages (id, user_id, provider, external_user_id, kind, payload, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+    ON CONFLICT(provider, external_user_id, kind) DO UPDATE SET
+      user_id = excluded.user_id,
+      payload = excluded.payload,
+      updated_at = excluded.updated_at
+  `).bind(
+    pending.id,
+    pending.user_id,
+    pending.provider,
+    String(pending.external_user_id),
+    pending.kind,
+    pending.payload,
+    pending.created_at,
+    pending.updated_at,
+  ).run();
+}
+
+export async function delete_pending_message(db, { provider, external_user_id, kind }) {
+  await db.prepare(`
+    DELETE FROM pending_messages
+    WHERE provider = ?1 AND external_user_id = ?2 AND kind = ?3
+  `).bind(provider, String(external_user_id), kind).run();
+}

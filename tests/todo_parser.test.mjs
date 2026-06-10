@@ -114,6 +114,62 @@ test('extracts 24-hour time', () => {
   assert.equal(parsed.due_time, '15:30');
 });
 
+test('ambiguous time with implied today resolves to next occurrence in source timezone', () => {
+  const parsed = parse_todo_input('Call with Will at 4:30 New York time for ex machina', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-10T17:54:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'Call with Will');
+  assert.equal(parsed.due_date, '2026-06-10');
+  assert.equal(parsed.due_time, '12:30');
+  assert.equal(parsed.source_timezone, 'America/New_York');
+  assert.deepEqual(parsed.tags, ['ex machina']);
+  assert.equal(parsed.needs_meridiem, false);
+});
+
+test('ambiguous time with explicit today resolves to next occurrence', () => {
+  const parsed = parse_todo_input('call Bob today at 9', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'call Bob');
+  assert.equal(parsed.due_date, '2026-06-10');
+  assert.equal(parsed.due_time, '21:00');
+  assert.equal(parsed.needs_meridiem, false);
+});
+
+test('ambiguous time for a non-today date requests meridiem clarification', () => {
+  const parsed = parse_todo_input('call Bob tomorrow at 9', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'call Bob');
+  assert.equal(parsed.due_date, '2026-06-11');
+  assert.equal(parsed.due_time, null);
+  assert.equal(parsed.needs_meridiem, true);
+  assert.equal(parsed.ambiguous_time.hour12, 9);
+  assert.equal(parsed.ambiguous_time.source_date, '2026-06-11');
+});
+
+test('explicit meridiem and 24-hour times do not request clarification', () => {
+  const explicit = parse_todo_input('call Bob tomorrow at 4:30pm', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+  assert.equal(explicit.due_time, '16:30');
+  assert.equal(explicit.needs_meridiem, false);
+
+  const military = parse_todo_input('call Bob tomorrow at 16:30', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+  assert.equal(military.due_time, '16:30');
+  assert.equal(military.needs_meridiem, false);
+});
+
 test('extracts noon and midnight', () => {
   const lunch = parse_todo_input('lunch with Sam tomorrow at noon', alaska_options);
   assert.equal(lunch.title, 'lunch with Sam');

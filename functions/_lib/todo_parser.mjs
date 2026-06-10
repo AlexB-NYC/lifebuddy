@@ -60,7 +60,7 @@ const TIMEZONE_SUFFIXES = [
   { timezone: 'UTC', pattern: /^[\s,]*(utc|gmt)\b/i },
 ];
 
-const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,.!?;:]|$)|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
+const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,.!?;:]|$)|\b(0\d|1[3-9]|2[0-3]):([0-5]\d)\b|\b(0?[1-9]|1[0-2]):([0-5]\d)\b|\b(@|(?:due|do)\s+at|at|by)\s*(0?[1-9]|1[0-2])(?!\s*(?::|a\.?m|p\.?m))(?=\s|[,.!?]|$)/gi;
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -257,9 +257,66 @@ function parse_time_match(match) {
     return { time: `${pad2(hour)}:${pad2(minute)}`, source_due_time: clean_spaces(match[0]) };
   }
 
+  if (match[5]) {
+    return {
+      time: `${pad2(Number(match[5]))}:${pad2(Number(match[6]))}`,
+      source_due_time: clean_spaces(match[0]),
+    };
+  }
+
+  if (match[7]) {
+    return {
+      time: `${pad2(Number(match[7]))}:${pad2(Number(match[8]))}`,
+      source_due_time: clean_spaces(match[0]),
+      is_ambiguous_meridiem: true,
+      hour12: Number(match[7]),
+      minute: Number(match[8]),
+    };
+  }
+
   return {
-    time: `${pad2(Number(match[5]))}:${pad2(Number(match[6]))}`,
+    time: `${pad2(Number(match[10]))}:00`,
     source_due_time: clean_spaces(match[0]),
+    is_ambiguous_meridiem: true,
+    hour12: Number(match[10]),
+    minute: 0,
+  };
+}
+
+function time_from_meridiem(hour12, minute, meridiem) {
+  let hour = Number(hour12);
+  if (meridiem === 'am' && hour === 12) hour = 0;
+  if (meridiem === 'pm' && hour !== 12) hour += 12;
+  return `${pad2(hour)}:${pad2(minute || 0)}`;
+}
+
+function ambiguous_meridiem_options(candidate, source_date, app_timezone) {
+  return ['am', 'pm'].map((meridiem) => ({
+    ...candidate,
+    selected_meridiem: meridiem,
+    ...convert_zoned_datetime_to_app_timezone({
+      date: source_date,
+      time: time_from_meridiem(candidate.hour12, candidate.minute, meridiem),
+      source_timezone: candidate.source_timezone,
+      app_timezone,
+    }),
+  }));
+}
+
+function select_next_ambiguous_occurrence(candidate, source_date, app_timezone, now) {
+  const options = ambiguous_meridiem_options(candidate, source_date, app_timezone)
+    .sort((left, right) => left.due_at_utc.localeCompare(right.due_at_utc));
+  return options.find((item) => new Date(item.due_at_utc).getTime() > now.getTime()) || options[options.length - 1];
+}
+
+function pending_ambiguous_time(candidate, source_date) {
+  return {
+    hour12: candidate.hour12,
+    minute: candidate.minute,
+    source_timezone: candidate.source_timezone,
+    has_explicit_timezone: candidate.has_explicit_timezone,
+    source_due_time: candidate.source_due_time,
+    source_date,
   };
 }
 
@@ -292,8 +349,11 @@ function extract_time_candidates(input, app_timezone) {
       source_due_time: parsed.source_due_time,
       source_timezone: timezone?.timezone || app_timezone,
       has_explicit_timezone: !!timezone,
+      is_ambiguous_meridiem: !!parsed.is_ambiguous_meridiem,
+      hour12: parsed.hour12 || null,
+      minute: parsed.minute ?? null,
       fragment: removal.raw,
-      interpreted_do_at: removal.interpreted_do_at,
+      interpreted_do_at: removal.interpreted_do_at || /^do\s+at\b/i.test(parsed.source_due_time),
     });
     pattern.lastIndex = timezone?.end_index || pattern.lastIndex;
     match = pattern.exec(input);
@@ -311,6 +371,43 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
   const tomorrow = add_days_to_date_string(today, 1);
 
   const converted = candidates.map((candidate) => {
+    if (candidate.is_ambiguous_meridiem) {
+      const source_today = to_local_date_string(now, candidate.source_timezone);
+      if (date_info.due_date) {
+        if (date_info.due_date !== source_today) {
+          return {
+            ...candidate,
+            due_date: date_info.due_date,
+            due_time: null,
+            due_at: null,
+            due_at_utc: null,
+            needs_meridiem: true,
+            ambiguous_time: pending_ambiguous_time(candidate, date_info.due_date),
+          };
+        }
+
+        return {
+          ...select_next_ambiguous_occurrence(candidate, date_info.due_date, app_timezone, now),
+          assumed_date: null,
+        };
+      }
+
+      const selected_today = select_next_ambiguous_occurrence(candidate, source_today, app_timezone, now);
+      if (new Date(selected_today.due_at_utc).getTime() > now.getTime()) {
+        return {
+          ...selected_today,
+          assumed_date: selected_today.due_date === today ? 'today' : selected_today.due_date === tomorrow ? 'tomorrow' : selected_today.due_date,
+        };
+      }
+
+      const source_tomorrow = add_days_to_date_string(source_today, 1);
+      const selected_tomorrow = ambiguous_meridiem_options(candidate, source_tomorrow, app_timezone)[0];
+      return {
+        ...selected_tomorrow,
+        assumed_date: selected_tomorrow.due_date === today ? 'today' : selected_tomorrow.due_date === tomorrow ? 'tomorrow' : selected_tomorrow.due_date,
+      };
+    }
+
     if (date_info.due_date) {
       return {
         ...candidate,
@@ -349,6 +446,21 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
     };
   });
 
+  const pending = converted.find((candidate) => candidate.needs_meridiem);
+  if (pending) {
+    return {
+      due_date: pending.due_date,
+      due_time: null,
+      due_at: null,
+      due_at_utc: null,
+      source_timezone: pending.source_timezone,
+      source_due_time: pending.source_due_time,
+      time_was_converted: pending.source_timezone !== app_timezone,
+      needs_meridiem: true,
+      ambiguous_time: pending.ambiguous_time,
+    };
+  }
+
   const unique_app_times = new Set(converted.map((candidate) => `${candidate.due_date} ${candidate.due_time}`));
   const app_timezone_candidate = converted.find((candidate) => candidate.source_timezone === app_timezone);
   const selected = app_timezone_candidate || converted[0];
@@ -369,6 +481,35 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
     source_timezone: selected.source_timezone,
     source_due_time: selected.source_due_time,
     time_was_converted: selected.source_timezone !== app_timezone,
+    needs_meridiem: false,
+    ambiguous_time: null,
+  };
+}
+
+export function apply_meridiem_to_parsed_todo(parsed, meridiem, options = {}) {
+  const app_timezone = options.timezone || parsed?.timezone || 'America/Los_Angeles';
+  const ambiguous_time = parsed?.ambiguous_time;
+  if (!ambiguous_time) return parsed;
+
+  const normalized_meridiem = String(meridiem || '').toLowerCase().startsWith('p') ? 'pm' : 'am';
+  const converted = convert_zoned_datetime_to_app_timezone({
+    date: ambiguous_time.source_date || parsed.due_date,
+    time: time_from_meridiem(ambiguous_time.hour12, ambiguous_time.minute, normalized_meridiem),
+    source_timezone: ambiguous_time.source_timezone || app_timezone,
+    app_timezone,
+  });
+
+  return {
+    ...parsed,
+    due_date: converted.due_date,
+    due_time: converted.due_time,
+    due_at: converted.due_at,
+    due_at_utc: converted.due_at_utc,
+    source_timezone: ambiguous_time.source_timezone || null,
+    source_due_time: `${ambiguous_time.source_due_time} ${normalized_meridiem}`.trim(),
+    time_was_converted: (ambiguous_time.source_timezone || app_timezone) !== app_timezone,
+    needs_meridiem: false,
+    ambiguous_time: null,
   };
 }
 
@@ -419,9 +560,10 @@ export function parse_todo_input(input, options = {}) {
   const todo_text = tag_info.text;
   const parser_warnings = [];
 
-  const date_info = detect_relative_date(todo_text, { timezone, now: options.now });
-  const due_time_label = detect_time_label(todo_text);
   const time_candidates = extract_time_candidates(todo_text, timezone);
+  const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
+  const date_info = detect_relative_date(todo_text, { timezone: date_timezone, now: options.now });
+  const due_time_label = detect_time_label(todo_text);
   const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now: options.now }, parser_warnings);
 
   if (time_candidates.some((candidate) => candidate.interpreted_do_at)) {
@@ -445,6 +587,8 @@ export function parse_todo_input(input, options = {}) {
     due_at: time_info?.due_at || null,
     due_at_utc: time_info?.due_at_utc || null,
     time_was_converted: time_info?.time_was_converted || false,
+    needs_meridiem: time_info?.needs_meridiem || false,
+    ambiguous_time: time_info?.ambiguous_time || null,
     tags: tag_info.tags,
   };
 }

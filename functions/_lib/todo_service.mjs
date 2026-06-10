@@ -1,15 +1,20 @@
 import { add_days_to_date_string, get_app_timezone, to_local_date_string } from './date_utils.mjs';
-import { parse_todo_input } from './todo_parser.mjs';
+import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
 import {
   create_todo,
+  delete_pending_message,
+  get_pending_message,
   has_processed_message,
   list_todos,
   mark_processed_message,
+  upsert_pending_message,
   update_todo,
   upsert_user_identity,
 } from './todo_repository.mjs';
 
 const MAX_MESSAGE_LENGTH = 2000;
+const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
+const PENDING_AMBIGUOUS_MERIDIEM_KIND = 'ambiguous_meridiem';
 
 function default_user_id(env = {}) {
   return env.DEFAULT_USER_ID || 'default';
@@ -45,6 +50,13 @@ function help_text() {
 function format_due(todo) {
   if (!todo.due_date && !todo.due_time) return '';
   return ` (${[todo.due_date, todo.due_time].filter(Boolean).join(' ')})`;
+}
+
+function parse_meridiem_reply(text) {
+  const first = String(text || '').trimStart().charAt(0).toLowerCase();
+  if (first === '1' || first === 'a') return 'am';
+  if (first === '2' || first === 'p') return 'pm';
+  return null;
 }
 
 function format_todo_list(todos, empty_text = 'No open todos.') {
@@ -97,6 +109,72 @@ async function run_numbered_update(db, user_id, text, status) {
   return { text: `Cancelled: ${updated.title}` };
 }
 
+async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
+  const created_at = now.toISOString();
+  return create_todo(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    title: parsed.title,
+    notes: parsed.notes,
+    status: 'open',
+    priority: parsed.priority,
+    due_date: parsed.due_date,
+    due_time: parsed.due_time || parsed.due_time_label,
+    timezone,
+    source,
+    raw_input,
+    created_at,
+    updated_at: created_at,
+    completed_at: null,
+    due_at: parsed.due_at,
+    tags: parsed.tags,
+  });
+}
+
+function pending_lookup_for_message(message) {
+  return {
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_AMBIGUOUS_MERIDIEM_KIND,
+  };
+}
+
+async function handle_pending_meridiem_reply(db, user_id, pending, message, text, timezone, now) {
+  const meridiem = parse_meridiem_reply(text);
+  if (!meridiem) return { text: AM_PM_PROMPT };
+
+  const payload = JSON.parse(pending.payload);
+  const parsed = apply_meridiem_to_parsed_todo(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
+  const todo = await create_todo_from_parsed(db, user_id, parsed, {
+    timezone: payload.timezone || timezone,
+    source: payload.source || message.channel,
+    raw_input: payload.raw_input,
+    now,
+  });
+
+  await delete_pending_message(db, pending_lookup_for_message(message));
+  return { text: `Added: ${todo.title}${format_due(todo)}` };
+}
+
+async function prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input, now }) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_AMBIGUOUS_MERIDIEM_KIND,
+    payload: JSON.stringify({
+      raw_input,
+      source: message.channel,
+      timezone,
+      parsed,
+    }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: AM_PM_PROMPT };
+}
+
 export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
   if (!db) return { text: 'Todo storage is not configured.' };
 
@@ -125,6 +203,15 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     });
   }
 
+  if (message.channel === 'telegram') {
+    const pending = await get_pending_message(db, pending_lookup_for_message(message));
+    if (pending) {
+      const pending_outgoing = await handle_pending_meridiem_reply(db, user_id, pending, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+  }
+
   const command = command_kind(text);
   let outgoing;
 
@@ -144,27 +231,20 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     const parsed = parse_todo_input(text, { timezone, now });
     if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
 
-    const created_at = now.toISOString();
-    const todo = await create_todo(db, {
-      id: crypto.randomUUID(),
-      user_id,
-      title: parsed.title,
-      notes: parsed.notes,
-      status: 'open',
-      priority: parsed.priority,
-      due_date: parsed.due_date,
-      due_time: parsed.due_time || parsed.due_time_label,
-      timezone,
-      source: message.channel,
-      raw_input: text,
-      created_at,
-      updated_at: created_at,
-      completed_at: null,
-      due_at: parsed.due_at,
-      tags: parsed.tags,
-    });
+    if (parsed.needs_meridiem && message.channel === 'telegram') {
+      outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
+    } else if (parsed.needs_meridiem) {
+      outgoing = { text: AM_PM_PROMPT };
+    } else {
+      const todo = await create_todo_from_parsed(db, user_id, parsed, {
+        timezone,
+        source: message.channel,
+        raw_input: text,
+        now,
+      });
 
-    outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+      outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+    }
   }
 
   await mark_processed_message(db, message);
