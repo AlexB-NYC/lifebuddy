@@ -16,3 +16,7 @@ export const todo_api = {
   update: (id, updates) => request_json(`/api/todos/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
   delete: (id) => request_json(`/api/todos/${id}`, { method: 'DELETE' }),
 };
+
+export const calendar_api = {
+  list_range: (start_date, end_date) => request_json(`/api/calendar?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+};

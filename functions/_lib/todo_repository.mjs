@@ -144,6 +144,37 @@ export async function list_todos(db, filters = {}) {
   return attach_tags_to_todos(db, result.results || []);
 }
 
+function todo_calendar_date(todo) {
+  if (todo.due_date) return todo.due_date;
+  if (todo.due_at) return String(todo.due_at).slice(0, 10);
+  if (todo.do_at) return String(todo.do_at).slice(0, 10);
+  return null;
+}
+
+export async function list_todos_for_calendar(db, { user_id, start_date, end_date }) {
+  const result = await db.prepare(`
+    SELECT ${TODO_FIELDS}
+    FROM todos
+    WHERE user_id = ?1
+      AND status != 'cancelled'
+      AND (
+        due_date BETWEEN ?2 AND ?3
+        OR substr(due_at, 1, 10) BETWEEN ?2 AND ?3
+        OR substr(do_at, 1, 10) BETWEEN ?2 AND ?3
+      )
+    ORDER BY
+      COALESCE(due_date, substr(due_at, 1, 10), substr(do_at, 1, 10)) ASC,
+      due_time IS NULL ASC,
+      due_time ASC,
+      created_at ASC
+  `).bind(user_id, start_date, end_date).all();
+
+  const todos = await attach_tags_to_todos(db, result.results || []);
+  return todos
+    .map((todo) => ({ ...todo, calendar_date: todo_calendar_date(todo) }))
+    .filter((todo) => todo.calendar_date >= start_date && todo.calendar_date <= end_date);
+}
+
 export async function update_todo(db, todo_id, updates, user_id = null) {
   const current = await get_todo(db, todo_id, user_id);
   if (!current) return null;
