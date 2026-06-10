@@ -185,6 +185,26 @@ class FakeStatement {
 
   async all() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.includes('from calendar_days')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.calendar_days.values()]
+        .filter((day) => day.user_id === user_id && day.date >= start_date && day.date <= end_date)
+        .sort((left, right) => left.date.localeCompare(right.date));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from calendar_entries')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.calendar_entries.values()]
+        .filter((entry) => entry.user_id === user_id && entry.date >= start_date && entry.date <= end_date)
+        .sort((left, right) => (
+          left.date.localeCompare(right.date)
+          || Number(left.sort_order || 0) - Number(right.sort_order || 0)
+          || String(left.start_time || '').localeCompare(String(right.start_time || ''))
+        ));
+      return { results: rows };
+    }
+
     if (normalized.includes('from taggings') && normalized.includes('join tags')) {
       const user_id = this.values[0];
       const entity_type = this.values[1];
@@ -218,6 +238,17 @@ class FakeStatement {
 
     if (!normalized.includes('from todos')) throw new Error(`Unsupported all SQL: ${this.sql}`);
 
+    if (normalized.includes("status != 'cancelled'")) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.todos.values()]
+        .filter((todo) => todo.user_id === user_id && todo.status !== 'cancelled')
+        .filter((todo) => {
+          const dates = [todo.due_date, todo.due_at && String(todo.due_at).slice(0, 10), todo.do_at && String(todo.do_at).slice(0, 10)].filter(Boolean);
+          return dates.some((date) => date >= start_date && date <= end_date);
+        });
+      return { results: sort_todos(rows) };
+    }
+
     let index = 0;
     let todos = [...this.db.todos.values()];
     if (normalized.includes('user_id = ?')) {
@@ -239,6 +270,8 @@ class FakeStatement {
 export class FakeD1 {
   constructor() {
     this.todos = new Map();
+    this.calendar_days = new Map();
+    this.calendar_entries = new Map();
     this.tags = new Map();
     this.taggings = new Map();
     this.user_identities = new Map();

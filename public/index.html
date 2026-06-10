@@ -15,8 +15,8 @@
         <h1 class="brand__title">Dashboard</h1>
       </div>
       <nav class="nav" aria-label="Main modules">
-        <button class="nav__item is-active" type="button">Dashboard</button>
-        <button class="nav__item" type="button" disabled>Calendar</button>
+        <button class="nav__item is-active" type="button" data-view-target="todos-view">To-Dos</button>
+        <button class="nav__item" type="button" data-view-target="calendar-view">Calendar</button>
         <button class="nav__item" type="button" disabled>Nutrition</button>
         <button class="nav__item" type="button" disabled>Project Manager</button>
       </nav>
@@ -24,7 +24,7 @@
     </aside>
 
     <main class="main" id="app-root">
-      <section class="todo-panel card" aria-labelledby="todo-panel-title">
+      <section class="todo-panel card app-view" id="todos-view" aria-labelledby="todo-panel-title">
         <div class="todo-panel__head">
           <h3 id="todo-panel-title">To-Do Planner</h3>
           <div class="todo-panel__controls">
@@ -41,6 +41,15 @@
 
         <div class="todo-states" id="todo-status" aria-live="polite"></div>
         <ul id="todo-list" class="todo-list" aria-label="To-Do items"></ul>
+      </section>
+
+      <section class="calendar-panel card app-view" id="calendar-view" aria-labelledby="calendar-panel-title" hidden>
+        <div class="calendar-panel__head">
+          <h3 id="calendar-panel-title">Calendar</h3>
+          <div id="calendar-current-month" class="calendar-current-month" aria-live="polite"></div>
+        </div>
+        <div id="calendar-status" class="todo-states" aria-live="polite"></div>
+        <div id="calendar-container" class="calendar-container" aria-label="Calendar"></div>
       </section>
 
       <div class="modal-backdrop" id="task-modal" hidden>
