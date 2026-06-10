@@ -10,11 +10,23 @@ const env = {
 };
 
 const now = new Date('2026-06-07T12:00:00Z');
+const am_pm_prompt = 'AM or PM?\n1 - AM\n2 - PM';
 
 function api_message(text, external_message_id = undefined) {
   return {
     channel: 'api',
     external_user_id: 'api-user',
+    text,
+    received_at: now.toISOString(),
+    external_message_id,
+  };
+}
+
+function telegram_message(text, external_message_id = crypto.randomUUID(), external_user_id = 'telegram-user') {
+  return {
+    channel: 'telegram',
+    external_user_id,
+    display_name: 'Telegram User',
     text,
     received_at: now.toISOString(),
     external_message_id,
@@ -105,6 +117,94 @@ test('creates multiple todo tags from comma-separated final for phrase', async (
   assert.equal(todos[0].due_time, '09:30');
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['conditioning', 'running']);
   assert.equal([...db.tags.values()].some((tag) => tag.name === 'conditioning, running'), false);
+});
+
+test('telegram ambiguous tomorrow time prompts and waits before creating todo', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('call Bob tomorrow at 9', 'ambiguous-1'),
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+
+  assert.equal(response.text, am_pm_prompt);
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.pending_messages.size, 1);
+});
+
+async function create_pending_ambiguous_todo(db, reply_text) {
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('call Bob tomorrow at 9', 'ambiguous-start'),
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+
+  return handle_incoming_message({
+    db,
+    env,
+    message: telegram_message(reply_text, `reply-${reply_text}`),
+    now: new Date('2026-06-10T17:01:00.000Z'),
+  });
+}
+
+test('telegram reply 1 creates AM todo and clears pending state', async () => {
+  const db = new FakeD1();
+  const response = await create_pending_ambiguous_todo(db, '1');
+
+  assert.equal(response.text, 'Added: call Bob (2026-06-11 09:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].due_time, '09:00');
+  assert.equal(db.pending_messages.size, 0);
+});
+
+test('telegram reply 2 creates PM todo and clears pending state', async () => {
+  const db = new FakeD1();
+  const response = await create_pending_ambiguous_todo(db, '2');
+
+  assert.equal(response.text, 'Added: call Bob (2026-06-11 21:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].due_time, '21:00');
+  assert.equal(db.pending_messages.size, 0);
+});
+
+test('telegram reply am creates AM by first character', async () => {
+  const db = new FakeD1();
+  const response = await create_pending_ambiguous_todo(db, 'am');
+
+  assert.equal(response.text, 'Added: call Bob (2026-06-11 09:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].due_time, '09:00');
+});
+
+test('telegram reply pm creates PM by first character', async () => {
+  const db = new FakeD1();
+  const response = await create_pending_ambiguous_todo(db, 'pm');
+
+  assert.equal(response.text, 'Added: call Bob (2026-06-11 21:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].due_time, '21:00');
+});
+
+test('invalid telegram meridiem reply repeats prompt and keeps pending state', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('call Bob tomorrow at 9', 'ambiguous-start'),
+    now: new Date('2026-06-10T17:00:00.000Z'),
+  });
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('maybe', 'invalid-reply'),
+    now: new Date('2026-06-10T17:01:00.000Z'),
+  });
+
+  assert.equal(response.text, am_pm_prompt);
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.pending_messages.size, 1);
 });
 
 test('lists open todos and today todos', async () => {

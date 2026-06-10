@@ -140,6 +140,25 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('insert into pending_messages')) {
+      const key = `${this.values[2]}:${this.values[3]}:${this.values[4]}`;
+      const current = this.db.pending_messages.get(key);
+      this.db.pending_messages.set(key, {
+        id: current?.id || this.values[0],
+        user_id: this.values[1],
+        provider: this.values[2],
+        external_user_id: this.values[3],
+        kind: this.values[4],
+        payload: this.values[5],
+        created_at: current?.created_at || this.values[6],
+        updated_at: this.values[7],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from pending_messages')) {
+      this.db.pending_messages.delete(`${this.values[0]}:${this.values[1]}:${this.values[2]}`);
+      return { success: true };
+    }
     throw new Error(`Unsupported run SQL: ${this.sql}`);
   }
 
@@ -154,6 +173,9 @@ class FakeStatement {
     }
     if (normalized.includes('from processed_messages')) {
       return this.db.processed_messages.get(`${this.values[0]}:${this.values[1]}`) || null;
+    }
+    if (normalized.includes('from pending_messages')) {
+      return this.db.pending_messages.get(`${this.values[0]}:${this.values[1]}:${this.values[2]}`) || null;
     }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
@@ -221,6 +243,7 @@ export class FakeD1 {
     this.taggings = new Map();
     this.user_identities = new Map();
     this.processed_messages = new Map();
+    this.pending_messages = new Map();
     this.prepared_sql = [];
   }
 
