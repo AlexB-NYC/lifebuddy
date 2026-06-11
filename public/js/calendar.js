@@ -30,6 +30,10 @@ function last_day_of_month(month) {
   return date_string(new Date(month.getFullYear(), month.getMonth() + 1, 0));
 }
 
+export function weekday_short_label(date) {
+  return ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][date.getDay()];
+}
+
 function clean_location(location) {
   return String(location || '').trim();
 }
@@ -78,8 +82,14 @@ export function display_location_for_day(day) {
 }
 
 export function location_source_for_day(day) {
+  if (day?.location_source) return day.location_source;
   if (explicit_location_for_day(day)) return 'explicit';
   return display_location_for_day(day) === DEFAULT_CALENDAR_LOCATION ? 'default' : 'inherited';
+}
+
+export function calendar_cell_location(day) {
+  const source = location_source_for_day(day);
+  return source === 'explicit' || source === 'inherited' ? display_location_for_day(day) : null;
 }
 
 export function get_scroll_container() {
@@ -97,6 +107,11 @@ export function should_extend_scroll_top({ scroll_top, client_height }) {
 
 function entries_by_kind(day, kind) {
   return (day?.entries || []).filter((entry) => entry.kind === kind);
+}
+
+export function lodging_items_for_day(day = {}) {
+  const lodging_entries = entries_by_kind(day, 'lodging');
+  return day.lodging ? [day.lodging, ...lodging_entries] : lodging_entries;
 }
 
 export function whats_going_on_items(day = {}) {
@@ -123,10 +138,10 @@ export function whats_going_on_items(day = {}) {
 }
 
 export function day_detail_sections(day = {}) {
+  const travel_items = [...entries_by_kind(day, 'transport'), ...lodging_items_for_day(day)];
   return [
     { id: 'whats-going-on', title: "What's going on?", items: whats_going_on_items(day), empty_text: 'Nothing yet' },
-    { id: 'travel', title: 'Travel / Transport', items: entries_by_kind(day, 'transport'), empty_text: 'No travel yet', collapsed: true },
-    { id: 'stay', title: 'Stay / Lodging', items: day.lodging ? [day.lodging] : entries_by_kind(day, 'lodging'), empty_text: 'No stay yet' },
+    { id: 'travel', title: 'Travel', items: travel_items, empty_text: 'No travel yet', collapsed: true },
     { id: 'notes', title: 'Notes', items: day.notes ? [day.notes] : [], empty_text: 'No notes yet' },
     { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
     { id: 'bookings', title: 'Bookings / Confirmations', items: [], empty_text: 'Not active yet', future: true },
@@ -188,6 +203,7 @@ function create_day_cell(day, month) {
   cell.type = 'button';
   cell.className = 'calendar-day';
   cell.dataset.date = iso;
+  cell.dataset.weekdayShort = weekday_short_label(cell_date);
   cell.setAttribute('aria-label', `Open calendar details for ${iso}`);
   if (iso === date_string(new Date())) cell.classList.add('calendar-day--today');
   cell.innerHTML = `<span class="calendar-day__number">${day}</span><div class="calendar-day__body"></div>`;
@@ -195,7 +211,7 @@ function create_day_cell(day, month) {
 }
 
 function has_day_content(day) {
-  return !!(day?.location || day?.lodging || day?.notes || day?.entries?.length || day?.todos?.length);
+  return !!(calendar_cell_location(day) || day?.lodging || day?.notes || day?.entries?.length || day?.todos?.length);
 }
 
 function render_month(month) {
@@ -230,19 +246,21 @@ function apply_day_data(container, store) {
     const data = store.day_data_by_date.get(cell.dataset.date);
     const body = cell.querySelector('.calendar-day__body');
     body.innerHTML = '';
-    const colors = location_color(data?.location);
+    const cell_location = calendar_cell_location(data);
+    const colors = location_color(cell_location);
     cell.style.setProperty('--calendar-day-bg', colors.background);
     cell.style.setProperty('--calendar-day-border', colors.border);
     cell.style.setProperty('--calendar-day-accent', colors.accent);
-    cell.classList.toggle('calendar-day--has-location', !!data?.location);
+    cell.classList.toggle('calendar-day--has-location', !!cell_location);
+    cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
 
     if (!data) return;
 
-    if (data.location) {
+    if (cell_location) {
       const location = document.createElement('span');
       location.className = 'calendar-day__location';
-      location.textContent = data.location;
+      location.textContent = cell_location;
       body.appendChild(location);
     }
 
@@ -486,6 +504,26 @@ function add_detail_items(body, items) {
   body.appendChild(list);
 }
 
+function add_travel_subsection(body, title, action, items, empty_text, formatter) {
+  const subsection = document.createElement('div');
+  subsection.className = 'calendar-travel-subsection';
+  const header = document.createElement('div');
+  header.className = 'calendar-travel-subsection__head';
+  const heading = document.createElement('h5');
+  heading.textContent = title;
+  header.appendChild(heading);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'calendar-detail-action';
+  button.dataset.calendarAction = action;
+  button.textContent = action === 'transport' ? 'Add travel' : 'Add stay';
+  header.appendChild(button);
+  subsection.appendChild(header);
+  add_lines(subsection, items, formatter);
+  if (!items.length) add_empty(subsection, empty_text);
+  body.appendChild(subsection);
+}
+
 function render_day_detail_body(day) {
   const fragment = document.createDocumentFragment();
   const title = document.getElementById('calendar-day-modal-title');
@@ -514,21 +552,17 @@ function render_day_detail_body(day) {
   if (!combined_items.length) add_empty(whats_going_on.body, 'Nothing yet');
   fragment.appendChild(whats_going_on.section);
 
-  const travel_items = entries_by_kind(day, 'transport');
-  const travel = section_shell('transport', 'Travel / Transport', 'Add travel', {
+  const transport_items = entries_by_kind(day, 'transport');
+  const lodging_items = lodging_items_for_day(day);
+  const travel_items = [...transport_items, ...lodging_items];
+  const travel = section_shell('travel', 'Travel', null, {
     collapsible: true,
     collapsed: true,
     count: travel_items.length,
   });
-  add_lines(travel.body, entries_by_kind(day, 'transport'), entry_snippet);
-  if (!travel_items.length) add_empty(travel.body, 'No travel yet');
+  add_travel_subsection(travel.body, 'Transport', 'transport', transport_items, 'No transport yet', entry_snippet);
+  add_travel_subsection(travel.body, 'Lodging', 'lodging', lodging_items, 'No lodging yet', (item) => item.title || [item.name, item.type].filter(Boolean).join(' - '));
   fragment.appendChild(travel.section);
-
-  const stay = section_shell('lodging', 'Stay / Lodging', 'Add stay');
-  const stays = day.lodging ? [day.lodging] : entries_by_kind(day, 'lodging');
-  add_lines(stay.body, stays, (item) => item.title || [item.name, item.type].filter(Boolean).join(' - '));
-  if (!stays.length) add_empty(stay.body, 'No stay yet');
-  fragment.appendChild(stay.section);
 
   const notes = section_shell('note', 'Notes', 'Add note');
   if (day.notes) {
@@ -661,7 +695,12 @@ async function submit_day_form(store, form) {
   if (!updated) return;
   const container = document.getElementById('calendar-container');
   store_refreshed_day(store, updated);
-  if (container) apply_day_data(container, store);
+  if (action === 'location') {
+    await reload_calendar_data(store);
+    store_refreshed_day(store, updated);
+  } else if (container) {
+    apply_day_data(container, store);
+  }
   open_day_modal_with_day(updated);
 }
 

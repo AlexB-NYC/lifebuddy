@@ -51,7 +51,8 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - Todos shown on calendar dates by `due_date`, `due_at`, or `do_at`.
 - Cancelled todos are excluded.
 - Clicking a day opens a detail modal.
-- The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel / Transport, Stay / Lodging, Notes, and quiet placeholders for Finance / Budget and Bookings / Confirmations.
+- The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel, Notes, and quiet placeholders for Finance / Budget and Bookings / Confirmations.
+- The Travel section contains Transport and Lodging subsections. Lodging includes both day-level lodging fields and lodging entries.
 - The modal supports adding activities, travel, stays, and notes.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
 
@@ -62,11 +63,11 @@ Calendar days distinguish explicit and effective locations:
 - `explicit_location` is the location stored directly on that date.
 - `effective_location` is what LifeBuddy displays in the day-detail modal.
 
-If a day has no explicit stored location, LifeBuddy looks backward to the most recent earlier day with a stored location and uses that as the effective location. If no earlier location exists, the modal displays `Home`.
+If a day has no explicit stored location, LifeBuddy looks backward to the most recent earlier day with a stored location and uses that as the effective location. That location carries forward on following dates until another explicit location is set. If no earlier location exists, the modal displays `Home`.
 
 This `Home` fallback is temporary and should become configurable later.
 
-The calendar grid cell itself remains neutral unless a real location is stored on the day. Inherited/default locations do not color every empty calendar cell.
+The calendar grid shows and colors explicit locations and inherited user-set locations. Default `Home` stays quiet and does not color every empty calendar cell before the user has set a real location.
 
 Click the location text in the day-detail modal to set or clear the explicit location for that date.
 
