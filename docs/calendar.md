@@ -51,7 +51,7 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - Todos shown on calendar dates by `due_date`, `due_at`, or `do_at`.
 - Cancelled todos are excluded.
 - Clicking a day opens a detail modal.
-- The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel, Notes, and quiet placeholders for Finance / Budget and Bookings / Confirmations.
+- The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel, Notes, and a quiet placeholder for Finance / Budget.
 - The Travel section contains Transport and Lodging subsections. Lodging includes both day-level lodging fields and lodging entries.
 - The modal supports adding activities, travel, stays, and notes.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.

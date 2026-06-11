@@ -144,7 +144,6 @@ export function day_detail_sections(day = {}) {
     { id: 'travel', title: 'Travel', items: travel_items, empty_text: 'No travel yet', collapsed: true },
     { id: 'notes', title: 'Notes', items: day.notes ? [day.notes] : [], empty_text: 'No notes yet' },
     { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
-    { id: 'bookings', title: 'Bookings / Confirmations', items: [], empty_text: 'Not active yet', future: true },
   ];
 }
 
@@ -576,12 +575,10 @@ function render_day_detail_body(day) {
   }
   fragment.appendChild(notes.section);
 
-  ['Finance / Budget', 'Bookings / Confirmations'].forEach((future_title) => {
-    const future = section_shell('future', future_title);
-    future.section.classList.add('calendar-detail-section--future');
-    add_empty(future.body, 'Not active yet');
-    fragment.appendChild(future.section);
-  });
+  const finance = section_shell('future', 'Finance / Budget');
+  finance.section.classList.add('calendar-detail-section--future');
+  add_empty(finance.body, 'Not active yet');
+  fragment.appendChild(finance.section);
 
   return fragment;
 }

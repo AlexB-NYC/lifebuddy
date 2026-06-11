@@ -82,7 +82,6 @@ test('day_detail_sections combines activities and todos and collapses transport 
     'Travel',
     'Notes',
     'Finance / Budget',
-    'Bookings / Confirmations',
   ]);
   assert.equal(sections.find((section) => section.id === 'whats-going-on').items.length, 2);
   assert.equal(sections.find((section) => section.id === 'travel').collapsed, true);
@@ -92,7 +91,6 @@ test('day_detail_sections combines activities and todos and collapses transport 
     entries: [{ kind: 'lodging', title: 'Backup hotel' }],
   }).map((item) => item.name || item.title), ['Cabin', 'Backup hotel']);
   assert.equal(sections.find((section) => section.id === 'finance').future, true);
-  assert.equal(sections.find((section) => section.id === 'bookings').future, true);
 });
 
 test('whats_going_on_items orders timed activities and todos before untimed items', () => {
