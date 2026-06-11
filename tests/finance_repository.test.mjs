@@ -10,7 +10,9 @@ import {
   expand_recurring_template,
   format_cents_usd,
   get_default_bank_account,
+  list_finance_accounts,
   list_finance_entries,
+  normalize_default_bank_account,
   parse_money_to_cents,
   projected_balances,
   set_default_bank_account,
@@ -55,6 +57,55 @@ test('creates balanced expense and income journal entries', async () => {
   assert.equal(income.entry_kind, 'income');
   assert.equal(income.lines.reduce((sum, line) => sum + line.debit_cents, 0), 2000);
   assert.equal(income.lines.reduce((sum, line) => sum + line.credit_cents, 0), 2000);
+});
+
+test('fresh account list ensures system accounts and exactly one fallback bank', async () => {
+  const db = new FakeD1();
+  const accounts = await list_finance_accounts(db, 'default');
+  const active_banks = accounts.filter((account) => account.is_bank_account && !account.is_archived);
+
+  assert.equal(active_banks.length, 1);
+  assert.equal(active_banks[0].name, 'Default Checking');
+  assert.equal(active_banks[0].is_default_bank_account, 1);
+  assert.equal(accounts.some((account) => account.name === 'Uncategorized Expense'), true);
+  assert.equal(accounts.some((account) => account.name === 'Uncategorized Income'), true);
+  assert.equal(accounts.some((account) => account.name === 'Opening Balances Equity'), true);
+});
+
+test('creating first user bank archives unreferenced fallback and makes user bank default', async () => {
+  const db = new FakeD1();
+  await list_finance_accounts(db, 'default');
+
+  const checking = await create_finance_account(db, 'default', {
+    id: 'user-checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+  });
+  assert.equal(checking.is_default_bank_account, 1);
+
+  const accounts = await list_finance_accounts(db, 'default', { include_archived: true });
+  const active_banks = accounts.filter((account) => account.is_bank_account && !account.is_archived);
+  assert.deepEqual(active_banks.map((account) => account.id), ['user-checking']);
+  assert.equal(accounts.find((account) => account.id === 'finance:default:default-checking')?.is_archived, 1);
+  assert.equal((await get_default_bank_account(db, 'default')).id, 'user-checking');
+});
+
+test('account default normalization is idempotent and repairs multiple defaults', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', { id: 'bank-a', name: 'Bank A', initial_balance: '100.00', is_default_bank_account: true }, new Date('2026-06-01T00:00:00.000Z'));
+  await create_finance_account(db, 'default', { id: 'bank-b', name: 'Bank B', initial_balance: '200.00', is_default_bank_account: true }, new Date('2026-06-02T00:00:00.000Z'));
+  db.finance_accounts.get('bank-a').is_default_bank_account = 1;
+  db.finance_accounts.get('bank-b').updated_at = '2026-06-03T00:00:00.000Z';
+
+  const normalized = await normalize_default_bank_account(db, 'default');
+  assert.equal(normalized.id, 'bank-b');
+  const active_defaults = (await list_finance_accounts(db, 'default')).filter((account) => account.is_bank_account && account.is_default_bank_account && !account.is_archived);
+  assert.deepEqual(active_defaults.map((account) => account.id), ['bank-b']);
+
+  await list_finance_accounts(db, 'default');
+  await projected_balances(db, { user_id: 'default', start_date: '2026-06-01', end_date: '2026-06-03' });
+  const active_banks = (await list_finance_accounts(db, 'default')).filter((account) => account.is_bank_account && !account.is_archived);
+  assert.equal(active_banks.length, 2);
 });
 
 test('expands recurring entries with deterministic bounds and monthly clamp', () => {
@@ -192,6 +243,72 @@ test('projected balances include initial balance, one-offs, recurring, and skips
     end_date: '2026-06-06',
   });
   assert.deepEqual(entries.filter((entry) => entry.is_recurring).map((entry) => entry.entry_date), ['2026-06-04', '2026-06-06']);
+});
+
+test('default projected balances use the user-created default bank and do not cross-contaminate accounts', async () => {
+  const db = new FakeD1();
+  await list_finance_accounts(db, 'default');
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+  });
+  await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '1000.00',
+  });
+
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-11',
+    description: 'pizza',
+    bank_account_id: 'checking',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'income',
+    amount: '100.00',
+    entry_date: '2026-06-12',
+    description: 'payback',
+    bank_account_id: 'checking',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '300.00',
+    entry_date: '2026-06-11',
+    description: 'savings purchase',
+    bank_account_id: 'savings',
+  });
+
+  const default_projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-10',
+    end_date: '2026-06-13',
+  });
+  assert.equal(default_projection.account.id, 'checking');
+  assert.deepEqual(default_projection.balances.map((row) => [row.date, row.balance, row.balance_cents]), [
+    ['2026-06-10', '$500.00', 50000],
+    ['2026-06-11', '$495.00', 49500],
+    ['2026-06-12', '$595.00', 59500],
+    ['2026-06-13', '$595.00', 59500],
+  ]);
+
+  const savings_projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-10',
+    end_date: '2026-06-13',
+    account_id: 'savings',
+  });
+  assert.deepEqual(savings_projection.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-10', 100000],
+    ['2026-06-11', 70000],
+    ['2026-06-12', 70000],
+    ['2026-06-13', 70000],
+  ]);
 });
 
 test('setting a default bank account unsets the previous default', async () => {

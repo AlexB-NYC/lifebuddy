@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
+import { create_finance_account, create_simple_finance_entry } from '../functions/_lib/finance_repository.mjs';
 import { onRequestGet as listTodos, onRequestPost as createTodo } from '../functions/api/todos/index.js';
 import { onRequestGet as getTodo, onRequestPatch as updateTodo } from '../functions/api/todos/[id].js';
 import { onRequestGet as listTags } from '../functions/api/tags/index.js';
@@ -151,4 +152,40 @@ test('tags endpoint lists auto-created tags', async () => {
   const body = await response.json();
 
   assert.deepEqual(body.data.map((tag) => tag.slug), ['acme', 'errands']);
+});
+
+test('/api/todos returns only todo rows, not finance accounts or entries', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-11',
+    description: 'pizza',
+    bank_account_id: 'checking',
+  });
+
+  const empty_response = await listTodos({
+    request: new Request('https://example.com/api/todos'),
+    env: env(db),
+  });
+  const empty_body = await empty_response.json();
+  assert.deepEqual(empty_body.data, []);
+
+  await createTodo({
+    request: json_request('https://example.com/api/todos', { name: 'real todo' }),
+    env: env(db),
+  });
+  const response = await listTodos({
+    request: new Request('https://example.com/api/todos'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.deepEqual(body.data.map((todo) => todo.title), ['real todo']);
 });

@@ -125,6 +125,10 @@ function system_account_id(user_id, key) {
   return `finance:${user_id}:${key}`;
 }
 
+function fallback_bank_account_id(user_id) {
+  return system_account_id(user_id, 'default-checking');
+}
+
 async function get_account_by_name(db, user_id, name) {
   return normalize_account(await db.prepare(`
     SELECT ${ACCOUNT_FIELDS}
@@ -164,38 +168,9 @@ async function insert_account(db, account) {
   ).run();
 }
 
-export async function set_default_bank_account(db, user_id, account_id, updated_at = now_iso()) {
-  const account = await get_finance_account(db, user_id, account_id);
-  if (!account || !account.is_bank_account || account.is_archived) {
-    throw new Error('Default account must be an active bank account.');
-  }
-
-  await db.prepare(`
-    UPDATE finance_accounts
-    SET is_default_bank_account = 0, updated_at = ?1
-    WHERE user_id = ?2 AND is_bank_account = 1
-  `).bind(updated_at, user_id).run();
-
-  await db.prepare(`
-    UPDATE finance_accounts
-    SET is_default_bank_account = 1, updated_at = ?1
-    WHERE user_id = ?2 AND id = ?3
-  `).bind(updated_at, user_id, account_id).run();
-
-  return get_finance_account(db, user_id, account_id);
-}
-
-export async function ensure_finance_system_accounts(db, user_id = 'default', now = new Date()) {
+async function ensure_non_bank_system_accounts(db, user_id = 'default', now = new Date()) {
   const timestamp = now_iso(now);
   const system_accounts = [
-    {
-      id: system_account_id(user_id, 'default-checking'),
-      name: 'Default Checking',
-      account_type: 'asset',
-      is_bank_account: 1,
-      is_default_bank_account: 1,
-      is_system: 0,
-    },
     {
       id: system_account_id(user_id, 'uncategorized-expense'),
       name: 'Uncategorized Expense',
@@ -222,16 +197,133 @@ export async function ensure_finance_system_accounts(db, user_id = 'default', no
       user_id,
       currency: 'USD',
       initial_balance_cents: 0,
-      is_bank_account: account.is_bank_account || 0,
-      is_default_bank_account: account.is_default_bank_account || 0,
+      is_bank_account: 0,
+      is_default_bank_account: 0,
       is_archived: 0,
       created_at: timestamp,
       updated_at: timestamp,
     });
   }
+}
 
-  const default_bank = await get_default_bank_account(db, user_id, { ensure: false });
-  if (!default_bank) await set_default_bank_account(db, user_id, system_account_id(user_id, 'default-checking'), timestamp);
+async function list_active_bank_accounts(db, user_id) {
+  const result = await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1 AND is_bank_account = 1 AND is_archived = 0
+    ORDER BY is_system ASC, created_at ASC, id ASC
+  `).bind(user_id).all();
+  return (result.results || []).map(normalize_account).filter(Boolean);
+}
+
+async function is_account_referenced(db, account_id) {
+  const line = await db.prepare(`
+    SELECT id
+    FROM finance_journal_lines
+    WHERE account_id = ?1
+    LIMIT 1
+  `).bind(account_id).first();
+  if (line) return true;
+
+  const template = await db.prepare(`
+    SELECT id
+    FROM finance_recurring_templates
+    WHERE bank_account_id = ?1 OR offset_account_id = ?1
+    LIMIT 1
+  `).bind(account_id).first();
+  return !!template;
+}
+
+async function archive_bank_account_direct(db, user_id, account_id, updated_at) {
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_archived = 1, is_default_bank_account = 0, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(updated_at, user_id, account_id).run();
+}
+
+function preferred_default_bank(left, right) {
+  return Number(left.is_system || 0) - Number(right.is_system || 0)
+    || String(right.updated_at || right.created_at || '').localeCompare(String(left.updated_at || left.created_at || ''))
+    || String(left.id).localeCompare(String(right.id));
+}
+
+function stable_bank_choice(left, right) {
+  return Number(left.is_system || 0) - Number(right.is_system || 0)
+    || String(left.created_at || '').localeCompare(String(right.created_at || ''))
+    || String(left.id).localeCompare(String(right.id));
+}
+
+export async function normalize_default_bank_account(db, user_id = 'default', now = new Date(), options = {}) {
+  const timestamp = now_iso(now);
+  if (!options.system_accounts_ready) await ensure_non_bank_system_accounts(db, user_id, now);
+
+  let banks = await list_active_bank_accounts(db, user_id);
+  const fallback_id = fallback_bank_account_id(user_id);
+  const fallback = banks.find((account) => account.id === fallback_id);
+  const user_banks = banks.filter((account) => account.id !== fallback_id);
+
+  if (fallback && user_banks.length > 0 && !(await is_account_referenced(db, fallback.id))) {
+    await archive_bank_account_direct(db, user_id, fallback.id, timestamp);
+    banks = banks.filter((account) => account.id !== fallback.id);
+  }
+
+  if (!banks.length) {
+    await insert_account(db, {
+      id: fallback_id,
+      user_id,
+      name: 'Default Checking',
+      account_type: 'asset',
+      currency: 'USD',
+      initial_balance_cents: 0,
+      is_bank_account: 1,
+      is_default_bank_account: 1,
+      is_system: 1,
+      is_archived: 0,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+    await db.prepare(`
+      UPDATE finance_accounts
+      SET is_bank_account = 1, is_default_bank_account = 1, is_archived = 0, is_system = 1, updated_at = ?1
+      WHERE user_id = ?2 AND id = ?3
+    `).bind(timestamp, user_id, fallback_id).run();
+    banks = await list_active_bank_accounts(db, user_id);
+  }
+
+  const defaults = banks.filter((account) => account.is_default_bank_account);
+  const keep = (defaults.length ? [...defaults].sort(preferred_default_bank) : [...banks].sort(stable_bank_choice))[0];
+  if (keep && (defaults.length !== 1 || defaults[0].id !== keep.id)) {
+    await set_default_bank_account(db, user_id, keep.id, timestamp);
+  }
+
+  return keep ? get_finance_account(db, user_id, keep.id) : null;
+}
+
+export async function set_default_bank_account(db, user_id, account_id, updated_at = now_iso()) {
+  const account = await get_finance_account(db, user_id, account_id);
+  if (!account || !account.is_bank_account || account.is_archived) {
+    throw new Error('Default account must be an active bank account.');
+  }
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_default_bank_account = 0, updated_at = ?1
+    WHERE user_id = ?2 AND is_bank_account = 1
+  `).bind(updated_at, user_id).run();
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_default_bank_account = 1, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(updated_at, user_id, account_id).run();
+
+  return get_finance_account(db, user_id, account_id);
+}
+
+export async function ensure_finance_system_accounts(db, user_id = 'default', now = new Date()) {
+  await ensure_non_bank_system_accounts(db, user_id, now);
+  await normalize_default_bank_account(db, user_id, now, { system_accounts_ready: true });
 }
 
 export async function list_finance_accounts(db, user_id, options = {}) {
@@ -247,7 +339,7 @@ export async function list_finance_accounts(db, user_id, options = {}) {
 }
 
 export async function get_default_bank_account(db, user_id, options = {}) {
-  if (options.ensure !== false) await ensure_finance_system_accounts(db, user_id);
+  if (options.ensure !== false) return normalize_default_bank_account(db, user_id);
   return normalize_account(await db.prepare(`
     SELECT ${ACCOUNT_FIELDS}
     FROM finance_accounts
@@ -264,6 +356,7 @@ export async function get_system_offset_account(db, user_id, entry_kind) {
 }
 
 export async function create_finance_account(db, user_id, input, now = new Date()) {
+  await ensure_non_bank_system_accounts(db, user_id, now);
   const name = clean_text(input.name);
   if (!name) throw new Error('Account name is required.');
   const account_type = clean_text(input.account_type || 'asset');
@@ -289,6 +382,7 @@ export async function create_finance_account(db, user_id, input, now = new Date(
   if (account.is_bank_account && account.is_default_bank_account) {
     await set_default_bank_account(db, user_id, account.id, timestamp);
   }
+  if (account.is_bank_account) await normalize_default_bank_account(db, user_id, now, { system_accounts_ready: true });
   return get_finance_account(db, user_id, account.id);
 }
 
@@ -316,6 +410,7 @@ export async function update_finance_account(db, user_id, account_id, updates, n
   `).bind(next.name, next.currency, next.initial_balance_cents, next.updated_at, user_id, account_id).run();
 
   if (updates.is_default_bank_account || updates.is_default) return set_default_bank_account(db, user_id, account_id, next.updated_at);
+  await normalize_default_bank_account(db, user_id, now);
   return get_finance_account(db, user_id, account_id);
 }
 
@@ -331,7 +426,7 @@ export async function archive_finance_account(db, user_id, account_id, now = new
   `).bind(now_iso(now), user_id, account_id).run();
 
   const default_bank = await get_default_bank_account(db, user_id, { ensure: false });
-  if (!default_bank) await set_default_bank_account(db, user_id, system_account_id(user_id, 'default-checking'));
+  if (!default_bank) await normalize_default_bank_account(db, user_id, now);
   return get_finance_account(db, user_id, account_id);
 }
 
@@ -802,7 +897,7 @@ export async function projected_balances(db, { user_id, start_date, end_date, ac
   require_range(start_date, end_date);
   await ensure_finance_system_accounts(db, user_id);
   const account = account_id ? await get_finance_account(db, user_id, account_id) : await get_default_bank_account(db, user_id);
-  if (!account || !account.is_bank_account) throw new Error('A valid bank account is required.');
+  if (!account || !account.is_bank_account || account.is_archived) throw new Error('A valid bank account is required.');
 
   const entries = await list_journal_entries(db, { user_id, start_date: '0000-01-01', end_date });
   const one_off_deltas = new Map();
