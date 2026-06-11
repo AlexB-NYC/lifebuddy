@@ -1,3 +1,5 @@
+import { normalize_time_zone_alias as lookup_time_zone_alias } from './timezone_lookup.mjs';
+
 export function get_app_timezone(env = {}) {
   return env.APP_TIMEZONE || 'America/Los_Angeles';
 }
@@ -7,40 +9,7 @@ function pad2(value) {
 }
 
 export function normalize_time_zone_alias(input) {
-  const value = String(input || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/\s+time$/, '');
-
-  const aliases = new Map([
-    ['alaska', 'America/Anchorage'],
-    ['ak', 'America/Anchorage'],
-    ['akst', 'America/Anchorage'],
-    ['akdt', 'America/Anchorage'],
-    ['anchorage', 'America/Anchorage'],
-    ['ny', 'America/New_York'],
-    ['nyc', 'America/New_York'],
-    ['new york', 'America/New_York'],
-    ['eastern', 'America/New_York'],
-    ['et', 'America/New_York'],
-    ['est', 'America/New_York'],
-    ['edt', 'America/New_York'],
-    ['pacific', 'America/Los_Angeles'],
-    ['pt', 'America/Los_Angeles'],
-    ['pst', 'America/Los_Angeles'],
-    ['pdt', 'America/Los_Angeles'],
-    ['la', 'America/Los_Angeles'],
-    ['los angeles', 'America/Los_Angeles'],
-    ['central', 'America/Chicago'],
-    ['ct', 'America/Chicago'],
-    ['mountain', 'America/Denver'],
-    ['mt', 'America/Denver'],
-    ['utc', 'UTC'],
-    ['gmt', 'UTC'],
-  ]);
-
-  return aliases.get(value) || null;
+  return lookup_time_zone_alias(input);
 }
 
 export function format_local_date_parts(date = new Date(), timezone = 'America/Los_Angeles') {

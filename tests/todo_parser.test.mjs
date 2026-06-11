@@ -209,6 +209,86 @@ test('handles UTC conversion date rollover into app timezone', () => {
   assert.equal(parsed.source_timezone, 'UTC');
 });
 
+test('recognizes Arizona timezone phrases and cleans titles', () => {
+  const parsed = parse_todo_input('Call with Adam and Jay at 9:30 AZ time ON Saturday', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'Call with Adam and Jay');
+  assert.equal(parsed.source_timezone, 'America/Phoenix');
+  assert.equal(parsed.due_date, '2026-06-13');
+  assert.equal(parsed.needs_meridiem, true);
+  assert.equal(parsed.needs_timezone, false);
+
+  const arizona = parse_todo_input('call Adam Saturday at 9:30am Arizona time', alaska_options);
+  assert.equal(arizona.source_timezone, 'America/Phoenix');
+  assert.equal(arizona.title, 'call Adam');
+
+  const phoenix = parse_todo_input('call Adam Saturday at 9:30am Phoenix time', alaska_options);
+  assert.equal(phoenix.source_timezone, 'America/Phoenix');
+  assert.equal(phoenix.title, 'call Adam');
+});
+
+test('recognizes expanded city and country timezone phrases', () => {
+  const london = parse_todo_input('Meeting with client at 3pm London time tomorrow', alaska_options);
+  assert.equal(london.title, 'Meeting with client');
+  assert.equal(london.source_timezone, 'Europe/London');
+  assert.equal(london.due_time, '06:00');
+
+  const dubai = parse_todo_input('Call team tomorrow at 10am Dubai time', alaska_options);
+  assert.equal(dubai.title, 'Call team');
+  assert.equal(dubai.source_timezone, 'Asia/Dubai');
+
+  const tokyo = parse_todo_input('call Tokyo office tomorrow at 9am Tokyo time', alaska_options);
+  assert.equal(tokyo.title, 'call Tokyo office');
+  assert.equal(tokyo.source_timezone, 'Asia/Tokyo');
+
+  const uk = parse_todo_input('review launch at 2pm UK time tomorrow', alaska_options);
+  assert.equal(uk.source_timezone, 'Europe/London');
+  assert.equal(uk.title, 'review launch');
+});
+
+test('ambiguous region timezone phrases request timezone clarification', () => {
+  const us = parse_todo_input('Call Adam at 9:30 US time on Saturday', alaska_options);
+  assert.equal(us.title, 'Call Adam');
+  assert.equal(us.needs_timezone, true);
+  assert.equal(us.needs_meridiem, false);
+  assert.equal(us.ambiguous_timezone.label, 'United States');
+  assert.ok(us.ambiguous_timezone.options.some((option) => option.label === 'Eastern'));
+
+  const canada = parse_todo_input('call Adam at 9:30 Canada time', alaska_options);
+  assert.equal(canada.needs_timezone, true);
+  assert.equal(canada.ambiguous_timezone.label, 'Canada');
+
+  const australia = parse_todo_input('call Adam at 9:30 Australia time', alaska_options);
+  assert.equal(australia.needs_timezone, true);
+  assert.equal(australia.ambiguous_timezone.label, 'Australia');
+});
+
+test('timezone lookup supports date before comma-separated timezone suffix', () => {
+  const parsed = parse_todo_input('Call Adam 9:30 Saturday, AZ time', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'Call Adam');
+  assert.equal(parsed.source_timezone, 'America/Phoenix');
+  assert.equal(parsed.needs_meridiem, true);
+});
+
+test('relative date is interpreted in explicit source timezone', () => {
+  const parsed = parse_todo_input('call Tokyo office today at 9am Tokyo time', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-12T16:00:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'call Tokyo office');
+  assert.equal(parsed.source_timezone, 'Asia/Tokyo');
+  assert.equal(parsed.due_at_utc, '2026-06-13T00:00:00.000Z');
+  assert.equal(parsed.due_time, '16:00');
+});
+
 test('extracts final for phrase as tag and preserves exact time parsing', () => {
   const parsed = parse_todo_input('finish deck by 10 a.m. on Thursday for the ACME project', alaska_options);
   assert.equal(parsed.title, 'finish deck');

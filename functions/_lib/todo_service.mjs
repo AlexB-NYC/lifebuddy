@@ -11,10 +11,15 @@ import {
   update_todo,
   upsert_user_identity,
 } from './todo_repository.mjs';
+import {
+  format_time_zone_clarification,
+  select_time_zone_option_reply,
+} from './timezone_lookup.mjs';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
 const PENDING_AMBIGUOUS_MERIDIEM_KIND = 'ambiguous_meridiem';
+const PENDING_AMBIGUOUS_TIMEZONE_KIND = 'ambiguous_timezone';
 
 function default_user_id(env = {}) {
   return env.DEFAULT_USER_ID || 'default';
@@ -131,11 +136,11 @@ async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, 
   });
 }
 
-function pending_lookup_for_message(message) {
+function pending_lookup_for_message(message, kind = PENDING_AMBIGUOUS_MERIDIEM_KIND) {
   return {
     provider: message.channel,
     external_user_id: String(message.external_user_id),
-    kind: PENDING_AMBIGUOUS_MERIDIEM_KIND,
+    kind,
   };
 }
 
@@ -156,6 +161,69 @@ async function handle_pending_meridiem_reply(db, user_id, pending, message, text
   return { text: `Added: ${todo.title}${format_due(todo)}` };
 }
 
+async function handle_pending_timezone_reply(db, user_id, pending, message, text, timezone, now) {
+  const payload = JSON.parse(pending.payload);
+  const selected = select_time_zone_option_reply(text, payload.options || []);
+  const prompt = format_time_zone_clarification(payload.options || []);
+  if (!selected) return { text: prompt };
+
+  await delete_pending_message(db, pending_lookup_for_message(message, PENDING_AMBIGUOUS_TIMEZONE_KIND));
+
+  const parsed = parse_todo_input(payload.raw_input, {
+    timezone: payload.timezone || timezone,
+    now: payload.now ? new Date(payload.now) : now,
+    resolved_time_zone: selected.timezone,
+  });
+
+  if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
+
+  if (parsed.needs_timezone) {
+    return prompt_for_timezone(db, user_id, message, parsed, {
+      timezone: payload.timezone || timezone,
+      raw_input: payload.raw_input,
+      now,
+    });
+  }
+
+  if (parsed.needs_meridiem && message.channel === 'telegram') {
+    return prompt_for_meridiem(db, user_id, message, parsed, {
+      timezone: payload.timezone || timezone,
+      raw_input: payload.raw_input,
+      now,
+    });
+  }
+
+  const todo = await create_todo_from_parsed(db, user_id, parsed, {
+    timezone: payload.timezone || timezone,
+    source: payload.source || message.channel,
+    raw_input: payload.raw_input,
+    now,
+  });
+
+  return { text: `Added: ${todo.title}${format_due(todo)}` };
+}
+
+async function prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input, now }) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_AMBIGUOUS_TIMEZONE_KIND,
+    payload: JSON.stringify({
+      raw_input,
+      source: message.channel,
+      timezone,
+      now: now.toISOString(),
+      options: parsed.ambiguous_timezone?.options || [],
+      ambiguous_timezone: parsed.ambiguous_timezone,
+    }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
+}
+
 async function prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input, now }) {
   await upsert_pending_message(db, {
     id: crypto.randomUUID(),
@@ -167,6 +235,7 @@ async function prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw
       raw_input,
       source: message.channel,
       timezone,
+      now: now.toISOString(),
       parsed,
     }),
     created_at: now.toISOString(),
@@ -204,9 +273,16 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   }
 
   if (message.channel === 'telegram') {
-    const pending = await get_pending_message(db, pending_lookup_for_message(message));
-    if (pending) {
-      const pending_outgoing = await handle_pending_meridiem_reply(db, user_id, pending, message, text, timezone, now);
+    const pending_timezone = await get_pending_message(db, pending_lookup_for_message(message, PENDING_AMBIGUOUS_TIMEZONE_KIND));
+    if (pending_timezone) {
+      const pending_outgoing = await handle_pending_timezone_reply(db, user_id, pending_timezone, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+
+    const pending_meridiem = await get_pending_message(db, pending_lookup_for_message(message));
+    if (pending_meridiem) {
+      const pending_outgoing = await handle_pending_meridiem_reply(db, user_id, pending_meridiem, message, text, timezone, now);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
@@ -231,7 +307,11 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     const parsed = parse_todo_input(text, { timezone, now });
     if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
 
-    if (parsed.needs_meridiem && message.channel === 'telegram') {
+    if (parsed.needs_timezone && message.channel === 'telegram') {
+      outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
+    } else if (parsed.needs_timezone) {
+      outgoing = { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
+    } else if (parsed.needs_meridiem && message.channel === 'telegram') {
       outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
     } else if (parsed.needs_meridiem) {
       outgoing = { text: AM_PM_PROMPT };
