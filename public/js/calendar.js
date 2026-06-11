@@ -74,6 +74,19 @@ export function display_location_for_day(day) {
   return clean_location(day?.location) || DEFAULT_CALENDAR_LOCATION;
 }
 
+export function get_scroll_container() {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector('.main') || document.documentElement;
+}
+
+export function should_extend_scroll_bottom({ scroll_top, client_height, scroll_height }) {
+  return scroll_top + client_height > scroll_height - client_height;
+}
+
+export function should_extend_scroll_top({ scroll_top, client_height }) {
+  return scroll_top < client_height * 0.5;
+}
+
 function entries_by_kind(day, kind) {
   return (day?.entries || []).filter((entry) => entry.kind === kind);
 }
@@ -267,11 +280,21 @@ function render_months(container, store) {
   apply_day_data(container, store);
 }
 
-function update_current_month(container) {
+function scroll_to_container_position(scroll_container, top) {
+  if (!scroll_container) return;
+  if (typeof scroll_container.scrollTo === 'function') {
+    scroll_container.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+    return;
+  }
+  scroll_container.scrollTop = Math.max(0, top);
+}
+
+function update_current_month(container, scroll_container = get_scroll_container()) {
   const display = document.getElementById('calendar-current-month');
   if (!display || !container || container.hidden) return;
 
-  const header_offset = 90;
+  const scroll_container_top = scroll_container?.getBoundingClientRect?.().top || 0;
+  const header_offset = scroll_container_top + 90;
   let current = '';
   let best_top = -Infinity;
   container.querySelectorAll('.calendar-month').forEach((month) => {
@@ -285,12 +308,13 @@ function update_current_month(container) {
   display.textContent = current;
 }
 
-function scroll_to_today(container) {
+function scroll_to_today(container, scroll_container = get_scroll_container()) {
   const today = container.querySelector('.calendar-day--today');
-  if (!today) return;
-  const top = today.getBoundingClientRect().top + window.scrollY - 150;
-  window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-  update_current_month(container);
+  if (!today || !scroll_container) return;
+  const scroll_container_top = scroll_container.getBoundingClientRect?.().top || 0;
+  const top = scroll_container.scrollTop + today.getBoundingClientRect().top - scroll_container_top - 150;
+  scroll_to_container_position(scroll_container, top);
+  update_current_month(container, scroll_container);
 }
 
 async function append_months(container, store, count = 2) {
@@ -311,7 +335,7 @@ async function append_months(container, store, count = 2) {
   }
 }
 
-async function prepend_months(container, store, count = 2) {
+async function prepend_months(container, store, count = 2, scroll_container = get_scroll_container()) {
   if (store.is_loading) return;
   store.is_loading = true;
   set_status('Loading earlier months...');
@@ -325,9 +349,9 @@ async function prepend_months(container, store, count = 2) {
       container.insertBefore(render_month(add_months(old_first, -index)), container.firstChild);
     }
     apply_day_data(container, store);
-    if (anchor) {
+    if (anchor && scroll_container) {
       const next_top = anchor.getBoundingClientRect().top;
-      window.scrollBy(0, next_top - anchor_top);
+      scroll_container.scrollTop += next_top - anchor_top;
     }
     set_status('');
   } catch (error) {
@@ -337,12 +361,21 @@ async function prepend_months(container, store, count = 2) {
   }
 }
 
-function should_extend_bottom() {
-  return window.scrollY + window.innerHeight > document.documentElement.scrollHeight - window.innerHeight;
+function should_extend_bottom(scroll_container = get_scroll_container()) {
+  if (!scroll_container) return false;
+  return should_extend_scroll_bottom({
+    scroll_top: scroll_container.scrollTop,
+    client_height: scroll_container.clientHeight,
+    scroll_height: scroll_container.scrollHeight,
+  });
 }
 
-function should_extend_top() {
-  return window.scrollY < window.innerHeight * 0.5;
+function should_extend_top(scroll_container = get_scroll_container()) {
+  if (!scroll_container) return false;
+  return should_extend_scroll_top({
+    scroll_top: scroll_container.scrollTop,
+    client_height: scroll_container.clientHeight,
+  });
 }
 
 function section_shell(id, title, action_label = null) {
@@ -602,6 +635,7 @@ function wire_day_modal(store) {
 export async function initialize_calendar_view(store = create_calendar_store()) {
   const container = document.getElementById('calendar-container');
   if (!container || store.initialized) return store;
+  const scroll_container = get_scroll_container();
 
   set_status('Loading calendar...');
   render_months(container, store);
@@ -609,7 +643,7 @@ export async function initialize_calendar_view(store = create_calendar_store()) 
   apply_day_data(container, store);
   set_status('');
   store.initialized = true;
-  window.setTimeout(() => scroll_to_today(container), 0);
+  window.setTimeout(() => scroll_to_today(container, scroll_container), 0);
   wire_day_modal(store);
   container.addEventListener('click', (event) => {
     const day = event.target.closest('.calendar-day[data-date]');
@@ -617,11 +651,11 @@ export async function initialize_calendar_view(store = create_calendar_store()) 
     open_day_modal(store, day.dataset.date).catch((error) => set_status(error.message));
   });
 
-  window.addEventListener('scroll', () => {
+  scroll_container?.addEventListener('scroll', () => {
     if (document.getElementById('calendar-view')?.hidden) return;
-    update_current_month(container);
-    if (should_extend_top()) prepend_months(container, store);
-    if (should_extend_bottom()) append_months(container, store);
+    update_current_month(container, scroll_container);
+    if (should_extend_top(scroll_container)) prepend_months(container, store, 2, scroll_container);
+    if (should_extend_bottom(scroll_container)) append_months(container, store);
   }, { passive: true });
 
   return store;
