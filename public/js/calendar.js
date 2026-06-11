@@ -1,4 +1,4 @@
-import { calendar_api } from './api.js';
+import { calendar_api, finance_api } from './api.js';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -90,6 +90,10 @@ export function location_source_for_day(day) {
 export function calendar_cell_location(day) {
   const source = location_source_for_day(day);
   return source === 'explicit' || source === 'inherited' ? display_location_for_day(day) : null;
+}
+
+export function finance_balance_for_day(store, date) {
+  return store?.finance_balances_by_date?.get(date) || null;
 }
 
 export function get_scroll_container() {
@@ -187,6 +191,7 @@ export function create_calendar_store() {
     first_month: add_months(current, -1),
     last_month: add_months(current, 1),
     day_data_by_date: new Map(),
+    finance_balances_by_date: new Map(),
     loaded_months: new Set(),
     is_loading: false,
     initialized: false,
@@ -242,9 +247,11 @@ function render_month(month) {
 function apply_day_data(container, store) {
   container.querySelectorAll('.calendar-day[data-date]').forEach((cell) => {
     const data = store.day_data_by_date.get(cell.dataset.date);
+    const balance = finance_balance_for_day(store, cell.dataset.date);
     const top = cell.querySelector('.calendar-day__top');
     const body = cell.querySelector('.calendar-day__body');
     top.querySelector('.calendar-day__location')?.remove();
+    top.querySelector('.day-card-finance-balance')?.remove();
     body.innerHTML = '';
     const cell_location = calendar_cell_location(data);
     const colors = location_color(cell_location);
@@ -255,14 +262,21 @@ function apply_day_data(container, store) {
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
 
-    if (!data) return;
-
     if (cell_location) {
       const location = document.createElement('span');
       location.className = 'calendar-day__location';
       location.textContent = cell_location;
       top.appendChild(location);
     }
+
+    if (balance) {
+      const balance_node = document.createElement('span');
+      balance_node.className = 'day-card-finance-balance';
+      balance_node.textContent = balance.balance;
+      top.appendChild(balance_node);
+    }
+
+    if (!data) return;
 
     const snippets = [];
     (data.entries || []).slice(0, 3).forEach((entry) => snippets.push({ text: entry_snippet(entry), className: `calendar-line calendar-line--${entry.kind}` }));
@@ -300,8 +314,12 @@ async function fetch_month_range(store, first_month, last_month) {
   if (!months.length) return;
 
   const range = calendar_range_for_months(months[0], months[months.length - 1]);
-  const payload = await calendar_api.list_range(range.start, range.end);
+  const [payload, balances] = await Promise.all([
+    calendar_api.list_range(range.start, range.end),
+    finance_api.balances(range.start, range.end).catch(() => null),
+  ]);
   (payload.days || []).forEach((day) => store.day_data_by_date.set(day.date, day));
+  (balances?.balances || []).forEach((balance) => store.finance_balances_by_date.set(balance.date, balance));
   months.forEach((month) => store.loaded_months.add(month_key(month)));
 }
 
@@ -806,6 +824,7 @@ export async function reload_calendar_data(store) {
   if (!container || !store?.initialized) return;
   store.loaded_months.clear();
   store.day_data_by_date.clear();
+  store.finance_balances_by_date.clear();
   set_status('Refreshing calendar...');
   await fetch_month_range(store, store.first_month, store.last_month);
   apply_day_data(container, store);

@@ -8,6 +8,7 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 
 - `migrations/0004_calendar.sql`
 - `migrations/0005_remove_calendar_seed_data.sql`
+- `migrations/0006_finances.sql` if you want projected finance balances on calendar days.
 
 `0004_calendar.sql` creates:
 
@@ -54,6 +55,7 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel, Notes, and a quiet placeholder for Finance / Budget.
 - The Travel section contains Transport and Lodging subsections. Lodging includes both day-level lodging fields and lodging entries.
 - The modal supports adding activities, travel, stays, and notes.
+- Day cards can show projected default-bank-account finance balances from the Finances journal.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
 
 ## Default Location
@@ -77,5 +79,5 @@ Click the location text in the day-detail modal to set or clear the explicit loc
 - No recurring calendar entries.
 - No external calendar sync.
 - No advanced location normalization.
-- No finance/budget logic ported from `adventure-calendar`.
+- No finance/budget logic ported from `adventure-calendar`; LifeBuddy finances use the D1 journal model documented in `docs/finances.md`.
 - No JSON itinerary loading from `adventure-calendar`.

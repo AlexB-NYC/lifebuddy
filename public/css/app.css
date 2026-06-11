@@ -81,7 +81,8 @@ body.is-nav-open .sidebar { transform: translateX(0); visibility: visible; }
 .todo-form { display: grid; gap: var(--space-2); margin: var(--space-3) 0; }
 .todo-form--modal { margin: 0; }
 label { display: grid; gap: .35rem; font-size: .9rem; color: var(--color-muted); }
-input, textarea { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: rgba(4, 12, 24, 0.5); color: var(--color-text); padding: .65rem .75rem; }
+input, textarea, select { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: rgba(4, 12, 24, 0.5); color: var(--color-text); padding: .65rem .75rem; }
+select { appearance: none; }
 .todo-form__row { display: grid; grid-template-columns: 1fr; gap: var(--space-2); }
 .btn-primary { border: 0; border-radius: var(--radius-sm); background: linear-gradient(135deg, var(--color-accent), #5aa9ff); color: #041122; font-weight: 700; padding: .7rem .9rem; cursor: pointer; }
 .todo-add-task-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; white-space: nowrap; }
@@ -138,6 +139,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__body { display: grid; gap: .3rem; min-width: 0; }
 .calendar-day__location { min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
+.day-card-finance-balance { margin-left: auto; min-width: 0; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-line { display: block; color: rgba(243, 247, 253, .9); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--todo { color: #dbeafe; }
 .calendar-line--todo::before, .calendar-detail-list__item--todo::before { content: "Todo"; display: inline-block; margin-right: .35rem; border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent); font-size: .62rem; font-weight: 800; line-height: 1; padding: .08rem .32rem; text-transform: uppercase; vertical-align: .08rem; }
@@ -175,6 +177,36 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-inline-form { display: grid; gap: var(--space-2); margin-top: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .calendar-inline-form__actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 
+.finance-panel { display: grid; gap: var(--space-3); }
+.finance-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.finance-panel__head h3 { margin: 0; }
+.finance-panel__subtitle { margin: .25rem 0 0; color: var(--color-muted); font-size: .9rem; }
+.finance-range { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); align-items: end; gap: var(--space-2); }
+.finance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.finance-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: rgba(7, 18, 34, .48); padding: var(--space-3); display: grid; gap: var(--space-3); }
+.finance-card--wide { grid-column: 1 / -1; }
+.finance-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.finance-card__head h4 { margin: 0; font-size: .98rem; }
+.finance-card__meta, .finance-empty { color: var(--color-muted); font-size: .86rem; }
+.finance-form { display: grid; gap: var(--space-2); }
+.finance-checkbox { align-self: end; min-height: 2.55rem; }
+.finance-account-list, .finance-journal-list, .finance-recurring-list { display: grid; gap: .65rem; }
+.finance-account, .finance-row { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.finance-account--default { border-color: rgba(76, 201, 240, .42); }
+.finance-account strong, .finance-row strong { display: block; color: var(--color-text); }
+.finance-account span, .finance-row span { color: var(--color-muted); font-size: .82rem; }
+.finance-account__actions, .finance-row__meta { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; text-align: right; }
+.finance-row__main { display: grid; gap: .15rem; min-width: 0; }
+.finance-row__date { color: var(--color-accent); font-weight: 800; }
+.finance-row--recurring { border-style: dashed; }
+.finance-amount { color: var(--color-accent-2) !important; font-weight: 800; }
+.finance-pill { border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent) !important; padding: .13rem .48rem; font-size: .72rem !important; font-weight: 800; text-transform: uppercase; }
+.finance-repeat-fields { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.finance-recurring-item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; }
+.finance-recurring-item summary { display: flex; justify-content: space-between; gap: var(--space-2); cursor: pointer; color: var(--color-text); }
+.finance-occurrences { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: var(--space-2); }
+.finance-occurrence { border: 1px solid var(--color-border); border-radius: 999px; padding: .2rem .55rem; font-size: .82rem; }
+
 @media (min-width: 780px) {
   .layout { grid-template-columns: 250px 1fr; }
   .mobile-nav-toggle, .mobile-nav-overlay, .mobile-nav-close { display: none; }
@@ -206,6 +238,10 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .todo-item__top { flex-direction: column; }
   .todo-countdown { margin-left: 0; }
   .todo-actions { flex-wrap: wrap; }
+  .finance-grid { grid-template-columns: 1fr; }
+  .finance-range { width: 100%; grid-template-columns: 1fr 1fr auto; }
+  .finance-account, .finance-row { flex-direction: column; }
+  .finance-account__actions, .finance-row__meta { justify-content: flex-start; text-align: left; }
   .calendar-panel__head, .calendar-header__top { align-items: flex-start; flex-direction: column; padding: var(--space-3); }
   body.is-calendar-view .calendar-header__top { padding-left: calc(var(--space-3) + 3rem); }
   .calendar-container { padding: 0 .65rem var(--space-3); }
