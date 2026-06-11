@@ -10,12 +10,63 @@ body {
   overflow: hidden;
 }
 .layout { display: grid; height: 100vh; min-height: 100vh; overflow: hidden; }
+.mobile-nav-toggle {
+  position: fixed;
+  top: max(.75rem, env(safe-area-inset-top));
+  left: max(.75rem, env(safe-area-inset-left));
+  z-index: 24;
+  display: inline-grid;
+  gap: .22rem;
+  place-content: center;
+  width: 2.55rem;
+  height: 2.55rem;
+  border: 1px solid rgba(76, 201, 240, .35);
+  border-radius: var(--radius-sm);
+  background: rgba(16, 26, 43, .94);
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+}
+.mobile-nav-toggle span {
+  display: block;
+  width: 1.1rem;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-text);
+}
+.mobile-nav-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  border: 0;
+  background: rgba(3, 8, 18, .48);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
 .sidebar {
-  display: none;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: min(92vw, 340px);
+  height: 100dvh;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
-  padding: var(--space-4);
+  box-shadow: 24px 0 80px rgba(0, 0, 0, .42);
+  overflow-y: auto;
+  padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+  transform: translateX(-104%);
+  transition: transform 220ms ease, visibility 220ms ease;
+  visibility: hidden;
 }
+.sidebar__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.mobile-nav-close { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid var(--color-border); border-radius: 999px; background: rgba(4, 12, 24, .45); color: var(--color-muted); cursor: pointer; }
+.mobile-nav-close:hover, .mobile-nav-close:focus-visible { color: var(--color-text); border-color: rgba(76, 201, 240, .5); }
+body.is-nav-open .mobile-nav-toggle { opacity: 0; pointer-events: none; }
+body.is-nav-open .mobile-nav-overlay { opacity: 1; pointer-events: auto; }
+body.is-nav-open .sidebar { transform: translateX(0); visibility: visible; }
 .main { width: min(100%, var(--max-content)); height: 100vh; margin: 0 auto; padding: var(--space-3); display: grid; gap: var(--space-3); overflow-y: auto; overscroll-behavior: contain; }
 .card { background: linear-gradient(180deg, var(--color-surface), var(--color-surface-2)); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-soft); padding: var(--space-4); }
 .brand__eyebrow { text-transform: uppercase; letter-spacing: .14em; color: var(--color-accent); font-size: .78rem; font-weight: 700; }
@@ -107,9 +158,21 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 
 @media (min-width: 780px) {
   .layout { grid-template-columns: 250px 1fr; }
-  .sidebar { display: grid; align-content: start; gap: var(--space-4); height: 100vh; overflow-y: auto; }
+  .mobile-nav-toggle, .mobile-nav-overlay, .mobile-nav-close { display: none; }
+  .sidebar { position: static; z-index: auto; display: grid; align-content: start; gap: var(--space-4); width: auto; height: 100vh; padding: var(--space-4); box-shadow: none; overflow-y: auto; transform: none; transition: none; visibility: visible; }
   .main { padding: var(--space-4); }
   .todo-form__row { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 779px) {
+  .main { padding-top: calc(var(--space-3) + 3rem); }
+  body.is-calendar-view .main { padding-top: 0; }
+  body.is-calendar-view .calendar-header__top { padding-left: calc(var(--space-3) + 3rem); }
+  body.is-nav-open .main { overflow: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-nav-overlay, .sidebar { transition-duration: 1ms; }
 }
 
 @media (max-width: 920px) {
@@ -125,6 +188,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .todo-countdown { margin-left: 0; }
   .todo-actions { flex-wrap: wrap; }
   .calendar-panel__head, .calendar-header__top { align-items: flex-start; flex-direction: column; padding: var(--space-3); }
+  body.is-calendar-view .calendar-header__top { padding-left: calc(var(--space-3) + 3rem); }
   .calendar-container { padding: 0 var(--space-3) var(--space-3); }
   .calendar-grid { grid-template-columns: 1fr; }
   .calendar-day { min-height: 7rem; }
