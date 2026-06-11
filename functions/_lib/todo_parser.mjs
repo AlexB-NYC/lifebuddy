@@ -3,12 +3,12 @@ import {
   compare_date_strings,
   convert_zoned_datetime_to_app_timezone,
   next_weekday_date,
-  normalize_time_zone_alias,
   to_local_date_string,
   weekday_date,
   WEEKDAYS,
 } from './date_utils.mjs';
 import { parse_tag_names } from './tag_repository.mjs';
+import { find_time_zone_suffix } from './timezone_lookup.mjs';
 
 const PREFIX_PATTERNS = [
   /^remind me to\s+/i,
@@ -50,15 +50,6 @@ const MONTHS = new Map([
   ['november', 11], ['nov', 11],
   ['december', 12], ['dec', 12],
 ]);
-
-const TIMEZONE_SUFFIXES = [
-  { timezone: 'America/Anchorage', pattern: /^[\s,]*(alaska|anchorage|akst|akdt|ak)(?:\s+time)?\b/i },
-  { timezone: 'America/New_York', pattern: /^[\s,]*(new\s+york|eastern|nyc|ny|est|edt|et)(?:\s+time)?\b/i },
-  { timezone: 'America/Los_Angeles', pattern: /^[\s,]*(los\s+angeles|pacific|pst|pdt|pt|la)(?:\s+time)?\b/i },
-  { timezone: 'America/Chicago', pattern: /^[\s,]*(central|ct)(?:\s+time)?\b/i },
-  { timezone: 'America/Denver', pattern: /^[\s,]*(mountain|mt)(?:\s+time)?\b/i },
-  { timezone: 'UTC', pattern: /^[\s,]*(utc|gmt)\b/i },
-];
 
 const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,.!?;:]|$)|\b(0\d|1[3-9]|2[0-3]):([0-5]\d)\b|\b(0?[1-9]|1[0-2]):([0-5]\d)\b|\b(@|(?:due|do)\s+at|at|by)\s*(0?[1-9]|1[0-2])(?!\s*(?::|a\.?m|p\.?m))(?=\s|[,.!?]|$)/gi;
 
@@ -225,22 +216,6 @@ function detect_time_label(input) {
   return null;
 }
 
-function find_timezone_suffix(input, end_index) {
-  const suffix = input.slice(end_index);
-  for (const zone of TIMEZONE_SUFFIXES) {
-    const match = suffix.match(zone.pattern);
-    if (!match) continue;
-    const normalized = normalize_time_zone_alias(match[1]);
-    return {
-      timezone: normalized || zone.timezone,
-      raw: match[0],
-      alias: match[1],
-      end_index: end_index + match[0].length,
-    };
-  }
-  return null;
-}
-
 function parse_time_match(match) {
   if (match[1]) {
     return match[1].toLowerCase() === 'noon'
@@ -335,20 +310,30 @@ function find_time_removal_fragment(input, start_index, end_index, timezone_raw)
   };
 }
 
-function extract_time_candidates(input, app_timezone) {
+function extract_time_candidates(input, app_timezone, options = {}) {
   const candidates = [];
   const pattern = new RegExp(EXPLICIT_TIME_PATTERN);
   let match = pattern.exec(input);
 
   while (match) {
     const parsed = parse_time_match(match);
-    const timezone = find_timezone_suffix(input, pattern.lastIndex);
+    const timezone = find_time_zone_suffix(input, pattern.lastIndex, {
+      resolved_time_zone: options.resolved_time_zone,
+    });
     const removal = find_time_removal_fragment(input, match.index, pattern.lastIndex, timezone?.raw);
+    const ambiguous_timezone = timezone?.lookup?.status === 'ambiguous' ? {
+      raw: timezone.raw,
+      alias: timezone.alias,
+      label: timezone.lookup.label,
+      options: timezone.lookup.options,
+    } : null;
     candidates.push({
       time: parsed.time,
       source_due_time: parsed.source_due_time,
       source_timezone: timezone?.timezone || app_timezone,
-      has_explicit_timezone: !!timezone,
+      has_explicit_timezone: !!timezone?.timezone,
+      has_timezone_phrase: !!timezone,
+      ambiguous_timezone,
       is_ambiguous_meridiem: !!parsed.is_ambiguous_meridiem,
       hour12: parsed.hour12 || null,
       minute: parsed.minute ?? null,
@@ -369,6 +354,23 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
   const now = options.now || new Date();
   const today = to_local_date_string(now, app_timezone);
   const tomorrow = add_days_to_date_string(today, 1);
+
+  const timezone_pending = candidates.find((candidate) => candidate.ambiguous_timezone);
+  if (timezone_pending) {
+    return {
+      due_date: date_info.due_date,
+      due_time: null,
+      due_at: null,
+      due_at_utc: null,
+      source_timezone: null,
+      source_due_time: timezone_pending.source_due_time,
+      time_was_converted: false,
+      needs_timezone: true,
+      ambiguous_timezone: timezone_pending.ambiguous_timezone,
+      needs_meridiem: false,
+      ambiguous_time: null,
+    };
+  }
 
   const converted = candidates.map((candidate) => {
     if (candidate.is_ambiguous_meridiem) {
@@ -481,6 +483,8 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
     source_timezone: selected.source_timezone,
     source_due_time: selected.source_due_time,
     time_was_converted: selected.source_timezone !== app_timezone,
+    needs_timezone: false,
+    ambiguous_timezone: null,
     needs_meridiem: false,
     ambiguous_time: null,
   };
@@ -560,7 +564,7 @@ export function parse_todo_input(input, options = {}) {
   const todo_text = tag_info.text;
   const parser_warnings = [];
 
-  const time_candidates = extract_time_candidates(todo_text, timezone);
+  const time_candidates = extract_time_candidates(todo_text, timezone, options);
   const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
   const date_info = detect_relative_date(todo_text, { timezone: date_timezone, now: options.now });
   const due_time_label = detect_time_label(todo_text);
@@ -587,6 +591,8 @@ export function parse_todo_input(input, options = {}) {
     due_at: time_info?.due_at || null,
     due_at_utc: time_info?.due_at_utc || null,
     time_was_converted: time_info?.time_was_converted || false,
+    needs_timezone: time_info?.needs_timezone || false,
+    ambiguous_timezone: time_info?.ambiguous_timezone || null,
     needs_meridiem: time_info?.needs_meridiem || false,
     ambiguous_time: time_info?.ambiguous_time || null,
     tags: tag_info.tags,

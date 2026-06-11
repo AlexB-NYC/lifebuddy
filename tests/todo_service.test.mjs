@@ -11,6 +11,7 @@ const env = {
 
 const now = new Date('2026-06-07T12:00:00Z');
 const am_pm_prompt = 'AM or PM?\n1 - AM\n2 - PM';
+const timezone_prompt_pattern = /^Which time zone\?\n1 - Eastern \(America\/New_York\)/;
 
 function api_message(text, external_message_id = undefined) {
   return {
@@ -205,6 +206,143 @@ test('invalid telegram meridiem reply repeats prompt and keeps pending state', a
   assert.equal(response.text, am_pm_prompt);
   assert.equal(db.todos.size, 0);
   assert.equal(db.pending_messages.size, 1);
+});
+
+test('telegram ambiguous timezone prompts before meridiem', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call Adam at 9:30 US time on Saturday', 'timezone-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  assert.match(response.text, timezone_prompt_pattern);
+  assert.match(response.text, /5 - Pacific \(America\/Los_Angeles\)/);
+  assert.equal(db.todos.size, 0);
+  const pending = [...db.pending_messages.values()][0];
+  assert.equal(pending.kind, 'ambiguous_timezone');
+});
+
+test('invalid telegram timezone reply repeats prompt and keeps pending state', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call Adam at 9:30 US time on Saturday', 'timezone-invalid-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('xylophone', 'timezone-invalid-reply'),
+    now: new Date('2026-06-11T17:55:00.000Z'),
+  });
+
+  assert.match(response.text, timezone_prompt_pattern);
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.pending_messages.size, 1);
+  assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_timezone');
+});
+
+test('timezone reply by number continues to AM/PM clarification when needed', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call Adam at 9:30 US time on Saturday', 'timezone-number-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('1', 'timezone-number-reply'),
+    now: new Date('2026-06-11T17:55:00.000Z'),
+  });
+
+  assert.equal(response.text, am_pm_prompt);
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.pending_messages.size, 1);
+  assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_meridiem');
+});
+
+test('timezone reply by label continues to AM/PM clarification when needed', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call Adam at 9:30 US time on Saturday', 'timezone-label-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Eastern', 'timezone-label-reply'),
+    now: new Date('2026-06-11T17:55:00.000Z'),
+  });
+
+  assert.equal(response.text, am_pm_prompt);
+  assert.equal(db.pending_messages.size, 1);
+  assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_meridiem');
+});
+
+test('timezone then AM reply creates converted todo with clean title', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call Adam at 9:30 US time on Saturday', 'timezone-chain-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+  await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('ET', 'timezone-chain-zone'),
+    now: new Date('2026-06-11T17:55:00.000Z'),
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('1', 'timezone-chain-meridiem'),
+    now: new Date('2026-06-11T17:56:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: Call Adam (2026-06-13 05:30)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos.length, 1);
+  assert.equal(todos[0].title, 'Call Adam');
+  assert.equal(todos[0].due_time, '05:30');
+  assert.equal(db.pending_messages.size, 0);
+});
+
+test('AZ timezone prompts only for AM/PM and creates clean tagged todo after reply', async () => {
+  const db = new FakeD1();
+  const start = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call with Adam and Jay at 9:30 AZ time ON Saturday for ex machina', 'az-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  assert.equal(start.text, am_pm_prompt);
+  assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_meridiem');
+
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('1', 'az-am'),
+    now: new Date('2026-06-11T17:55:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-13 08:30)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'Call with Adam and Jay');
+  assert.equal(todos[0].due_time, '08:30');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['ex machina']);
 });
 
 test('lists open todos and today todos', async () => {

@@ -150,13 +150,47 @@ Supported date formats include:
 Supported timezone aliases:
 
 - Alaska: `Alaska time`, `AK time`, `AK`, `AKST`, `AKDT`, `Anchorage time`
+- Arizona: `AZ time`, `Arizona time`, `Phoenix time`
 - New York/Eastern: `NY time`, `NYC time`, `New York time`, `Eastern time`, `ET`, `EST`, `EDT`
 - Pacific: `Pacific time`, `PT`, `PST`, `PDT`, `LA time`, `Los Angeles time`
 - Central: `Central time`, `CT`
 - Mountain: `Mountain time`, `MT`
+- Hawaii: `Hawaii time`, `HST`, `Honolulu time`
+- Atlantic/Puerto Rico: `Atlantic time`, `AST`, `Puerto Rico time`, `PR time`
 - UTC/GMT: `UTC`, `GMT`
+- City/country examples: `London time`, `UK time`, `Dubai time`, `Japan time`, `Tokyo time`, `Thailand time`, `Vietnam time`, `Singapore time`, `Sydney time`, `Toronto time`
 
 If a time includes a source timezone, Lifebuddy interprets that local source date/time and converts it to `APP_TIMEZONE` using IANA timezone rules. For example, with `APP_TIMEZONE=America/Anchorage`, `3pm NY time` is stored as `11:00` during US daylight saving time.
+
+Timezone phrases can appear after a comma or alongside the date:
+
+- `Call Adam at 9:30 AZ time on Saturday`
+- `Meeting at 3pm London time tomorrow`
+- `Call team at 10am Dubai time`
+- `Saturday at 9:30 Arizona time`
+- `9:30 Saturday, AZ time`
+
+Some location phrases cover multiple timezones. Telegram will ask a follow-up question before creating the todo:
+
+```text
+Which time zone?
+1 - Eastern (America/New_York)
+2 - Central (America/Chicago)
+3 - Mountain (America/Denver)
+4 - Arizona (America/Phoenix)
+5 - Pacific (America/Los_Angeles)
+6 - Alaska (America/Anchorage)
+7 - Hawaii (Pacific/Honolulu)
+8 - Atlantic / Puerto Rico (America/Puerto_Rico)
+```
+
+For example, `Call at 9 US time` prompts for a US timezone. `Canada time`, `Australia time`, `Brazil time`, `Mexico time`, `Russia time`, `Indonesia time`, and `Greenland time` also prompt because those regions span multiple timezones. Reply with the number, a supported abbreviation such as `ET` or `PT`, or the option label such as `Eastern`. If the time itself is also missing AM/PM for a future date, Lifebuddy asks the timezone question first, then asks:
+
+```text
+AM or PM?
+1 - AM
+2 - PM
+```
 
 If a time has no date, Lifebuddy assumes today when the app-local time has not passed yet. If that time has already passed, it assumes tomorrow and adds a parser warning.
 

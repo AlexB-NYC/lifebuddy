@@ -11,6 +11,12 @@ test('normalizes supported timezone aliases', () => {
   assert.equal(normalize_time_zone_alias('Alaska'), 'America/Anchorage');
   assert.equal(normalize_time_zone_alias('PDT'), 'America/Los_Angeles');
   assert.equal(normalize_time_zone_alias('GMT'), 'UTC');
+  assert.equal(normalize_time_zone_alias('AZ time'), 'America/Phoenix');
+  assert.equal(normalize_time_zone_alias('Phoenix'), 'America/Phoenix');
+  assert.equal(normalize_time_zone_alias('London time'), 'Europe/London');
+  assert.equal(normalize_time_zone_alias('Dubai'), 'Asia/Dubai');
+  assert.equal(normalize_time_zone_alias('Tokyo'), 'Asia/Tokyo');
+  assert.equal(normalize_time_zone_alias('US time'), null);
 });
 
 test('converts summer daylight saving time between New York and Anchorage', () => {
