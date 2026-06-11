@@ -20,6 +20,7 @@ async function refresh() {
 }
 
 async function show_view(view_id) {
+  document.body.classList.toggle('is-calendar-view', view_id === 'calendar-view');
   document.querySelectorAll('.app-view').forEach((view) => {
     view.hidden = view.id !== view_id;
   });

@@ -4,7 +4,6 @@ const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const DEFAULT_CALENDAR_LOCATION = 'Home';
 
 function pad2(value) {
@@ -181,12 +180,6 @@ function render_month(month) {
 
   const grid = document.createElement('div');
   grid.className = 'calendar-grid';
-  WEEKDAY_LABELS.forEach((label) => {
-    const weekday = document.createElement('div');
-    weekday.className = 'calendar-weekday';
-    weekday.textContent = label;
-    grid.appendChild(weekday);
-  });
 
   const first_weekday = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   for (let index = 0; index < first_weekday; index += 1) {
@@ -294,7 +287,8 @@ function update_current_month(container, scroll_container = get_scroll_container
   if (!display || !container || container.hidden) return;
 
   const scroll_container_top = scroll_container?.getBoundingClientRect?.().top || 0;
-  const header_offset = scroll_container_top + 90;
+  const sticky_height = document.querySelector('.calendar-panel__sticky')?.getBoundingClientRect?.().height || 90;
+  const header_offset = scroll_container_top + sticky_height + 8;
   let current = '';
   let best_top = -Infinity;
   container.querySelectorAll('.calendar-month').forEach((month) => {
