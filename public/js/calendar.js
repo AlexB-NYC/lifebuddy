@@ -5,6 +5,7 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const DEFAULT_CALENDAR_LOCATION = 'Home';
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -69,6 +70,27 @@ export function calendar_range_for_months(first_month, last_month) {
   };
 }
 
+export function display_location_for_day(day) {
+  return clean_location(day?.location) || DEFAULT_CALENDAR_LOCATION;
+}
+
+function entries_by_kind(day, kind) {
+  return (day?.entries || []).filter((entry) => entry.kind === kind);
+}
+
+export function day_detail_sections(day = {}) {
+  return [
+    { id: 'location', title: 'Location', items: [display_location_for_day(day)], empty: false },
+    { id: 'activities', title: 'Activities', items: entries_by_kind(day, 'activity'), empty_text: 'No activities yet' },
+    { id: 'travel', title: 'Travel / Transport', items: entries_by_kind(day, 'transport'), empty_text: 'No travel yet' },
+    { id: 'stay', title: 'Stay / Lodging', items: day.lodging ? [day.lodging] : entries_by_kind(day, 'lodging'), empty_text: 'No stay yet' },
+    { id: 'todos', title: 'Todos', items: day.todos || [], empty_text: 'No todos for this day' },
+    { id: 'notes', title: 'Notes', items: day.notes ? [day.notes] : [], empty_text: 'No notes yet' },
+    { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
+    { id: 'bookings', title: 'Bookings / Confirmations', items: [], empty_text: 'Not active yet', future: true },
+  ];
+}
+
 function transport_label(entry) {
   const mode = String(entry.mode || entry.kind || 'transport').toLowerCase();
   if (mode === 'flight') return 'Flight';
@@ -113,6 +135,7 @@ export function create_calendar_store() {
     loaded_months: new Set(),
     is_loading: false,
     initialized: false,
+    selected_day: null,
   };
 }
 
@@ -123,9 +146,14 @@ function create_day_cell(day, month) {
   cell.type = 'button';
   cell.className = 'calendar-day';
   cell.dataset.date = iso;
+  cell.setAttribute('aria-label', `Open calendar details for ${iso}`);
   if (iso === date_string(new Date())) cell.classList.add('calendar-day--today');
   cell.innerHTML = `<span class="calendar-day__number">${day}</span><div class="calendar-day__body"></div>`;
   return cell;
+}
+
+function has_day_content(day) {
+  return !!(day?.location || day?.lodging || day?.notes || day?.entries?.length || day?.todos?.length);
 }
 
 function render_month(month) {
@@ -223,6 +251,12 @@ async function fetch_month_range(store, first_month, last_month) {
   months.forEach((month) => store.loaded_months.add(month_key(month)));
 }
 
+function store_refreshed_day(store, day) {
+  if (has_day_content(day)) store.day_data_by_date.set(day.date, day);
+  else store.day_data_by_date.delete(day.date);
+  store.selected_day = day;
+}
+
 function render_months(container, store) {
   container.innerHTML = '';
   let cursor = new Date(store.first_month);
@@ -311,6 +345,260 @@ function should_extend_top() {
   return window.scrollY < window.innerHeight * 0.5;
 }
 
+function section_shell(id, title, action_label = null) {
+  const section = document.createElement('section');
+  section.className = 'calendar-detail-section';
+  section.dataset.section = id;
+
+  const header = document.createElement('div');
+  header.className = 'calendar-detail-section__head';
+  const heading = document.createElement('h4');
+  heading.textContent = title;
+  header.appendChild(heading);
+  if (action_label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'calendar-detail-action';
+    button.dataset.calendarAction = id;
+    button.textContent = action_label;
+    header.appendChild(button);
+  }
+  section.appendChild(header);
+
+  const body = document.createElement('div');
+  body.className = 'calendar-detail-section__body';
+  section.appendChild(body);
+  return { section, body };
+}
+
+function add_empty(body, text) {
+  const empty = document.createElement('p');
+  empty.className = 'calendar-detail-empty';
+  empty.textContent = text;
+  body.appendChild(empty);
+}
+
+function add_lines(body, items, formatter) {
+  if (!items.length) return;
+  const list = document.createElement('ul');
+  list.className = 'calendar-detail-list';
+  items.forEach((item) => {
+    const line = document.createElement('li');
+    line.textContent = formatter(item);
+    list.appendChild(line);
+  });
+  body.appendChild(list);
+}
+
+function render_day_detail_body(day) {
+  const fragment = document.createDocumentFragment();
+  const title = document.getElementById('calendar-day-modal-title');
+  if (title) title.textContent = day.date;
+
+  const location = section_shell('location', 'Location', 'Set location');
+  const location_text = document.createElement('p');
+  location_text.className = day.location ? 'calendar-detail-location' : 'calendar-detail-location calendar-detail-location--default';
+  location_text.textContent = display_location_for_day(day);
+  location.body.appendChild(location_text);
+  if (!day.location) {
+    const note = document.createElement('p');
+    note.className = 'calendar-detail-hint';
+    note.textContent = 'Default location until a location is saved.';
+    location.body.appendChild(note);
+  }
+  fragment.appendChild(location.section);
+
+  const activities = section_shell('activity', 'Activities', 'Add activity');
+  add_lines(activities.body, entries_by_kind(day, 'activity'), entry_snippet);
+  if (!entries_by_kind(day, 'activity').length) add_empty(activities.body, 'No activities yet');
+  fragment.appendChild(activities.section);
+
+  const travel = section_shell('transport', 'Travel / Transport', 'Add travel');
+  add_lines(travel.body, entries_by_kind(day, 'transport'), entry_snippet);
+  if (!entries_by_kind(day, 'transport').length) add_empty(travel.body, 'No travel yet');
+  fragment.appendChild(travel.section);
+
+  const stay = section_shell('lodging', 'Stay / Lodging', 'Add stay');
+  const stays = day.lodging ? [day.lodging] : entries_by_kind(day, 'lodging');
+  add_lines(stay.body, stays, (item) => item.title || [item.name, item.type].filter(Boolean).join(' - '));
+  if (!stays.length) add_empty(stay.body, 'No stay yet');
+  fragment.appendChild(stay.section);
+
+  const todos = section_shell('todos', 'Todos');
+  add_lines(todos.body, day.todos || [], todo_snippet);
+  if (!day.todos?.length) add_empty(todos.body, 'No todos for this day');
+  fragment.appendChild(todos.section);
+
+  const notes = section_shell('note', 'Notes', 'Add note');
+  if (day.notes) {
+    const note = document.createElement('p');
+    note.className = 'calendar-detail-note';
+    note.textContent = day.notes;
+    notes.body.appendChild(note);
+  } else {
+    add_empty(notes.body, 'No notes yet');
+  }
+  fragment.appendChild(notes.section);
+
+  ['Finance / Budget', 'Bookings / Confirmations'].forEach((future_title) => {
+    const future = section_shell('future', future_title);
+    future.section.classList.add('calendar-detail-section--future');
+    add_empty(future.body, 'Not active yet');
+    fragment.appendChild(future.section);
+  });
+
+  return fragment;
+}
+
+function close_day_modal() {
+  const modal = document.getElementById('calendar-day-modal');
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.classList.remove('has-open-modal');
+}
+
+function open_day_modal_with_day(day) {
+  const modal = document.getElementById('calendar-day-modal');
+  const body = document.getElementById('calendar-day-modal-body');
+  if (!modal || !body) return;
+  body.innerHTML = '';
+  body.appendChild(render_day_detail_body(day));
+  modal.hidden = false;
+  document.body.classList.add('has-open-modal');
+  modal.querySelector('.modal-close')?.focus();
+}
+
+async function open_day_modal(store, date) {
+  set_status('Loading day...');
+  const day = await calendar_api.get_day(date);
+  store_refreshed_day(store, day);
+  open_day_modal_with_day(day);
+  set_status('');
+}
+
+function action_form(action, day) {
+  const form = document.createElement('form');
+  form.className = 'calendar-inline-form';
+  form.dataset.calendarForm = action;
+  form.innerHTML = {
+    location: `
+      <label>Location <input name="location" maxlength="120" placeholder="Home"></label>
+      <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Save</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+    `,
+    activity: `
+      <label>Title <input name="title" required maxlength="160" placeholder="Activity"></label>
+      <div class="todo-form__row"><label>Start <input name="start_time" placeholder="09:00"></label><label>End <input name="end_time" placeholder="10:30"></label></div>
+      <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add activity</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+    `,
+    transport: `
+      <label>Mode <input name="mode" maxlength="80" placeholder="flight, train, bus"></label>
+      <div class="todo-form__row"><label>Origin <input name="origin" maxlength="120"></label><label>Destination <input name="destination" maxlength="120"></label></div>
+      <div class="todo-form__row"><label>Departure <input name="start_time" placeholder="09:00"></label><label>Arrival <input name="end_time" placeholder="11:30"></label></div>
+      <label>Title <input name="title" maxlength="160" placeholder="Optional"></label>
+      <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add travel</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+    `,
+    lodging: `
+      <label>Stay name <input name="title" required maxlength="160" placeholder="Hotel or lodging"></label>
+      <label>Type <input name="lodging_type" maxlength="80" placeholder="hotel, apartment, guest room"></label>
+      <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add stay</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+    `,
+    note: `
+      <label>Note <textarea name="notes" required rows="3" maxlength="1000" placeholder="Add a note"></textarea></label>
+      <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add note</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+    `,
+  }[action];
+  return form;
+}
+
+function form_value(form, name) {
+  return String(new FormData(form).get(name) || '').trim();
+}
+
+async function submit_day_form(store, form) {
+  const action = form.dataset.calendarForm;
+  const day = store.selected_day;
+  if (!day) return;
+  let updated;
+
+  if (action === 'location') {
+    updated = await calendar_api.update_day(day.date, { location: form_value(form, 'location') });
+  } else if (action === 'note') {
+    const next_note = [day.notes, form_value(form, 'notes')].filter(Boolean).join('\n');
+    updated = await calendar_api.update_day(day.date, { notes: next_note });
+  } else if (action === 'activity') {
+    updated = await calendar_api.create_entry({
+      date: day.date,
+      kind: 'activity',
+      title: form_value(form, 'title'),
+      start_time: form_value(form, 'start_time') || null,
+      end_time: form_value(form, 'end_time') || null,
+    });
+  } else if (action === 'transport') {
+    updated = await calendar_api.create_entry({
+      date: day.date,
+      kind: 'transport',
+      title: form_value(form, 'title') || null,
+      mode: form_value(form, 'mode') || null,
+      origin: form_value(form, 'origin') || null,
+      destination: form_value(form, 'destination') || null,
+      start_time: form_value(form, 'start_time') || null,
+      end_time: form_value(form, 'end_time') || null,
+    });
+  } else if (action === 'lodging') {
+    updated = await calendar_api.create_entry({
+      date: day.date,
+      kind: 'lodging',
+      title: form_value(form, 'title'),
+      lodging_type: form_value(form, 'lodging_type') || null,
+    });
+  }
+
+  if (!updated) return;
+  const container = document.getElementById('calendar-container');
+  store_refreshed_day(store, updated);
+  if (container) apply_day_data(container, store);
+  open_day_modal_with_day(updated);
+}
+
+function wire_day_modal(store) {
+  const modal = document.getElementById('calendar-day-modal');
+  const close = document.getElementById('close-calendar-day-modal');
+  const body = document.getElementById('calendar-day-modal-body');
+  close?.addEventListener('click', close_day_modal);
+  modal?.addEventListener('click', (event) => {
+    if (event.target === modal) close_day_modal();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && modal && !modal.hidden) close_day_modal();
+  });
+  body?.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-calendar-action]')?.dataset.calendarAction;
+    if (action) {
+      const section = event.target.closest('.calendar-detail-section');
+      section.querySelector('.calendar-inline-form')?.remove();
+      const form = action_form(action, store.selected_day || {});
+      section.appendChild(form);
+      form.querySelector('input, textarea')?.focus();
+      return;
+    }
+    if (event.target.closest('[data-calendar-cancel]')) {
+      event.target.closest('.calendar-inline-form')?.remove();
+    }
+  });
+  body?.addEventListener('submit', async (event) => {
+    const form = event.target.closest('.calendar-inline-form');
+    if (!form) return;
+    event.preventDefault();
+    set_status('Saving calendar day...');
+    try {
+      await submit_day_form(store, form);
+      set_status('');
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+}
+
 export async function initialize_calendar_view(store = create_calendar_store()) {
   const container = document.getElementById('calendar-container');
   if (!container || store.initialized) return store;
@@ -322,6 +610,12 @@ export async function initialize_calendar_view(store = create_calendar_store()) 
   set_status('');
   store.initialized = true;
   window.setTimeout(() => scroll_to_today(container), 0);
+  wire_day_modal(store);
+  container.addEventListener('click', (event) => {
+    const day = event.target.closest('.calendar-day[data-date]');
+    if (!day) return;
+    open_day_modal(store, day.dataset.date).catch((error) => set_status(error.message));
+  });
 
   window.addEventListener('scroll', () => {
     if (document.getElementById('calendar-view')?.hidden) return;

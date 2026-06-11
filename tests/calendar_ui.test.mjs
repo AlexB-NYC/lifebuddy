@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendar_range_for_months, location_color } from '../public/js/calendar.js';
+import {
+  DEFAULT_CALENDAR_LOCATION,
+  calendar_range_for_months,
+  day_detail_sections,
+  display_location_for_day,
+  location_color,
+} from '../public/js/calendar.js';
 
 test('location_color is deterministic for the same location', () => {
   assert.deepEqual(location_color('Hanoi'), location_color('Hanoi'));
@@ -19,4 +25,37 @@ test('calendar_range_for_months returns inclusive month start and end dates', ()
     start: '2026-06-01',
     end: '2026-08-31',
   });
+});
+
+test('display_location_for_day falls back to default Home location', () => {
+  assert.equal(DEFAULT_CALENDAR_LOCATION, 'Home');
+  assert.equal(display_location_for_day({ location: null }), 'Home');
+  assert.equal(display_location_for_day({ location: 'Auckland' }), 'Auckland');
+});
+
+test('day_detail_sections includes active sections and quiet future placeholders', () => {
+  const sections = day_detail_sections({
+    date: '2026-06-10',
+    location: null,
+    entries: [
+      { kind: 'activity', title: 'Training' },
+      { kind: 'transport', title: 'Flight' },
+    ],
+    todos: [{ title: 'Pack' }],
+    notes: 'Bring jacket',
+  });
+
+  assert.deepEqual(sections.map((section) => section.title), [
+    'Location',
+    'Activities',
+    'Travel / Transport',
+    'Stay / Lodging',
+    'Todos',
+    'Notes',
+    'Finance / Budget',
+    'Bookings / Confirmations',
+  ]);
+  assert.equal(sections.find((section) => section.id === 'location').items[0], 'Home');
+  assert.equal(sections.find((section) => section.id === 'finance').future, true);
+  assert.equal(sections.find((section) => section.id === 'bookings').future, true);
 });
