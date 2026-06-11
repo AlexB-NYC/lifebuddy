@@ -1,5 +1,6 @@
 import { list_todos_for_calendar } from './todo_repository.mjs';
 
+export const DEFAULT_CALENDAR_LOCATION = 'Home';
 const CALENDAR_FIELDS = 'id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at';
 const ENTRY_FIELDS = 'id, user_id, date, kind, title, start_time, end_time, origin, destination, mode, sort_order, details_json, created_at, updated_at';
 
@@ -10,6 +11,8 @@ function normalize_calendar_day(row) {
     user_id: row.user_id || 'default',
     date: row.date,
     location: row.location || null,
+    explicit_location: row.location || null,
+    effective_location: row.effective_location || row.location || null,
     lodging: row.lodging_name || row.lodging_type ? {
       name: row.lodging_name || null,
       type: row.lodging_type || null,
@@ -67,6 +70,8 @@ function ensure_day(map, date, user_id) {
       user_id,
       date,
       location: null,
+      explicit_location: null,
+      effective_location: null,
       lodging: null,
       notes: null,
       entries: [],
@@ -74,6 +79,29 @@ function ensure_day(map, date, user_id) {
     });
   }
   return map.get(date);
+}
+
+export async function get_effective_location(db, { user_id, date }) {
+  const row = await db.prepare(`
+    SELECT location
+    FROM calendar_days
+    WHERE user_id = ?1
+      AND date <= ?2
+      AND location IS NOT NULL
+      AND trim(location) != ''
+    ORDER BY date DESC
+    LIMIT 1
+  `).bind(user_id, date).first();
+
+  return row?.location || DEFAULT_CALENDAR_LOCATION;
+}
+
+async function attach_effective_locations(db, user_id, days) {
+  for (const day of days) {
+    day.explicit_location = day.location || null;
+    day.effective_location = await get_effective_location(db, { user_id, date: day.date });
+  }
+  return days;
 }
 
 export async function list_calendar_range(db, { user_id, start_date, end_date }) {
@@ -87,7 +115,8 @@ export async function list_calendar_range(db, { user_id, start_date, end_date })
   for (const entry of entries) ensure_day(by_date, entry.date, user_id).entries.push(entry);
   for (const todo of todos) ensure_day(by_date, todo.calendar_date, user_id).todos.push(todo);
 
-  return [...by_date.values()].sort((left, right) => left.date.localeCompare(right.date));
+  const sorted = [...by_date.values()].sort((left, right) => left.date.localeCompare(right.date));
+  return attach_effective_locations(db, user_id, sorted);
 }
 
 export async function get_calendar_day_detail(db, { user_id, date }) {
@@ -97,6 +126,8 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
     user_id,
     date,
     location: null,
+    explicit_location: null,
+    effective_location: await get_effective_location(db, { user_id, date }),
     lodging: null,
     notes: null,
     entries: [],

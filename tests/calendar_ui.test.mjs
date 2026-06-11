@@ -5,9 +5,11 @@ import {
   calendar_range_for_months,
   day_detail_sections,
   display_location_for_day,
+  location_source_for_day,
   location_color,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
+  whats_going_on_items,
 } from '../public/js/calendar.js';
 
 test('location_color is deterministic for the same location', () => {
@@ -39,10 +41,14 @@ test('scroll threshold helpers detect top and bottom extension points', () => {
 test('display_location_for_day falls back to default Home location', () => {
   assert.equal(DEFAULT_CALENDAR_LOCATION, 'Home');
   assert.equal(display_location_for_day({ location: null }), 'Home');
+  assert.equal(display_location_for_day({ effective_location: 'Anchorage', location: null }), 'Anchorage');
   assert.equal(display_location_for_day({ location: 'Auckland' }), 'Auckland');
+  assert.equal(location_source_for_day({ explicit_location: 'Auckland', effective_location: 'Auckland' }), 'explicit');
+  assert.equal(location_source_for_day({ explicit_location: null, effective_location: 'Auckland' }), 'inherited');
+  assert.equal(location_source_for_day({ explicit_location: null, effective_location: 'Home' }), 'default');
 });
 
-test('day_detail_sections includes active sections and quiet future placeholders', () => {
+test('day_detail_sections combines activities and todos and collapses travel', () => {
   const sections = day_detail_sections({
     date: '2026-06-10',
     location: null,
@@ -55,16 +61,35 @@ test('day_detail_sections includes active sections and quiet future placeholders
   });
 
   assert.deepEqual(sections.map((section) => section.title), [
-    'Location',
-    'Activities',
+    "What's going on?",
     'Travel / Transport',
     'Stay / Lodging',
-    'Todos',
     'Notes',
     'Finance / Budget',
     'Bookings / Confirmations',
   ]);
-  assert.equal(sections.find((section) => section.id === 'location').items[0], 'Home');
+  assert.equal(sections.find((section) => section.id === 'whats-going-on').items.length, 2);
+  assert.equal(sections.find((section) => section.id === 'travel').collapsed, true);
   assert.equal(sections.find((section) => section.id === 'finance').future, true);
   assert.equal(sections.find((section) => section.id === 'bookings').future, true);
+});
+
+test('whats_going_on_items orders timed activities and todos before untimed items', () => {
+  const items = whats_going_on_items({
+    entries: [
+      { kind: 'activity', title: 'Untimed training' },
+      { kind: 'activity', title: 'Morning training', start_time: '09:00' },
+    ],
+    todos: [
+      { title: 'Late todo', due_time: '18:00' },
+      { title: 'Untimed todo' },
+    ],
+  });
+
+  assert.deepEqual(items.map((item) => item.label), [
+    '09:00 Morning training',
+    '[ ] Late todo',
+    'Untimed training',
+    '[ ] Untimed todo',
+  ]);
 });

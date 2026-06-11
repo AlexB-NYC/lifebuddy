@@ -216,6 +216,13 @@ class FakeStatement {
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
+    if (normalized.includes('from calendar_days') && normalized.includes('order by date desc limit 1')) {
+      const [user_id, date] = this.values;
+      const rows = [...this.db.calendar_days.values()]
+        .filter((day) => day.user_id === user_id && day.date <= date && String(day.location || '').trim())
+        .sort((left, right) => right.date.localeCompare(left.date));
+      return rows[0] || null;
+    }
     throw new Error(`Unsupported first SQL: ${this.sql}`);
   }
 
