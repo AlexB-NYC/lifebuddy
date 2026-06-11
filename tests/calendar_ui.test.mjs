@@ -6,6 +6,8 @@ import {
   day_detail_sections,
   display_location_for_day,
   location_color,
+  should_extend_scroll_bottom,
+  should_extend_scroll_top,
 } from '../public/js/calendar.js';
 
 test('location_color is deterministic for the same location', () => {
@@ -25,6 +27,13 @@ test('calendar_range_for_months returns inclusive month start and end dates', ()
     start: '2026-06-01',
     end: '2026-08-31',
   });
+});
+
+test('scroll threshold helpers detect top and bottom extension points', () => {
+  assert.equal(should_extend_scroll_top({ scroll_top: 40, client_height: 100 }), true);
+  assert.equal(should_extend_scroll_top({ scroll_top: 60, client_height: 100 }), false);
+  assert.equal(should_extend_scroll_bottom({ scroll_top: 910, client_height: 100, scroll_height: 1000 }), true);
+  assert.equal(should_extend_scroll_bottom({ scroll_top: 700, client_height: 100, scroll_height: 1000 }), false);
 });
 
 test('display_location_for_day falls back to default Home location', () => {
