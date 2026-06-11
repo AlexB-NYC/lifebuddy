@@ -125,6 +125,53 @@ test('effective location uses explicit, inherited, override, and default locatio
   assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-05' }), 'Seattle');
 });
 
+test('list_calendar_range includes inherited user locations without default-only days', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-healy', {
+    id: 'day-healy',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    location: 'Healy, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_days.set('day-fairbanks', {
+    id: 'day-fairbanks',
+    user_id: 'test-user',
+    date: '2026-06-13',
+    location: 'Fairbanks, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const default_days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-01',
+    end_date: '2026-06-03',
+  });
+  assert.deepEqual(default_days, []);
+
+  const days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-14',
+  });
+
+  assert.deepEqual(days.map((day) => [day.date, day.explicit_location, day.effective_location, day.location_source]), [
+    ['2026-06-10', 'Healy, AK', 'Healy, AK', 'explicit'],
+    ['2026-06-11', null, 'Healy, AK', 'inherited'],
+    ['2026-06-12', null, 'Healy, AK', 'inherited'],
+    ['2026-06-13', 'Fairbanks, AK', 'Fairbanks, AK', 'explicit'],
+    ['2026-06-14', null, 'Fairbanks, AK', 'inherited'],
+  ]);
+});
+
 test('clearing explicit location falls back to inherited location', async () => {
   const db = new FakeD1();
   db.calendar_days.set('day-anchorage', {

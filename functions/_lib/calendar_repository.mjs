@@ -13,6 +13,8 @@ function normalize_calendar_day(row) {
     location: row.location || null,
     explicit_location: row.location || null,
     effective_location: row.effective_location || row.location || null,
+    location_source: row.location ? 'explicit' : null,
+    inherited_from_date: null,
     lodging: row.lodging_name || row.lodging_type ? {
       name: row.lodging_name || null,
       type: row.lodging_type || null,
@@ -72,6 +74,8 @@ function ensure_day(map, date, user_id) {
       location: null,
       explicit_location: null,
       effective_location: null,
+      location_source: null,
+      inherited_from_date: null,
       lodging: null,
       notes: null,
       entries: [],
@@ -83,7 +87,7 @@ function ensure_day(map, date, user_id) {
 
 export async function get_effective_location(db, { user_id, date }) {
   const row = await db.prepare(`
-    SELECT location
+    SELECT date, location
     FROM calendar_days
     WHERE user_id = ?1
       AND date <= ?2
@@ -96,12 +100,50 @@ export async function get_effective_location(db, { user_id, date }) {
   return row?.location || DEFAULT_CALENDAR_LOCATION;
 }
 
+async function get_effective_location_detail(db, { user_id, date }) {
+  const row = await db.prepare(`
+    SELECT date, location
+    FROM calendar_days
+    WHERE user_id = ?1
+      AND date <= ?2
+      AND location IS NOT NULL
+      AND trim(location) != ''
+    ORDER BY date DESC
+    LIMIT 1
+  `).bind(user_id, date).first();
+
+  if (!row?.location) {
+    return {
+      effective_location: DEFAULT_CALENDAR_LOCATION,
+      location_source: 'default',
+      inherited_from_date: null,
+    };
+  }
+
+  return {
+    effective_location: row.location,
+    location_source: row.date === date ? 'explicit' : 'inherited',
+    inherited_from_date: row.date === date ? null : row.date,
+  };
+}
+
 async function attach_effective_locations(db, user_id, days) {
   for (const day of days) {
     day.explicit_location = day.location || null;
-    day.effective_location = await get_effective_location(db, { user_id, date: day.date });
+    Object.assign(day, await get_effective_location_detail(db, { user_id, date: day.date }));
   }
   return days;
+}
+
+function add_days(date, offset) {
+  const [year, month, day] = date.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + offset));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+}
+
+async function inherited_location_at_range_start(db, { user_id, start_date }) {
+  const detail = await get_effective_location_detail(db, { user_id, date: start_date });
+  return detail.location_source === 'default' ? null : detail;
 }
 
 export async function list_calendar_range(db, { user_id, start_date, end_date }) {
@@ -115,19 +157,40 @@ export async function list_calendar_range(db, { user_id, start_date, end_date })
   for (const entry of entries) ensure_day(by_date, entry.date, user_id).entries.push(entry);
   for (const todo of todos) ensure_day(by_date, todo.calendar_date, user_id).todos.push(todo);
 
+  let current_location = await inherited_location_at_range_start(db, { user_id, start_date });
+  for (let date = start_date; date <= end_date; date = add_days(date, 1)) {
+    const day = by_date.get(date);
+    if (day?.location) {
+      current_location = {
+        effective_location: day.location,
+        location_source: 'explicit',
+        inherited_from_date: null,
+      };
+    }
+    if (current_location && current_location.location_source !== 'default') {
+      const next_day = ensure_day(by_date, date, user_id);
+      next_day.effective_location = current_location.effective_location;
+      next_day.location_source = day?.location ? 'explicit' : 'inherited';
+      next_day.inherited_from_date = day?.location ? null : (current_location.inherited_from_date || start_date);
+    }
+  }
+
   const sorted = [...by_date.values()].sort((left, right) => left.date.localeCompare(right.date));
   return attach_effective_locations(db, user_id, sorted);
 }
 
 export async function get_calendar_day_detail(db, { user_id, date }) {
   const [day] = await list_calendar_range(db, { user_id, start_date: date, end_date: date });
+  const location_detail = await get_effective_location_detail(db, { user_id, date });
   return day || {
     id: null,
     user_id,
     date,
     location: null,
     explicit_location: null,
-    effective_location: await get_effective_location(db, { user_id, date }),
+    effective_location: location_detail.effective_location,
+    location_source: location_detail.location_source,
+    inherited_from_date: location_detail.inherited_from_date,
     lodging: null,
     notes: null,
     entries: [],

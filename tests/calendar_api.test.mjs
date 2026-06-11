@@ -105,6 +105,61 @@ test('calendar API returns calendar days, entries, and todos together', async ()
   assert.equal(body.data.days[0].todos[0].title, 'Bring wraps');
 });
 
+test('calendar API range returns inherited effective locations for visible days', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-healy', {
+    id: 'day-healy',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    location: 'Healy, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const response = await onRequestGet({
+    request: calendar_request('/api/calendar?start=2026-06-10&end=2026-06-12'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.days.map((day) => [day.date, day.location, day.effective_location, day.location_source]), [
+    ['2026-06-10', 'Healy, AK', 'Healy, AK', 'explicit'],
+    ['2026-06-11', null, 'Healy, AK', 'inherited'],
+    ['2026-06-12', null, 'Healy, AK', 'inherited'],
+  ]);
+});
+
+test('calendar day detail returns inherited location metadata', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-healy', {
+    id: 'day-healy',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    location: 'Healy, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const response = await getDay({
+    request: calendar_request('/api/calendar/day?date=2026-06-11'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.explicit_location, null);
+  assert.equal(body.data.effective_location, 'Healy, AK');
+  assert.equal(body.data.location_source, 'inherited');
+  assert.equal(body.data.inherited_from_date, '2026-06-10');
+});
+
 test('calendar day PATCH upserts calendar_days and returns refreshed detail', async () => {
   const db = new FakeD1();
   const response = await patchDay({
