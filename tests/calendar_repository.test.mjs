@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
-import { list_calendar_range } from '../functions/_lib/calendar_repository.mjs';
+import { get_effective_location, list_calendar_range, upsert_calendar_day } from '../functions/_lib/calendar_repository.mjs';
 import { create_todo, list_todos_for_calendar } from '../functions/_lib/todo_repository.mjs';
 
 function seed_calendar(db) {
@@ -92,4 +92,79 @@ test('list_todos_for_calendar maps due_date, due_at, and do_at and excludes canc
     ['due-at', '2026-06-11'],
     ['do-at', '2026-06-12'],
   ]);
+});
+
+test('effective location uses explicit, inherited, override, and default locations', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-anchorage', {
+    id: 'day-anchorage',
+    user_id: 'test-user',
+    date: '2026-06-01',
+    location: 'Anchorage',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_days.set('day-seattle', {
+    id: 'day-seattle',
+    user_id: 'test-user',
+    date: '2026-06-04',
+    location: 'Seattle',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-05-31' }), 'Home');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-01' }), 'Anchorage');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-03' }), 'Anchorage');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-05' }), 'Seattle');
+});
+
+test('clearing explicit location falls back to inherited location', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-anchorage', {
+    id: 'day-anchorage',
+    user_id: 'test-user',
+    date: '2026-06-01',
+    location: 'Anchorage',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const updated = await upsert_calendar_day(db, {
+    id: 'day-clear',
+    user_id: 'test-user',
+    date: '2026-06-03',
+    location: 'Seattle',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  assert.equal(updated.explicit_location, 'Seattle');
+  assert.equal(updated.effective_location, 'Seattle');
+
+  const cleared = await upsert_calendar_day(db, {
+    id: 'day-clear',
+    user_id: 'test-user',
+    date: '2026-06-03',
+    location: null,
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T01:00:00.000Z',
+  });
+
+  assert.equal(cleared.explicit_location, null);
+  assert.equal(cleared.effective_location, 'Anchorage');
 });

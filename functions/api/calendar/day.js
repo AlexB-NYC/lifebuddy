@@ -7,6 +7,10 @@ function date_from_request(request) {
   return new URL(request.url).searchParams.get('date');
 }
 
+function has_own(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Calendar storage is not configured.', 503);
 
@@ -38,10 +42,14 @@ export async function onRequestPatch(context) {
     id: current.id || crypto.randomUUID(),
     user_id,
     date,
-    location: clean_optional_text(body.location) ?? current.location,
-    lodging_name: clean_optional_text(body.lodging_name ?? body.lodging?.name) ?? current.lodging?.name ?? null,
-    lodging_type: clean_optional_text(body.lodging_type ?? body.lodging?.type) ?? current.lodging?.type ?? null,
-    notes: clean_optional_text(body.notes) ?? current.notes,
+    location: has_own(body, 'location') ? clean_optional_text(body.location) : current.explicit_location,
+    lodging_name: has_own(body, 'lodging_name') || body.lodging
+      ? clean_optional_text(body.lodging_name ?? body.lodging?.name)
+      : current.lodging?.name ?? null,
+    lodging_type: has_own(body, 'lodging_type') || body.lodging
+      ? clean_optional_text(body.lodging_type ?? body.lodging?.type)
+      : current.lodging?.type ?? null,
+    notes: has_own(body, 'notes') ? clean_optional_text(body.notes) : current.notes,
     created_at: current.id ? now : now,
     updated_at: now,
   });

@@ -69,8 +69,17 @@ export function calendar_range_for_months(first_month, last_month) {
   };
 }
 
+export function explicit_location_for_day(day) {
+  return clean_location(day?.explicit_location ?? day?.location);
+}
+
 export function display_location_for_day(day) {
-  return clean_location(day?.location) || DEFAULT_CALENDAR_LOCATION;
+  return clean_location(day?.effective_location) || explicit_location_for_day(day) || DEFAULT_CALENDAR_LOCATION;
+}
+
+export function location_source_for_day(day) {
+  if (explicit_location_for_day(day)) return 'explicit';
+  return display_location_for_day(day) === DEFAULT_CALENDAR_LOCATION ? 'default' : 'inherited';
 }
 
 export function get_scroll_container() {
@@ -90,13 +99,34 @@ function entries_by_kind(day, kind) {
   return (day?.entries || []).filter((entry) => entry.kind === kind);
 }
 
+export function whats_going_on_items(day = {}) {
+  const activities = entries_by_kind(day, 'activity').map((entry) => ({
+    type: 'activity',
+    time: entry.start_time || null,
+    label: entry_snippet(entry),
+    completed: false,
+  }));
+  const todos = (day.todos || []).map((todo) => ({
+    type: 'todo',
+    time: todo.due_time || null,
+    label: todo_snippet(todo),
+    completed: !!(todo.completed || todo.status === 'done'),
+  }));
+
+  return [...activities, ...todos].sort((left, right) => {
+    if (left.time && right.time) return left.time.localeCompare(right.time);
+    if (left.time) return -1;
+    if (right.time) return 1;
+    if (left.type !== right.type) return left.type === 'activity' ? -1 : 1;
+    return left.label.localeCompare(right.label);
+  });
+}
+
 export function day_detail_sections(day = {}) {
   return [
-    { id: 'location', title: 'Location', items: [display_location_for_day(day)], empty: false },
-    { id: 'activities', title: 'Activities', items: entries_by_kind(day, 'activity'), empty_text: 'No activities yet' },
-    { id: 'travel', title: 'Travel / Transport', items: entries_by_kind(day, 'transport'), empty_text: 'No travel yet' },
+    { id: 'whats-going-on', title: "What's going on?", items: whats_going_on_items(day), empty_text: 'Nothing yet' },
+    { id: 'travel', title: 'Travel / Transport', items: entries_by_kind(day, 'transport'), empty_text: 'No travel yet', collapsed: true },
     { id: 'stay', title: 'Stay / Lodging', items: day.lodging ? [day.lodging] : entries_by_kind(day, 'lodging'), empty_text: 'No stay yet' },
-    { id: 'todos', title: 'Todos', items: day.todos || [], empty_text: 'No todos for this day' },
     { id: 'notes', title: 'Notes', items: day.notes ? [day.notes] : [], empty_text: 'No notes yet' },
     { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
     { id: 'bookings', title: 'Bookings / Confirmations', items: [], empty_text: 'Not active yet', future: true },
@@ -372,17 +402,32 @@ function should_extend_top(scroll_container = get_scroll_container()) {
   });
 }
 
-function section_shell(id, title, action_label = null) {
+function section_shell(id, title, action_label = null, options = {}) {
   const section = document.createElement('section');
   section.className = 'calendar-detail-section';
   section.dataset.section = id;
+  if (options.collapsible) section.classList.add('calendar-detail-section--collapsible');
+  if (options.collapsed) section.classList.add('is-collapsed');
 
   const header = document.createElement('div');
   header.className = 'calendar-detail-section__head';
-  const heading = document.createElement('h4');
-  heading.textContent = title;
-  header.appendChild(heading);
-  if (action_label) {
+  let body_id = null;
+  if (options.collapsible) {
+    body_id = `calendar-section-${id}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'calendar-detail-toggle';
+    toggle.dataset.calendarToggle = id;
+    toggle.setAttribute('aria-expanded', options.collapsed ? 'false' : 'true');
+    toggle.setAttribute('aria-controls', body_id);
+    toggle.innerHTML = `<span>${title}</span><span class="calendar-detail-toggle__meta">${options.count || 0} ${options.count === 1 ? 'item' : 'items'}</span><span class="calendar-detail-toggle__icon" aria-hidden="true">v</span>`;
+    header.appendChild(toggle);
+  } else {
+    const heading = document.createElement('h4');
+    heading.textContent = title;
+    header.appendChild(heading);
+  }
+  if (action_label && !options.collapsible) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'calendar-detail-action';
@@ -394,6 +439,16 @@ function section_shell(id, title, action_label = null) {
 
   const body = document.createElement('div');
   body.className = 'calendar-detail-section__body';
+  if (body_id) body.id = body_id;
+  if (options.collapsed) body.hidden = true;
+  if (action_label && options.collapsible) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'calendar-detail-action';
+    button.dataset.calendarAction = id;
+    button.textContent = action_label;
+    body.appendChild(button);
+  }
   section.appendChild(body);
   return { section, body };
 }
@@ -417,32 +472,56 @@ function add_lines(body, items, formatter) {
   body.appendChild(list);
 }
 
+function add_detail_items(body, items) {
+  if (!items.length) return;
+  const list = document.createElement('ul');
+  list.className = 'calendar-detail-list';
+  items.forEach((item) => {
+    const line = document.createElement('li');
+    line.className = `calendar-detail-list__item calendar-detail-list__item--${item.type}`;
+    if (item.completed) line.classList.add('calendar-detail-list__item--completed');
+    line.textContent = item.label;
+    list.appendChild(line);
+  });
+  body.appendChild(list);
+}
+
 function render_day_detail_body(day) {
   const fragment = document.createDocumentFragment();
   const title = document.getElementById('calendar-day-modal-title');
   if (title) title.textContent = day.date;
 
-  const location = section_shell('location', 'Location', 'Set location');
-  const location_text = document.createElement('p');
-  location_text.className = day.location ? 'calendar-detail-location' : 'calendar-detail-location calendar-detail-location--default';
-  location_text.textContent = display_location_for_day(day);
-  location.body.appendChild(location_text);
-  if (!day.location) {
-    const note = document.createElement('p');
-    note.className = 'calendar-detail-hint';
-    note.textContent = 'Default location until a location is saved.';
-    location.body.appendChild(note);
+  const location_source = location_source_for_day(day);
+  const summary = document.createElement('div');
+  summary.className = 'calendar-day-summary';
+  const location_button = document.createElement('button');
+  location_button.type = 'button';
+  location_button.className = `calendar-location-button calendar-location-button--${location_source}`;
+  location_button.dataset.calendarLocationEdit = 'true';
+  location_button.textContent = display_location_for_day(day);
+  summary.appendChild(location_button);
+  if (location_source !== 'explicit') {
+    const hint = document.createElement('span');
+    hint.className = 'calendar-location-hint';
+    hint.textContent = location_source === 'inherited' ? 'inherited' : 'default';
+    summary.appendChild(hint);
   }
-  fragment.appendChild(location.section);
+  fragment.appendChild(summary);
 
-  const activities = section_shell('activity', 'Activities', 'Add activity');
-  add_lines(activities.body, entries_by_kind(day, 'activity'), entry_snippet);
-  if (!entries_by_kind(day, 'activity').length) add_empty(activities.body, 'No activities yet');
-  fragment.appendChild(activities.section);
+  const whats_going_on = section_shell('activity', "What's going on?", 'Add activity');
+  const combined_items = whats_going_on_items(day);
+  add_detail_items(whats_going_on.body, combined_items);
+  if (!combined_items.length) add_empty(whats_going_on.body, 'Nothing yet');
+  fragment.appendChild(whats_going_on.section);
 
-  const travel = section_shell('transport', 'Travel / Transport', 'Add travel');
+  const travel_items = entries_by_kind(day, 'transport');
+  const travel = section_shell('transport', 'Travel / Transport', 'Add travel', {
+    collapsible: true,
+    collapsed: true,
+    count: travel_items.length,
+  });
   add_lines(travel.body, entries_by_kind(day, 'transport'), entry_snippet);
-  if (!entries_by_kind(day, 'transport').length) add_empty(travel.body, 'No travel yet');
+  if (!travel_items.length) add_empty(travel.body, 'No travel yet');
   fragment.appendChild(travel.section);
 
   const stay = section_shell('lodging', 'Stay / Lodging', 'Add stay');
@@ -450,11 +529,6 @@ function render_day_detail_body(day) {
   add_lines(stay.body, stays, (item) => item.title || [item.name, item.type].filter(Boolean).join(' - '));
   if (!stays.length) add_empty(stay.body, 'No stay yet');
   fragment.appendChild(stay.section);
-
-  const todos = section_shell('todos', 'Todos');
-  add_lines(todos.body, day.todos || [], todo_snippet);
-  if (!day.todos?.length) add_empty(todos.body, 'No todos for this day');
-  fragment.appendChild(todos.section);
 
   const notes = section_shell('note', 'Notes', 'Add note');
   if (day.notes) {
@@ -534,6 +608,10 @@ function action_form(action, day) {
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add note</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
     `,
   }[action];
+  if (action === 'location') {
+    const input = form.querySelector('[name="location"]');
+    if (input) input.value = explicit_location_for_day(day);
+  }
   return form;
 }
 
@@ -596,13 +674,37 @@ function wire_day_modal(store) {
     if (event.target === modal) close_day_modal();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && modal && !modal.hidden) close_day_modal();
+    if (event.key !== 'Escape' || !modal || modal.hidden) return;
+    const form = body?.querySelector('.calendar-inline-form');
+    if (form) {
+      form.remove();
+      event.preventDefault();
+      return;
+    }
+    close_day_modal();
   });
   body?.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-calendar-toggle]');
+    if (toggle) {
+      const section = toggle.closest('.calendar-detail-section');
+      const content = document.getElementById(toggle.getAttribute('aria-controls'));
+      const next_expanded = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', next_expanded ? 'true' : 'false');
+      section?.classList.toggle('is-collapsed', !next_expanded);
+      if (content) content.hidden = !next_expanded;
+      return;
+    }
+    if (event.target.closest('[data-calendar-location-edit]')) {
+      body.querySelector('.calendar-inline-form')?.remove();
+      const form = action_form('location', store.selected_day || {});
+      event.target.closest('.calendar-day-summary')?.appendChild(form);
+      form.querySelector('input')?.focus();
+      return;
+    }
     const action = event.target.closest('[data-calendar-action]')?.dataset.calendarAction;
     if (action) {
       const section = event.target.closest('.calendar-detail-section');
-      section.querySelector('.calendar-inline-form')?.remove();
+      body.querySelector('.calendar-inline-form')?.remove();
       const form = action_form(action, store.selected_day || {});
       section.appendChild(form);
       form.querySelector('input, textarea')?.focus();

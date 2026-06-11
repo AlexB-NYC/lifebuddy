@@ -120,9 +120,48 @@ test('calendar day PATCH upserts calendar_days and returns refreshed detail', as
 
   assert.equal(response.status, 200);
   assert.equal(body.data.location, 'Hanoi');
+  assert.equal(body.data.explicit_location, 'Hanoi');
+  assert.equal(body.data.effective_location, 'Hanoi');
   assert.equal(body.data.lodging.name, 'Achie Home');
   assert.equal(body.data.notes, 'Arrive early');
   assert.equal(db.calendar_days.size, 1);
+});
+
+test('calendar day PATCH can clear explicit location and return inherited location', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-anchorage', {
+    id: 'day-anchorage',
+    user_id: 'test-user',
+    date: '2026-06-01',
+    location: 'Anchorage',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_days.set('day-seattle', {
+    id: 'day-seattle',
+    user_id: 'test-user',
+    date: '2026-06-03',
+    location: 'Seattle',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const response = await patchDay({
+    request: json_request('/api/calendar/day?date=2026-06-03', { location: '' }, 'PATCH'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.location, null);
+  assert.equal(body.data.explicit_location, null);
+  assert.equal(body.data.effective_location, 'Anchorage');
 });
 
 test('calendar entry POST creates entries and returns refreshed day', async () => {
