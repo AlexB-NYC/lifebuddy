@@ -206,7 +206,7 @@ function create_day_cell(day, month) {
   cell.dataset.weekdayShort = weekday_short_label(cell_date);
   cell.setAttribute('aria-label', `Open calendar details for ${iso}`);
   if (iso === date_string(new Date())) cell.classList.add('calendar-day--today');
-  cell.innerHTML = `<span class="calendar-day__number">${day}</span><div class="calendar-day__body"></div>`;
+  cell.innerHTML = `<div class="calendar-day__top"><span class="calendar-day__number">${day}</span></div><div class="calendar-day__body"></div>`;
   return cell;
 }
 
@@ -244,7 +244,9 @@ function render_month(month) {
 function apply_day_data(container, store) {
   container.querySelectorAll('.calendar-day[data-date]').forEach((cell) => {
     const data = store.day_data_by_date.get(cell.dataset.date);
+    const top = cell.querySelector('.calendar-day__top');
     const body = cell.querySelector('.calendar-day__body');
+    top.querySelector('.calendar-day__location')?.remove();
     body.innerHTML = '';
     const cell_location = calendar_cell_location(data);
     const colors = location_color(cell_location);
@@ -261,7 +263,7 @@ function apply_day_data(container, store) {
       const location = document.createElement('span');
       location.className = 'calendar-day__location';
       location.textContent = cell_location;
-      body.appendChild(location);
+      top.appendChild(location);
     }
 
     const snippets = [];
