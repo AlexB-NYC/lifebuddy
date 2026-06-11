@@ -109,8 +109,8 @@ test('whats_going_on_items orders timed activities and todos before untimed item
 
   assert.deepEqual(items.map((item) => item.label), [
     '09:00 Morning training',
-    '[ ] Late todo',
+    'Late todo',
     'Untimed training',
-    '[ ] Untimed todo',
+    'Untimed todo',
   ]);
 });

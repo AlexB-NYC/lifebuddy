@@ -169,8 +169,7 @@ function entry_snippet(entry) {
 }
 
 function todo_snippet(todo) {
-  const marker = todo.completed ? '[x]' : '[ ]';
-  return `${marker} ${todo.title || todo.name || 'Todo'}`;
+  return todo.title || todo.name || 'Todo';
 }
 
 function month_title(month) {
