@@ -170,6 +170,75 @@ test('explicit meridiem and 24-hour times do not request clarification', () => {
   assert.equal(military.needs_meridiem, false);
 });
 
+test('parses compact and spaced AM/PM marker variants', () => {
+  const cases = [
+    ['9:30a', '09:30'],
+    ['9:30p', '21:30'],
+    ['9:30A', '09:30'],
+    ['9:30P', '21:30'],
+    ['9:30am', '09:30'],
+    ['9:30pm', '21:30'],
+    ['9:30 AM', '09:30'],
+    ['9:30 PM', '21:30'],
+    ['9:30 a.m.', '09:30'],
+    ['9:30 p.m.', '21:30'],
+    ['9:30 a.m', '09:30'],
+    ['9:30 p.m', '21:30'],
+    ['9:30 a. m.', '09:30'],
+    ['9:30 p. m.', '21:30'],
+    ['9a', '09:00'],
+    ['9p', '21:00'],
+    ['9 A', '09:00'],
+    ['9 P', '21:00'],
+    ['9 am', '09:00'],
+    ['9 pm', '21:00'],
+  ];
+
+  for (const [input_time, expected_time] of cases) {
+    const parsed = parse_todo_input(`call Bob tomorrow at ${input_time}`, alaska_options);
+    assert.equal(parsed.title, 'call Bob', input_time);
+    assert.equal(parsed.due_date, '2026-06-09', input_time);
+    assert.equal(parsed.due_time, expected_time, input_time);
+    assert.equal(parsed.needs_meridiem, false, input_time);
+  }
+});
+
+test('natural meridiem phrases resolve ambiguous 12-hour times', () => {
+  const cases = [
+    ['9:30 in the morning', '09:30'],
+    ['9:30 morning', '09:30'],
+    ['9:30 tomorrow morning', '09:30'],
+    ['9:30 in the afternoon', '21:30'],
+    ['9:30 afternoon', '21:30'],
+    ['9:30 in the evening', '21:30'],
+    ['9:30 evening', '21:30'],
+    ['9:30 at night', '21:30'],
+    ['12:15 at night', '00:15'],
+    ['12:15 in the afternoon', '12:15'],
+  ];
+
+  for (const [input_time, expected_time] of cases) {
+    const parsed = parse_todo_input(`call Bob tomorrow at ${input_time}`, alaska_options);
+    assert.equal(parsed.title, 'call Bob', input_time);
+    assert.equal(parsed.due_date, '2026-06-09', input_time);
+    assert.equal(parsed.due_time, expected_time, input_time);
+    assert.equal(parsed.needs_meridiem, false, input_time);
+  }
+});
+
+test('natural meridiem phrases are removed from titles', () => {
+  const morning = parse_todo_input('Call Adam at 9:30 in the morning on Saturday', alaska_options);
+  assert.equal(morning.title, 'Call Adam');
+  assert.equal(morning.due_date, '2026-06-13');
+  assert.equal(morning.due_time, '09:30');
+  assert.equal(morning.needs_meridiem, false);
+
+  const night = parse_todo_input('Call Adam at 9:30 at night for GOAT', alaska_options);
+  assert.equal(night.title, 'Call Adam');
+  assert.equal(night.due_time, '21:30');
+  assert.deepEqual(night.tags, ['GOAT']);
+});
+
 test('extracts noon and midnight', () => {
   const lunch = parse_todo_input('lunch with Sam tomorrow at noon', alaska_options);
   assert.equal(lunch.title, 'lunch with Sam');
@@ -228,6 +297,40 @@ test('recognizes Arizona timezone phrases and cleans titles', () => {
   const phoenix = parse_todo_input('call Adam Saturday at 9:30am Phoenix time', alaska_options);
   assert.equal(phoenix.source_timezone, 'America/Phoenix');
   assert.equal(phoenix.title, 'call Adam');
+});
+
+test('compact AM/PM markers work with timezone suffixes and tags', () => {
+  const compact = parse_todo_input('Call with Adam and Jay at 9:30a Arizona time for GOAT', alaska_options);
+  assert.equal(compact.title, 'Call with Adam and Jay');
+  assert.equal(compact.due_time, '08:30');
+  assert.equal(compact.source_timezone, 'America/Phoenix');
+  assert.equal(compact.needs_meridiem, false);
+  assert.deepEqual(compact.tags, ['GOAT']);
+
+  const spaced = parse_todo_input('Call with Adam and Jay at 9:30 a Arizona time for GOAT', alaska_options);
+  assert.equal(spaced.title, 'Call with Adam and Jay');
+  assert.equal(spaced.due_time, '08:30');
+  assert.equal(spaced.source_timezone, 'America/Phoenix');
+  assert.deepEqual(spaced.tags, ['GOAT']);
+
+  const standard = parse_todo_input('Call with Adam and Jay at 9:30 AM Arizona time for GOAT', alaska_options);
+  assert.equal(standard.title, 'Call with Adam and Jay');
+  assert.equal(standard.due_time, '08:30');
+  assert.equal(standard.source_timezone, 'America/Phoenix');
+  assert.deepEqual(standard.tags, ['GOAT']);
+
+  const natural = parse_todo_input('Call with Adam and Jay at 9:30 in the morning Arizona time for GOAT', alaska_options);
+  assert.equal(natural.title, 'Call with Adam and Jay');
+  assert.equal(natural.due_time, '08:30');
+  assert.equal(natural.source_timezone, 'America/Phoenix');
+  assert.deepEqual(natural.tags, ['GOAT']);
+
+  const pm = parse_todo_input('Call with Adam and Jay on Saturday at 9:30p AZ time for GOAT', alaska_options);
+  assert.equal(pm.title, 'Call with Adam and Jay');
+  assert.equal(pm.due_date, '2026-06-13');
+  assert.equal(pm.due_time, '20:30');
+  assert.equal(pm.source_timezone, 'America/Phoenix');
+  assert.deepEqual(pm.tags, ['GOAT']);
 });
 
 test('recognizes expanded city and country timezone phrases', () => {

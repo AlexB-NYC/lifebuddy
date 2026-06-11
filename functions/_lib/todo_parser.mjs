@@ -35,6 +35,7 @@ const PREFIX_PATTERNS = [
 ];
 
 const TIME_LABELS = ['morning', 'afternoon', 'evening', 'tonight'];
+const MERIDIEM_MARKER_PATTERN = '(?:a|p)(?:\\.?\\s*m\\.?)?';
 
 const MONTHS = new Map([
   ['january', 1], ['jan', 1],
@@ -51,7 +52,13 @@ const MONTHS = new Map([
   ['december', 12], ['dec', 12],
 ]);
 
-const EXPLICIT_TIME_PATTERN = /\b(noon|midnight)\b|\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,.!?;:]|$)|\b(0\d|1[3-9]|2[0-3]):([0-5]\d)\b|\b(0?[1-9]|1[0-2]):([0-5]\d)\b|\b(@|(?:due|do)\s+at|at|by)\s*(0?[1-9]|1[0-2])(?!\s*(?::|a\.?m|p\.?m))(?=\s|[,.!?]|$)/gi;
+const EXPLICIT_TIME_PATTERN = new RegExp([
+  '\\b(noon|midnight)\\b',
+  `\\b(0?[1-9]|1[0-2])(?::([0-5]\\d))?\\s*(${MERIDIEM_MARKER_PATTERN})(?=\\s|[,.!?;:]|$)`,
+  '\\b(0\\d|1[3-9]|2[0-3]):([0-5]\\d)\\b',
+  '\\b(0?[1-9]|1[0-2]):([0-5]\\d)\\b',
+  `\\b(@|(?:due|do)\\s+at|at|by)\\s*(0?[1-9]|1[0-2])(?!\\s*(?::|${MERIDIEM_MARKER_PATTERN}))(?=\\s|[,.!?]|$)`,
+].join('|'), 'gi');
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -265,6 +272,34 @@ function time_from_meridiem(hour12, minute, meridiem) {
   return `${pad2(hour)}:${pad2(minute || 0)}`;
 }
 
+function time_from_meridiem_phrase(hour12, minute, period) {
+  if (period === 'morning') return time_from_meridiem(hour12, minute, 'am');
+  if (period === 'night' && Number(hour12) === 12) return `${pad2(0)}:${pad2(minute || 0)}`;
+  return time_from_meridiem(hour12, minute, 'pm');
+}
+
+function find_meridiem_phrase_suffix(input, end_index) {
+  const suffix = input.slice(end_index);
+  const patterns = [
+    { period: 'morning', pattern: /^[\s,]*(?:(?:in\s+the|this|tomorrow)\s+)?morning\b/i },
+    { period: 'afternoon', pattern: /^[\s,]*(?:(?:in\s+the|this|tomorrow)\s+)?afternoon\b/i },
+    { period: 'evening', pattern: /^[\s,]*(?:(?:in\s+the|this|tomorrow)\s+)?evening\b/i },
+    { period: 'night', pattern: /^[\s,]*(?:at\s+night|in\s+the\s+night|tonight)\b/i },
+  ];
+
+  for (const item of patterns) {
+    const match = suffix.match(item.pattern);
+    if (!match) continue;
+    return {
+      period: item.period,
+      raw: match[0],
+      end_index: end_index + match[0].length,
+    };
+  }
+
+  return null;
+}
+
 function ambiguous_meridiem_options(candidate, source_date, app_timezone) {
   return ['am', 'pm'].map((meridiem) => ({
     ...candidate,
@@ -317,30 +352,39 @@ function extract_time_candidates(input, app_timezone, options = {}) {
 
   while (match) {
     const parsed = parse_time_match(match);
-    const timezone = find_time_zone_suffix(input, pattern.lastIndex, {
+    const meridiem_phrase = parsed.is_ambiguous_meridiem
+      ? find_meridiem_phrase_suffix(input, pattern.lastIndex)
+      : null;
+    const time_end_index = meridiem_phrase?.end_index || pattern.lastIndex;
+    const timezone = find_time_zone_suffix(input, time_end_index, {
       resolved_time_zone: options.resolved_time_zone,
     });
-    const removal = find_time_removal_fragment(input, match.index, pattern.lastIndex, timezone?.raw);
+    const removal = find_time_removal_fragment(input, match.index, time_end_index, timezone?.raw);
     const ambiguous_timezone = timezone?.lookup?.status === 'ambiguous' ? {
       raw: timezone.raw,
       alias: timezone.alias,
       label: timezone.lookup.label,
       options: timezone.lookup.options,
     } : null;
+    const inferred_time = meridiem_phrase
+      ? time_from_meridiem_phrase(parsed.hour12, parsed.minute, meridiem_phrase.period)
+      : null;
     candidates.push({
-      time: parsed.time,
-      source_due_time: parsed.source_due_time,
+      time: inferred_time || parsed.time,
+      source_due_time: meridiem_phrase
+        ? clean_spaces(`${parsed.source_due_time} ${meridiem_phrase.raw}`)
+        : parsed.source_due_time,
       source_timezone: timezone?.timezone || app_timezone,
       has_explicit_timezone: !!timezone?.timezone,
       has_timezone_phrase: !!timezone,
       ambiguous_timezone,
-      is_ambiguous_meridiem: !!parsed.is_ambiguous_meridiem,
+      is_ambiguous_meridiem: !!parsed.is_ambiguous_meridiem && !meridiem_phrase,
       hour12: parsed.hour12 || null,
       minute: parsed.minute ?? null,
       fragment: removal.raw,
       interpreted_do_at: removal.interpreted_do_at || /^do\s+at\b/i.test(parsed.source_due_time),
     });
-    pattern.lastIndex = timezone?.end_index || pattern.lastIndex;
+    pattern.lastIndex = timezone?.end_index || time_end_index;
     match = pattern.exec(input);
   }
 

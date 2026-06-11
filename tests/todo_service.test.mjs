@@ -134,6 +134,40 @@ test('telegram ambiguous tomorrow time prompts and waits before creating todo', 
   assert.equal(db.pending_messages.size, 1);
 });
 
+test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call with Adam and Jay at 9:30a Arizona time for GOAT', 'compact-am-start'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-08 08:30)');
+  assert.equal(db.pending_messages.size, 0);
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'Call with Adam and Jay');
+  assert.equal(todos[0].due_time, '08:30');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
+test('telegram natural morning phrase does not trigger AM/PM prompt', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call with Adam and Jay on Saturday at 9:30 in the morning AZ time for GOAT', 'natural-am-start'),
+    now: new Date('2026-06-11T17:54:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-13 08:30)');
+  assert.equal(db.pending_messages.size, 0);
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'Call with Adam and Jay');
+  assert.equal(todos[0].due_time, '08:30');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
 async function create_pending_ambiguous_todo(db, reply_text) {
   await handle_incoming_message({
     db,
