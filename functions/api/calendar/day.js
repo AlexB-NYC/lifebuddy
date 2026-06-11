@@ -1,0 +1,50 @@
+import { get_calendar_day_detail, upsert_calendar_day } from '../../_lib/calendar_repository.mjs';
+import { clean_optional_text, default_user_id, is_calendar_date } from '../../_lib/calendar_validation.mjs';
+import { error_response, json_response, read_json } from '../../_lib/http.mjs';
+import { has_db } from '../../_lib/todo_repository.mjs';
+
+function date_from_request(request) {
+  return new URL(request.url).searchParams.get('date');
+}
+
+export async function onRequestGet(context) {
+  if (!has_db(context.env)) return error_response('Calendar storage is not configured.', 503);
+
+  const date = date_from_request(context.request);
+  if (!is_calendar_date(date)) return error_response('date must be a YYYY-MM-DD date.', 400);
+
+  const day = await get_calendar_day_detail(context.env.DB, {
+    user_id: default_user_id(context.env),
+    date,
+  });
+
+  return json_response({ success: true, data: day, error: null });
+}
+
+export async function onRequestPatch(context) {
+  if (!has_db(context.env)) return error_response('Calendar storage is not configured.', 503);
+
+  const date = date_from_request(context.request);
+  if (!is_calendar_date(date)) return error_response('date must be a YYYY-MM-DD date.', 400);
+
+  const body = await read_json(context.request);
+  if (!body) return error_response('Invalid request payload.', 400);
+
+  const user_id = default_user_id(context.env);
+  const current = await get_calendar_day_detail(context.env.DB, { user_id, date });
+  const now = new Date().toISOString();
+
+  const day = await upsert_calendar_day(context.env.DB, {
+    id: current.id || crypto.randomUUID(),
+    user_id,
+    date,
+    location: clean_optional_text(body.location) ?? current.location,
+    lodging_name: clean_optional_text(body.lodging_name ?? body.lodging?.name) ?? current.lodging?.name ?? null,
+    lodging_type: clean_optional_text(body.lodging_type ?? body.lodging?.type) ?? current.lodging?.type ?? null,
+    notes: clean_optional_text(body.notes) ?? current.notes,
+    created_at: current.id ? now : now,
+    updated_at: now,
+  });
+
+  return json_response({ success: true, data: day, error: null });
+}

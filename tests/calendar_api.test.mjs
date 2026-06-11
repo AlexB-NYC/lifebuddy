@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet } from '../functions/api/calendar/index.js';
+import { onRequestGet as getDay, onRequestPatch as patchDay } from '../functions/api/calendar/day.js';
+import { onRequestPost as createEntry } from '../functions/api/calendar/entries.js';
 import { create_todo } from '../functions/_lib/todo_repository.mjs';
 
 function env(db) {
@@ -14,6 +17,21 @@ function env(db) {
 function calendar_request(path) {
   return new Request(`https://example.com${path}`);
 }
+
+function json_request(path, body, method = 'POST') {
+  return new Request(`https://example.com${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+test('seed cleanup migration deletes only known seed calendar rows', async () => {
+  const sql = await readFile(new URL('../migrations/0005_remove_calendar_seed_data.sql', import.meta.url), 'utf8');
+  assert.match(sql, /DELETE FROM calendar_entries\s+WHERE id LIKE 'seed-cal-entry-%'/i);
+  assert.match(sql, /DELETE FROM calendar_days\s+WHERE id LIKE 'seed-cal-day-%'/i);
+  assert.doesNotMatch(sql, /DROP TABLE/i);
+});
 
 test('calendar API validates start and end dates', async () => {
   const db = new FakeD1();
@@ -85,4 +103,105 @@ test('calendar API returns calendar days, entries, and todos together', async ()
   assert.equal(body.data.days[0].location, 'Auckland');
   assert.equal(body.data.days[0].entries[0].title, 'City Kickboxing training');
   assert.equal(body.data.days[0].todos[0].title, 'Bring wraps');
+});
+
+test('calendar day PATCH upserts calendar_days and returns refreshed detail', async () => {
+  const db = new FakeD1();
+  const response = await patchDay({
+    request: json_request('/api/calendar/day?date=2026-06-10', {
+      location: 'Hanoi',
+      lodging_name: 'Achie Home',
+      lodging_type: 'hotel',
+      notes: 'Arrive early',
+    }, 'PATCH'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.location, 'Hanoi');
+  assert.equal(body.data.lodging.name, 'Achie Home');
+  assert.equal(body.data.notes, 'Arrive early');
+  assert.equal(db.calendar_days.size, 1);
+});
+
+test('calendar entry POST creates entries and returns refreshed day', async () => {
+  const db = new FakeD1();
+  const response = await createEntry({
+    request: json_request('/api/calendar/entries', {
+      date: '2026-06-10',
+      kind: 'transport',
+      mode: 'flight',
+      origin: 'Anchorage',
+      destination: 'Seattle',
+      start_time: '09:00',
+      end_time: '12:30',
+    }),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(body.data.entries[0].kind, 'transport');
+  assert.equal(body.data.entries[0].title, 'Flight: Anchorage -> Seattle');
+  assert.equal(db.calendar_entries.size, 1);
+});
+
+test('calendar entry POST validates dates and entry kinds', async () => {
+  const db = new FakeD1();
+  const bad_date = await createEntry({
+    request: json_request('/api/calendar/entries', { date: 'not-date', kind: 'activity', title: 'Run' }),
+    env: env(db),
+  });
+  assert.equal(bad_date.status, 400);
+
+  const bad_kind = await createEntry({
+    request: json_request('/api/calendar/entries', { date: '2026-06-10', kind: 'budget', title: 'Nope' }),
+    env: env(db),
+  });
+  assert.equal(bad_kind.status, 400);
+});
+
+test('calendar day detail includes todos and excludes cancelled todos', async () => {
+  const db = new FakeD1();
+  await create_todo(db, {
+    id: 'todo-open',
+    user_id: 'test-user',
+    title: 'Open todo',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-10',
+    due_time: null,
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    completed_at: null,
+  });
+  await create_todo(db, {
+    id: 'todo-cancelled',
+    user_id: 'test-user',
+    title: 'Cancelled todo',
+    notes: null,
+    status: 'cancelled',
+    priority: 'normal',
+    due_date: '2026-06-10',
+    due_time: null,
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    completed_at: null,
+  });
+
+  const response = await getDay({
+    request: calendar_request('/api/calendar/day?date=2026-06-10'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.deepEqual(body.data.todos.map((todo) => todo.title), ['Open todo']);
 });

@@ -19,4 +19,7 @@ export const todo_api = {
 
 export const calendar_api = {
   list_range: (start_date, end_date) => request_json(`/api/calendar?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+  get_day: (date) => request_json(`/api/calendar/day?date=${encodeURIComponent(date)}`),
+  update_day: (date, updates) => request_json(`/api/calendar/day?date=${encodeURIComponent(date)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  create_entry: (entry) => request_json('/api/calendar/entries', { method: 'POST', body: JSON.stringify(entry) }),
 };

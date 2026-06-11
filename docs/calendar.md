@@ -1,19 +1,27 @@
 # LifeBuddy Calendar
 
-This first-pass calendar adds a D1-backed Calendar view to the existing LifeBuddy Pages app.
+The calendar is a D1-backed view inside the existing LifeBuddy Pages app.
 
 ## D1 Setup
 
-Run the migration in the Cloudflare D1 SQL console after the earlier LifeBuddy migrations:
+Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy migrations:
 
 - `migrations/0004_calendar.sql`
+- `migrations/0005_remove_calendar_seed_data.sql`
 
-The migration creates:
+`0004_calendar.sql` creates:
 
 - `calendar_days`
 - `calendar_entries`
 
-It also seeds a small rerunnable itinerary-inspired sample dataset with `INSERT OR IGNORE`. The sample includes a no-location prep day, travel days, transport entries, lodging entries, consecutive days in the same location, and location transitions such as Hanoi, Hue, Da Nang to Ho Chi Minh City, Sydney, and Auckland.
+`0005_remove_calendar_seed_data.sql` removes the temporary seed rows that shipped with the first calendar patch. The calendar now starts empty except for todos and user-created calendar data.
+
+For existing databases where the first calendar seed data was applied, the manual cleanup SQL is:
+
+```sql
+DELETE FROM calendar_entries WHERE id LIKE 'seed-cal-entry-%';
+DELETE FROM calendar_days WHERE id LIKE 'seed-cal-day-%';
+```
 
 ## API
 
@@ -25,6 +33,16 @@ GET /api/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD
 
 The endpoint returns only dates that have calendar data or relevant todos. The frontend still renders every calendar cell in the requested months.
 
+Day detail and mutation endpoints:
+
+```text
+GET /api/calendar/day?date=YYYY-MM-DD
+PATCH /api/calendar/day?date=YYYY-MM-DD
+POST /api/calendar/entries
+```
+
+The mutation endpoints return the refreshed day payload so the frontend can update the open modal and affected calendar cell without a full page reload.
+
 ## Current Scope
 
 - D1-backed calendar days and entries.
@@ -32,14 +50,22 @@ The endpoint returns only dates that have calendar data or relevant todos. The f
 - Deterministic location-based day coloring.
 - Todos shown on calendar dates by `due_date`, `due_at`, or `do_at`.
 - Cancelled todos are excluded.
+- Clicking a day opens a detail modal.
+- The day modal shows Location, Activities, Travel / Transport, Stay / Lodging, Todos, Notes, and quiet placeholders for Finance / Budget and Bookings / Confirmations.
+- The modal supports adding activities, travel, stays, and notes.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
+
+## Default Location
+
+If a day has no stored location, the day-detail modal displays `Home` as the default location. This fallback is temporary and should become configurable later.
+
+The calendar grid cell itself remains neutral unless a real location is stored on the day.
 
 ## Non-Goals
 
-- No calendar editing yet.
+- No full edit/delete workflow yet.
 - No recurring calendar entries.
 - No external calendar sync.
 - No advanced location normalization.
-- No finance/budget logic from `adventure-calendar`.
+- No finance/budget logic ported from `adventure-calendar`.
 - No JSON itinerary loading from `adventure-calendar`.
-- No day editor complexity from `adventure-calendar`.

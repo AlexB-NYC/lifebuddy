@@ -52,6 +52,42 @@ class FakeStatement {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
       return { success: true };
     }
+    if (normalized.startsWith('insert into calendar_days')) {
+      const key = `${this.values[1]}:${this.values[2]}`;
+      const current = [...this.db.calendar_days.values()].find((day) => `${day.user_id}:${day.date}` === key);
+      const id = current?.id || this.values[0];
+      this.db.calendar_days.set(id, {
+        id,
+        user_id: this.values[1],
+        date: this.values[2],
+        location: this.values[3],
+        lodging_name: this.values[4],
+        lodging_type: this.values[5],
+        notes: this.values[6],
+        created_at: current?.created_at || this.values[7],
+        updated_at: this.values[8],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into calendar_entries')) {
+      this.db.calendar_entries.set(this.values[0], {
+        id: this.values[0],
+        user_id: this.values[1],
+        date: this.values[2],
+        kind: this.values[3],
+        title: this.values[4],
+        start_time: this.values[5],
+        end_time: this.values[6],
+        origin: this.values[7],
+        destination: this.values[8],
+        mode: this.values[9],
+        sort_order: this.values[10],
+        details_json: this.values[11],
+        created_at: this.values[12],
+        updated_at: this.values[13],
+      });
+      return { success: true };
+    }
     if (normalized.startsWith('update todos')) {
       const current = this.db.todos.get(this.values[0]);
       assert.ok(current, 'todo should exist before update');

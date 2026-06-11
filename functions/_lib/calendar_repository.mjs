@@ -1,5 +1,8 @@
 import { list_todos_for_calendar } from './todo_repository.mjs';
 
+const CALENDAR_FIELDS = 'id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at';
+const ENTRY_FIELDS = 'id, user_id, date, kind, title, start_time, end_time, origin, destination, mode, sort_order, details_json, created_at, updated_at';
+
 function normalize_calendar_day(row) {
   if (!row) return null;
   return {
@@ -37,7 +40,7 @@ function normalize_calendar_entry(row) {
 
 export async function list_calendar_days(db, { user_id, start_date, end_date }) {
   const result = await db.prepare(`
-    SELECT id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at
+    SELECT ${CALENDAR_FIELDS}
     FROM calendar_days
     WHERE user_id = ?1 AND date >= ?2 AND date <= ?3
     ORDER BY date ASC
@@ -48,7 +51,7 @@ export async function list_calendar_days(db, { user_id, start_date, end_date }) 
 
 export async function list_calendar_entries(db, { user_id, start_date, end_date }) {
   const result = await db.prepare(`
-    SELECT id, user_id, date, kind, title, start_time, end_time, origin, destination, mode, sort_order, details_json, created_at, updated_at
+    SELECT ${ENTRY_FIELDS}
     FROM calendar_entries
     WHERE user_id = ?1 AND date >= ?2 AND date <= ?3
     ORDER BY date ASC, sort_order ASC, start_time ASC, created_at ASC
@@ -85,4 +88,70 @@ export async function list_calendar_range(db, { user_id, start_date, end_date })
   for (const todo of todos) ensure_day(by_date, todo.calendar_date, user_id).todos.push(todo);
 
   return [...by_date.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+export async function get_calendar_day_detail(db, { user_id, date }) {
+  const [day] = await list_calendar_range(db, { user_id, start_date: date, end_date: date });
+  return day || {
+    id: null,
+    user_id,
+    date,
+    location: null,
+    lodging: null,
+    notes: null,
+    entries: [],
+    todos: [],
+  };
+}
+
+export async function upsert_calendar_day(db, day) {
+  await db.prepare(`
+    INSERT INTO calendar_days (id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    ON CONFLICT(user_id, date) DO UPDATE SET
+      location = excluded.location,
+      lodging_name = excluded.lodging_name,
+      lodging_type = excluded.lodging_type,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at
+  `).bind(
+    day.id,
+    day.user_id,
+    day.date,
+    day.location ?? null,
+    day.lodging_name ?? null,
+    day.lodging_type ?? null,
+    day.notes ?? null,
+    day.created_at,
+    day.updated_at,
+  ).run();
+
+  return get_calendar_day_detail(db, { user_id: day.user_id, date: day.date });
+}
+
+export async function create_calendar_entry(db, entry) {
+  await db.prepare(`
+    INSERT INTO calendar_entries (
+      id, user_id, date, kind, title, start_time, end_time, origin, destination, mode,
+      sort_order, details_json, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+  `).bind(
+    entry.id,
+    entry.user_id,
+    entry.date,
+    entry.kind,
+    entry.title,
+    entry.start_time ?? null,
+    entry.end_time ?? null,
+    entry.origin ?? null,
+    entry.destination ?? null,
+    entry.mode ?? null,
+    entry.sort_order ?? 0,
+    entry.details_json ?? null,
+    entry.created_at,
+    entry.updated_at,
+  ).run();
+
+  return get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date });
 }
