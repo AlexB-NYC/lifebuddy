@@ -140,6 +140,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .calendar-line { display: block; color: rgba(243, 247, 253, .9); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--todo { color: #dbeafe; }
+.calendar-line--todo::before, .calendar-detail-list__item--todo::before { content: "Todo"; display: inline-block; margin-right: .35rem; border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent); font-size: .62rem; font-weight: 800; line-height: 1; padding: .08rem .32rem; text-transform: uppercase; vertical-align: .08rem; }
 .calendar-line--completed { color: var(--color-muted); text-decoration: line-through; }
 .calendar-line--lodging { color: #fef3c7; }
 .calendar-line--transport { color: #bfdbfe; }
