@@ -14,9 +14,10 @@ V1 does not use paid LLM APIs and does not implement reminders, recurring todos,
 4. Open the D1 database console.
 5. Copy and run the SQL from `migrations/0001_initial_todos.sql`.
 6. Copy and run the SQL from `migrations/0002_tags.sql`.
-7. Open the Lifebuddy Pages project settings.
-8. Add a D1 database binding with binding name `DB`.
-9. Select the D1 database you created.
+7. Copy and run the SQL from `migrations/0006_finances.sql` if you want Telegram finance entries.
+8. Open the Lifebuddy Pages project settings.
+9. Add a D1 database binding with binding name `DB`.
+10. Select the D1 database you created.
 
 The binding name must be exactly `DB`.
 
@@ -222,6 +223,26 @@ Telegram-created todos create tags from text after the final standalone word `fo
 - `call Bob for advice` creates tag `advice`.
 
 The parser uses the final standalone `for` so words like `forecast`, `before`, and `therefore` are not tag delimiters. Commas split multiple tags, and empty tag fragments are ignored. If any parsed tag ends with the final word `project`, that word is removed. The word `project` is not globally stripped from manually entered tags.
+
+## Finance Messages
+
+Telegram also supports one-off finance journal entries when the message starts with a supported finance verb and a valid amount.
+
+Expense examples:
+
+- `spent $5 on pizza`
+- `spent 12.50 at Starbucks`
+- `spent $23.10 with groceries`
+
+Income examples:
+
+- `received $500 from paycheck`
+- `got 20 from refund`
+- `earned 75 from coaching`
+
+Finance entries use today's local date in `APP_TIMEZONE`, the default bank account, and the system Uncategorized Expense or Uncategorized Income account. Lifebuddy stores them as balanced journal entries and replies with the amount, description, date, and projected balance.
+
+Finance parsing is intentionally narrow so it does not steal normal todo messages. Messages that do not begin with `spent`, `received`, `got`, or `earned` plus a valid money amount continue through the todo parser.
 
 ## Supported Commands
 

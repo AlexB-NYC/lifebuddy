@@ -1,4 +1,6 @@
 import { add_days_to_date_string, get_app_timezone, to_local_date_string } from './date_utils.mjs';
+import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
+import { create_simple_finance_entry, projected_balances } from './finance_repository.mjs';
 import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
 import {
   create_todo,
@@ -134,6 +136,30 @@ async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, 
     due_at: parsed.due_at,
     tags: parsed.tags,
   });
+}
+
+async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
+  const entry_date = to_local_date_string(now, timezone);
+  const entry = await create_simple_finance_entry(db, {
+    user_id,
+    entry_kind: parsed.entry_kind,
+    amount_cents: parsed.amount_cents,
+    entry_date,
+    description: parsed.description,
+    source,
+    raw_input,
+  }, now);
+  const balances = await projected_balances(db, {
+    user_id,
+    start_date: entry_date,
+    end_date: entry_date,
+  });
+  const balance = balances.balances[0]?.balance;
+  const amount = entry.amount;
+  return {
+    entry,
+    text: `Added ${entry.entry_kind}: ${amount} ${entry.description} (${entry.entry_date})${balance ? ` Balance: ${balance}` : ''}`,
+  };
 }
 
 function pending_lookup_for_message(message, kind = PENDING_AMBIGUOUS_MERIDIEM_KIND) {
@@ -304,26 +330,39 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   } else if (command === 'delete') {
     outgoing = await run_numbered_update(db, user_id, text, 'cancelled');
   } else {
-    const parsed = parse_todo_input(text, { timezone, now });
-    if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
-
-    if (parsed.needs_timezone && message.channel === 'telegram') {
-      outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
-    } else if (parsed.needs_timezone) {
-      outgoing = { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
-    } else if (parsed.needs_meridiem && message.channel === 'telegram') {
-      outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
-    } else if (parsed.needs_meridiem) {
-      outgoing = { text: AM_PM_PROMPT };
-    } else {
-      const todo = await create_todo_from_parsed(db, user_id, parsed, {
+    const finance = looks_like_finance_message(text) ? parse_finance_message(text) : null;
+    if (finance) {
+      const created = await create_finance_from_parsed(db, user_id, finance, {
         timezone,
         source: message.channel,
         raw_input: text,
         now,
       });
+      outgoing = { text: created.text };
+    } else if (looks_like_finance_message(text)) {
+      outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
+    } else {
+      const parsed = parse_todo_input(text, { timezone, now });
+      if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
 
-      outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+      if (parsed.needs_timezone && message.channel === 'telegram') {
+        outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
+      } else if (parsed.needs_timezone) {
+        outgoing = { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
+      } else if (parsed.needs_meridiem && message.channel === 'telegram') {
+        outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
+      } else if (parsed.needs_meridiem) {
+        outgoing = { text: AM_PM_PROMPT };
+      } else {
+        const todo = await create_todo_from_parsed(db, user_id, parsed, {
+          timezone,
+          source: message.channel,
+          raw_input: text,
+          now,
+        });
+
+        outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+      }
     }
   }
 

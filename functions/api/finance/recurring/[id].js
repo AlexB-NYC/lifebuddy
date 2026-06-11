@@ -1,0 +1,29 @@
+import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
+import { has_db } from '../../../_lib/todo_repository.mjs';
+import { archive_recurring_template, update_recurring_template } from '../../../_lib/finance_repository.mjs';
+
+function user_id(env = {}) {
+  return env.DEFAULT_USER_ID || 'default';
+}
+
+export async function onRequestPatch(context) {
+  if (!has_db(context.env)) return error_response('Finance storage is not configured.', 503);
+  const body = await read_json(context.request);
+  if (!body) return error_response('Invalid request payload.', 400);
+  try {
+    const template = await update_recurring_template(context.env.DB, user_id(context.env), context.params.id, body);
+    return json_response({ success: true, data: template, error: null });
+  } catch (error) {
+    return error_response(error.message, /not found/i.test(error.message) ? 404 : 400);
+  }
+}
+
+export async function onRequestDelete(context) {
+  if (!has_db(context.env)) return error_response('Finance storage is not configured.', 503);
+  try {
+    const template = await archive_recurring_template(context.env.DB, user_id(context.env), context.params.id);
+    return json_response({ success: true, data: template, error: null });
+  } catch (error) {
+    return error_response(error.message, /not found/i.test(error.message) ? 404 : 400);
+  }
+}

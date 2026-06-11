@@ -34,6 +34,39 @@ function sort_todos(todos) {
   });
 }
 
+function finance_account_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    name: values[2],
+    account_type: values[3],
+    currency: values[4],
+    initial_balance_cents: values[5],
+    is_bank_account: values[6],
+    is_default_bank_account: values[7],
+    is_system: values[8],
+    is_archived: values[9],
+    created_at: values[10],
+    updated_at: values[11],
+  };
+}
+
+function sort_finance_accounts(accounts) {
+  return [...accounts].sort((left, right) => (
+    Number(right.is_bank_account || 0) - Number(left.is_bank_account || 0)
+    || Number(right.is_default_bank_account || 0) - Number(left.is_default_bank_account || 0)
+    || Number(left.is_system || 0) - Number(right.is_system || 0)
+    || String(left.name).localeCompare(String(right.name))
+  ));
+}
+
+function sort_finance_entries(entries) {
+  return [...entries].sort((left, right) => (
+    String(left.entry_date).localeCompare(String(right.entry_date))
+    || String(left.created_at).localeCompare(String(right.created_at))
+  ));
+}
+
 class FakeStatement {
   constructor(db, sql) {
     this.db = db;
@@ -86,6 +119,145 @@ class FakeStatement {
         created_at: this.values[12],
         updated_at: this.values[13],
       });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert or ignore into finance_accounts')) {
+      if (!this.db.finance_accounts.has(this.values[0])) {
+        this.db.finance_accounts.set(this.values[0], finance_account_from_binds(this.values));
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_accounts set is_default_bank_account = 0')) {
+      const [updated_at, user_id] = this.values;
+      for (const account of this.db.finance_accounts.values()) {
+        if (account.user_id === user_id && Number(account.is_bank_account || 0) === 1) {
+          account.is_default_bank_account = 0;
+          account.updated_at = updated_at;
+        }
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_accounts set is_default_bank_account = 1')) {
+      const [updated_at, user_id, account_id] = this.values;
+      const account = this.db.finance_accounts.get(account_id);
+      if (account && account.user_id === user_id) {
+        account.is_default_bank_account = 1;
+        account.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_accounts set name =')) {
+      const [name, currency, initial_balance_cents, updated_at, user_id, account_id] = this.values;
+      const account = this.db.finance_accounts.get(account_id);
+      if (account && account.user_id === user_id) {
+        account.name = name;
+        account.currency = currency;
+        account.initial_balance_cents = initial_balance_cents;
+        account.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_accounts set is_archived = 1')) {
+      const [updated_at, user_id, account_id] = this.values;
+      const account = this.db.finance_accounts.get(account_id);
+      if (account && account.user_id === user_id) {
+        account.is_archived = 1;
+        account.is_default_bank_account = 0;
+        account.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into finance_journal_entries')) {
+      this.db.finance_journal_entries.set(this.values[0], {
+        id: this.values[0],
+        user_id: this.values[1],
+        entry_date: this.values[2],
+        description: this.values[3],
+        source: this.values[4],
+        raw_input: this.values[5],
+        recurring_template_id: this.values[6],
+        occurrence_date: this.values[7],
+        created_at: this.values[8],
+        updated_at: this.values[9],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into finance_journal_lines')) {
+      this.db.finance_journal_lines.set(this.values[0], {
+        id: this.values[0],
+        entry_id: this.values[1],
+        account_id: this.values[2],
+        debit_cents: this.values[3],
+        credit_cents: this.values[4],
+        memo: this.values[5],
+        created_at: this.values[6],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from finance_journal_lines')) {
+      for (const [key, line] of this.db.finance_journal_lines.entries()) {
+        if (line.entry_id === this.values[0]) this.db.finance_journal_lines.delete(key);
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from finance_journal_entries')) {
+      const [user_id, entry_id] = this.values;
+      const entry = this.db.finance_journal_entries.get(entry_id);
+      if (entry?.user_id === user_id) this.db.finance_journal_entries.delete(entry_id);
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into finance_recurring_templates')) {
+      this.db.finance_recurring_templates.set(this.values[0], {
+        id: this.values[0],
+        user_id: this.values[1],
+        description: this.values[2],
+        start_date: this.values[3],
+        end_date: this.values[4],
+        frequency: this.values[5],
+        interval: this.values[6],
+        bank_account_id: this.values[7],
+        offset_account_id: this.values[8],
+        amount_cents: this.values[9],
+        entry_kind: this.values[10],
+        source: this.values[11],
+        raw_input: this.values[12],
+        is_archived: this.values[13],
+        created_at: this.values[14],
+        updated_at: this.values[15],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_recurring_templates set description =')) {
+      const [description, start_date, end_date, frequency, interval, amount_cents, updated_at, user_id, template_id] = this.values;
+      const template = this.db.finance_recurring_templates.get(template_id);
+      if (template && template.user_id === user_id) {
+        Object.assign(template, { description, start_date, end_date, frequency, interval, amount_cents, updated_at });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update finance_recurring_templates set is_archived = 1')) {
+      const [updated_at, user_id, template_id] = this.values;
+      const template = this.db.finance_recurring_templates.get(template_id);
+      if (template && template.user_id === user_id) {
+        template.is_archived = 1;
+        template.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert or ignore into finance_recurring_skips')) {
+      const key = `${this.values[1]}:${this.values[2]}`;
+      if (!this.db.finance_recurring_skips.has(key)) {
+        this.db.finance_recurring_skips.set(key, {
+          id: this.values[0],
+          recurring_template_id: this.values[1],
+          occurrence_date: this.values[2],
+          created_at: this.values[3],
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from finance_recurring_skips')) {
+      this.db.finance_recurring_skips.delete(`${this.values[0]}:${this.values[1]}`);
       return { success: true };
     }
     if (normalized.startsWith('update todos')) {
@@ -213,6 +385,32 @@ class FakeStatement {
     if (normalized.includes('from pending_messages')) {
       return this.db.pending_messages.get(`${this.values[0]}:${this.values[1]}:${this.values[2]}`) || null;
     }
+    if (normalized.includes('from finance_accounts') && normalized.includes('where user_id = ?1 and name = ?2')) {
+      const [user_id, name] = this.values;
+      return [...this.db.finance_accounts.values()].find((account) => account.user_id === user_id && account.name === name) || null;
+    }
+    if (normalized.includes('from finance_accounts') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, account_id] = this.values;
+      const account = this.db.finance_accounts.get(account_id);
+      return account?.user_id === user_id ? account : null;
+    }
+    if (normalized.includes('from finance_accounts') && normalized.includes('is_default_bank_account = 1')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.finance_accounts.values()]
+        .filter((account) => account.user_id === user_id && Number(account.is_bank_account || 0) === 1 && Number(account.is_default_bank_account || 0) === 1 && Number(account.is_archived || 0) === 0)
+        .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+      return rows[0] || null;
+    }
+    if (normalized.includes('from finance_journal_entries') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, entry_id] = this.values;
+      const entry = this.db.finance_journal_entries.get(entry_id);
+      return entry?.user_id === user_id ? entry : null;
+    }
+    if (normalized.includes('from finance_recurring_templates') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, template_id] = this.values;
+      const template = this.db.finance_recurring_templates.get(template_id);
+      return template?.user_id === user_id ? template : null;
+    }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
@@ -245,6 +443,46 @@ class FakeStatement {
           || Number(left.sort_order || 0) - Number(right.sort_order || 0)
           || String(left.start_time || '').localeCompare(String(right.start_time || ''))
         ));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from finance_accounts')) {
+      const [user_id, include_archived] = this.values;
+      const rows = [...this.db.finance_accounts.values()]
+        .filter((account) => account.user_id === user_id)
+        .filter((account) => Number(include_archived || 0) === 1 || Number(account.is_archived || 0) === 0);
+      return { results: sort_finance_accounts(rows) };
+    }
+
+    if (normalized.includes('from finance_journal_entries')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.finance_journal_entries.values()]
+        .filter((entry) => entry.user_id === user_id && entry.entry_date >= start_date && entry.entry_date <= end_date);
+      return { results: sort_finance_entries(rows) };
+    }
+
+    if (normalized.includes('from finance_journal_lines')) {
+      const entry_ids = new Set(this.values);
+      const rows = [...this.db.finance_journal_lines.values()]
+        .filter((line) => entry_ids.has(line.entry_id))
+        .sort((left, right) => String(left.created_at).localeCompare(String(right.created_at)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from finance_recurring_templates')) {
+      const [user_id, include_archived] = this.values;
+      const rows = [...this.db.finance_recurring_templates.values()]
+        .filter((template) => template.user_id === user_id)
+        .filter((template) => Number(include_archived || 0) === 1 || Number(template.is_archived || 0) === 0)
+        .sort((left, right) => String(left.start_date).localeCompare(String(right.start_date)) || String(left.description).localeCompare(String(right.description)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from finance_recurring_skips')) {
+      const template_ids = new Set(this.values);
+      const rows = [...this.db.finance_recurring_skips.values()]
+        .filter((skip) => template_ids.has(skip.recurring_template_id))
+        .sort((left, right) => String(left.occurrence_date).localeCompare(String(right.occurrence_date)));
       return { results: rows };
     }
 
@@ -315,6 +553,11 @@ export class FakeD1 {
     this.todos = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
+    this.finance_accounts = new Map();
+    this.finance_journal_entries = new Map();
+    this.finance_journal_lines = new Map();
+    this.finance_recurring_templates = new Map();
+    this.finance_recurring_skips = new Map();
     this.tags = new Map();
     this.taggings = new Map();
     this.user_identities = new Map();

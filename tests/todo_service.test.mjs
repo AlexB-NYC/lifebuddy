@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
 import { handle_incoming_message } from '../functions/_lib/todo_service.mjs';
+import { list_finance_entries } from '../functions/_lib/finance_repository.mjs';
 import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
 
 const env = {
@@ -149,6 +150,63 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
   assert.equal(todos[0].title, 'Call with Adam and Jay');
   assert.equal(todos[0].due_time, '08:30');
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
+test('telegram spent message creates one-off expense without stealing todo parsing', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $5 on pizza', 'finance-expense'),
+    now,
+  });
+
+  assert.equal(response.text, 'Added expense: $5.00 pizza (2026-06-07) Balance: -$5.00');
+  assert.equal(db.todos.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'expense');
+  assert.equal(entries[0].amount_cents, 500);
+  assert.equal(entries[0].source, 'telegram');
+  assert.equal(entries[0].raw_input, 'spent $5 on pizza');
+});
+
+test('telegram received message creates one-off income', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('received $500 from paycheck', 'finance-income'),
+    now,
+  });
+
+  assert.equal(response.text, 'Added income: $500.00 paycheck (2026-06-07) Balance: $500.00');
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'income');
+  assert.equal(entries[0].amount_cents, 50000);
+});
+
+test('malformed finance-looking Telegram message falls through safely', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $0 on pizza', 'finance-invalid'),
+    now,
+  });
+
+  assert.equal(response.text, 'I could not parse that finance entry. Try: spent $5 on pizza');
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.finance_journal_entries.size, 0);
 });
 
 test('telegram natural morning phrase does not trigger AM/PM prompt', async () => {

@@ -23,3 +23,32 @@ export const calendar_api = {
   update_day: (date, updates) => request_json(`/api/calendar/day?date=${encodeURIComponent(date)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
   create_entry: (entry) => request_json('/api/calendar/entries', { method: 'POST', body: JSON.stringify(entry) }),
 };
+
+export const finance_api = {
+  accounts: {
+    list: () => request_json('/api/finance/accounts'),
+    create: (account) => request_json('/api/finance/accounts', { method: 'POST', body: JSON.stringify(account) }),
+    update: (id, updates) => request_json(`/api/finance/accounts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/finance/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  entries: {
+    list: (start_date, end_date) => request_json(`/api/finance/entries?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+    create: (entry) => request_json('/api/finance/entries', { method: 'POST', body: JSON.stringify(entry) }),
+    delete: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  recurring: {
+    list: () => request_json('/api/finance/recurring'),
+    create: (template) => request_json('/api/finance/recurring', { method: 'POST', body: JSON.stringify(template) }),
+    update: (id, updates) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    set_skip: (id, occurrence_date, skipped) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}/skips`, {
+      method: 'POST',
+      body: JSON.stringify({ occurrence_date, skipped }),
+    }),
+  },
+  balances: (start_date, end_date, account_id = null) => {
+    const params = new URLSearchParams({ start: start_date, end: end_date });
+    if (account_id) params.set('account_id', account_id);
+    return request_json(`/api/finance/balances?${params.toString()}`);
+  },
+};

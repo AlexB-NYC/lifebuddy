@@ -1,0 +1,396 @@
+import { finance_api } from './api.js';
+
+const FREQUENCY_LABELS = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  biweekly: 'Biweekly',
+  monthly: 'Monthly',
+  yearly: 'Yearly',
+};
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function date_string(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function today_string() {
+  return date_string(new Date());
+}
+
+function add_days(date, days) {
+  const [year, month, day] = date.split('-').map(Number);
+  return date_string(new Date(year, month - 1, day + days));
+}
+
+function last_day_of_month(year, month) {
+  return new Date(year, month, 0).getDate();
+}
+
+function add_months(date, months, anchor_day = null) {
+  const [year, month, day] = date.split('-').map(Number);
+  const total = (year * 12) + (month - 1) + months;
+  const next_year = Math.floor(total / 12);
+  const next_month = (total % 12) + 1;
+  const target_day = Math.min(anchor_day || day, last_day_of_month(next_year, next_month));
+  return `${next_year}-${pad2(next_month)}-${pad2(target_day)}`;
+}
+
+function add_years(date, years, anchor_month = null, anchor_day = null) {
+  const [year, month, day] = date.split('-').map(Number);
+  const next_year = year + years;
+  const next_month = anchor_month || month;
+  const target_day = Math.min(anchor_day || day, last_day_of_month(next_year, next_month));
+  return `${next_year}-${pad2(next_month)}-${pad2(target_day)}`;
+}
+
+function next_occurrence(template, index) {
+  const interval = Math.max(1, Number(template.interval || 1));
+  const [, anchor_month, anchor_day] = String(template.start_date).split('-').map(Number);
+  if (template.frequency === 'daily') return add_days(template.start_date, index * interval);
+  if (template.frequency === 'weekly') return add_days(template.start_date, index * interval * 7);
+  if (template.frequency === 'biweekly') return add_days(template.start_date, index * interval * 14);
+  if (template.frequency === 'monthly') return add_months(template.start_date, index * interval, anchor_day);
+  if (template.frequency === 'yearly') return add_years(template.start_date, index * interval, anchor_month, anchor_day);
+  return null;
+}
+
+function expand_template_for_ui(template, start_date, end_date, limit = 24) {
+  const rows = [];
+  if (!template.start_date || !template.frequency) return rows;
+  const skips = new Set(template.skips || []);
+  for (let index = 0; index < 2000 && rows.length < limit; index += 1) {
+    const occurrence_date = next_occurrence(template, index);
+    if (!occurrence_date) break;
+    if (template.end_date && occurrence_date > template.end_date) break;
+    if (occurrence_date > end_date) break;
+    if (occurrence_date >= start_date) {
+      rows.push({
+        date: occurrence_date,
+        skipped: skips.has(occurrence_date),
+      });
+    }
+  }
+  return rows;
+}
+
+function clean_form_value(form, name) {
+  return String(new FormData(form).get(name) || '').trim();
+}
+
+function set_status(message) {
+  const status = document.getElementById('finance-status');
+  if (status) status.textContent = message || '';
+}
+
+function account_name(store, account_id) {
+  return store.accounts.find((account) => account.id === account_id)?.name || 'Account';
+}
+
+function format_cents(cents) {
+  const amount = Number(cents || 0);
+  const sign = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  return `${sign}$${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+function escape_html(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function default_bank_account(store) {
+  return store.accounts.find((account) => account.is_default_bank_account && account.is_bank_account)
+    || store.accounts.find((account) => account.is_bank_account);
+}
+
+function bank_accounts(store) {
+  return store.accounts.filter((account) => account.is_bank_account && !account.is_archived);
+}
+
+function set_default_ranges(store) {
+  const today = today_string();
+  const [year, month] = today.split('-');
+  store.start_date = `${year}-${month}-01`;
+  store.end_date = add_days(today, 60);
+}
+
+export function create_finance_store() {
+  const store = {
+    accounts: [],
+    entries: [],
+    recurring: [],
+    balances: [],
+    is_loading: false,
+    initialized: false,
+    start_date: null,
+    end_date: null,
+  };
+  set_default_ranges(store);
+  return store;
+}
+
+export async function load_finance_data(store) {
+  if (!store.start_date || !store.end_date) set_default_ranges(store);
+  store.is_loading = true;
+  set_status('Loading finances...');
+  const [accounts, entries, recurring, balances] = await Promise.all([
+    finance_api.accounts.list(),
+    finance_api.entries.list(store.start_date, store.end_date),
+    finance_api.recurring.list(),
+    finance_api.balances(store.start_date, store.end_date),
+  ]);
+  store.accounts = accounts || [];
+  store.entries = entries || [];
+  store.recurring = recurring || [];
+  store.balances = balances?.balances || [];
+  store.is_loading = false;
+  store.initialized = true;
+  set_status('');
+}
+
+function render_account_list(store) {
+  const list = document.getElementById('finance-account-list');
+  if (!list) return;
+  const banks = bank_accounts(store);
+  if (!banks.length) {
+    list.innerHTML = '<p class="finance-empty">No bank accounts yet.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  banks.forEach((account) => {
+    const item = document.createElement('article');
+    item.className = `finance-account ${account.is_default_bank_account ? 'finance-account--default' : ''}`;
+    item.innerHTML = `
+      <div>
+        <strong>${escape_html(account.name)}</strong>
+        <span>${escape_html(account.currency || 'USD')} initial ${format_cents(account.initial_balance_cents)}</span>
+      </div>
+      <div class="finance-account__actions">
+        ${account.is_default_bank_account ? '<span class="finance-pill">Default</span>' : `<button class="btn-subtle" type="button" data-finance-default-account="${escape_html(account.id)}">Set default</button>`}
+        ${account.is_system ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-account="${escape_html(account.id)}">Archive</button>`}
+      </div>
+    `;
+    list.appendChild(item);
+  });
+}
+
+function render_account_selects(store) {
+  const select = document.getElementById('finance-entry-bank');
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = '';
+  bank_accounts(store).forEach((account) => {
+    const option = document.createElement('option');
+    option.value = account.id;
+    option.textContent = `${account.name}${account.is_default_bank_account ? ' (default)' : ''}`;
+    select.appendChild(option);
+  });
+  const default_bank = default_bank_account(store);
+  select.value = current || default_bank?.id || select.options[0]?.value || '';
+}
+
+function render_default_balance(store) {
+  const target = document.getElementById('finance-default-balance');
+  if (!target) return;
+  const bank = default_bank_account(store);
+  const ending = store.balances[store.balances.length - 1];
+  target.textContent = bank && ending ? `${bank.name}: ${ending.balance}` : '';
+}
+
+function render_journal(store) {
+  const list = document.getElementById('finance-journal-list');
+  if (!list) return;
+  if (!store.entries.length) {
+    list.innerHTML = '<p class="finance-empty">No finance entries in this range.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  store.entries.forEach((entry) => {
+    const row = document.createElement('article');
+    row.className = `finance-row finance-row--${entry.entry_kind || 'journal'} ${entry.is_recurring ? 'finance-row--recurring' : ''}`;
+    row.innerHTML = `
+      <div class="finance-row__main">
+        <span class="finance-row__date">${escape_html(entry.entry_date)}</span>
+        <strong>${escape_html(entry.description)}</strong>
+        <span>${escape_html(entry.is_recurring ? 'Recurring' : entry.source || 'web')}</span>
+      </div>
+      <div class="finance-row__meta">
+        <span class="finance-amount">${entry.entry_kind === 'expense' ? '-' : '+'}${escape_html(entry.amount || '')}</span>
+        <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
+        ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
+      </div>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function render_recurring(store) {
+  const list = document.getElementById('finance-recurring-list');
+  if (!list) return;
+  if (!store.recurring.length) {
+    list.innerHTML = '<p class="finance-empty">No recurring entries yet.</p>';
+    return;
+  }
+
+  const window_end = [store.end_date, add_months(store.start_date, 12)].sort().at(-1);
+  list.innerHTML = '';
+  store.recurring.forEach((template) => {
+    const occurrences = expand_template_for_ui(template, store.start_date, window_end);
+    const item = document.createElement('details');
+    item.className = 'finance-recurring-item';
+    item.innerHTML = `
+      <summary>
+        <span><strong>${escape_html(template.description)}</strong> ${escape_html(template.amount || '')}</span>
+        <span>${escape_html(FREQUENCY_LABELS[template.frequency] || template.frequency)}</span>
+      </summary>
+      <div class="finance-occurrences"></div>
+      <button class="btn-subtle btn-danger" type="button" data-finance-delete-recurring="${escape_html(template.id)}">Archive recurring</button>
+    `;
+    const occurrence_box = item.querySelector('.finance-occurrences');
+    if (!occurrences.length) {
+      occurrence_box.innerHTML = '<p class="finance-empty">No scheduled occurrences in the visible window.</p>';
+    } else {
+      occurrences.forEach((occurrence) => {
+        const label = document.createElement('label');
+        label.className = 'finance-occurrence todo-toggle';
+        label.innerHTML = `
+          <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-finance-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
+          <span>${escape_html(occurrence.date)}</span>
+        `;
+        occurrence_box.appendChild(label);
+      });
+    }
+    list.appendChild(item);
+  });
+}
+
+export function render_finances(store) {
+  const start = document.getElementById('finance-range-start');
+  const end = document.getElementById('finance-range-end');
+  if (start && !start.value) start.value = store.start_date;
+  if (end && !end.value) end.value = store.end_date;
+
+  render_account_list(store);
+  render_account_selects(store);
+  render_default_balance(store);
+  render_journal(store);
+  render_recurring(store);
+
+  const entry_date = document.querySelector('#finance-entry-form [name="entry_date"]');
+  const start_date = document.querySelector('#finance-entry-form [name="start_date"]');
+  if (entry_date && !entry_date.value) entry_date.value = today_string();
+  if (start_date && !start_date.value) start_date.value = entry_date?.value || today_string();
+}
+
+function sync_repeat_fields() {
+  const toggle = document.getElementById('finance-repeat-toggle');
+  const fields = document.getElementById('finance-repeat-fields');
+  if (fields) fields.hidden = !toggle?.checked;
+}
+
+export function wire_finance_controls(store, refresh) {
+  const account_form = document.getElementById('finance-account-form');
+  const entry_form = document.getElementById('finance-entry-form');
+  const refresh_button = document.getElementById('finance-refresh');
+  const range_start = document.getElementById('finance-range-start');
+  const range_end = document.getElementById('finance-range-end');
+  const repeat_toggle = document.getElementById('finance-repeat-toggle');
+
+  repeat_toggle?.addEventListener('change', sync_repeat_fields);
+  sync_repeat_fields();
+
+  refresh_button?.addEventListener('click', async () => {
+    store.start_date = range_start?.value || store.start_date;
+    store.end_date = range_end?.value || store.end_date;
+    await refresh();
+  });
+
+  account_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    set_status('Saving account...');
+    try {
+      await finance_api.accounts.create({
+        name: clean_form_value(account_form, 'name'),
+        initial_balance: clean_form_value(account_form, 'initial_balance') || '0',
+        currency: clean_form_value(account_form, 'currency') || 'USD',
+        is_default_bank_account: new FormData(account_form).get('is_default') === 'on',
+      });
+      account_form.reset();
+      account_form.querySelector('[name="currency"]').value = 'USD';
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  entry_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    set_status('Saving finance entry...');
+    const data = new FormData(entry_form);
+    const common = {
+      entry_kind: clean_form_value(entry_form, 'entry_kind'),
+      amount: clean_form_value(entry_form, 'amount'),
+      description: clean_form_value(entry_form, 'description'),
+      bank_account_id: clean_form_value(entry_form, 'bank_account_id') || null,
+    };
+    try {
+      if (data.get('repeat') === 'on') {
+        await finance_api.recurring.create({
+          ...common,
+          start_date: clean_form_value(entry_form, 'start_date') || clean_form_value(entry_form, 'entry_date'),
+          end_date: clean_form_value(entry_form, 'end_date') || null,
+          frequency: clean_form_value(entry_form, 'frequency'),
+        });
+      } else {
+        await finance_api.entries.create({
+          ...common,
+          entry_date: clean_form_value(entry_form, 'entry_date'),
+        });
+      }
+      entry_form.reset();
+      sync_repeat_fields();
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  document.addEventListener('click', async (event) => {
+    const default_id = event.target.closest('[data-finance-default-account]')?.dataset.financeDefaultAccount;
+    const delete_account_id = event.target.closest('[data-finance-delete-account]')?.dataset.financeDeleteAccount;
+    const delete_entry_id = event.target.closest('[data-finance-delete-entry]')?.dataset.financeDeleteEntry;
+    const delete_recurring_id = event.target.closest('[data-finance-delete-recurring]')?.dataset.financeDeleteRecurring;
+    if (!default_id && !delete_account_id && !delete_entry_id && !delete_recurring_id) return;
+    try {
+      if (default_id) await finance_api.accounts.update(default_id, { is_default_bank_account: true });
+      if (delete_account_id) await finance_api.accounts.delete(delete_account_id);
+      if (delete_entry_id) await finance_api.entries.delete(delete_entry_id);
+      if (delete_recurring_id) await finance_api.recurring.delete(delete_recurring_id);
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  document.addEventListener('change', async (event) => {
+    const checkbox = event.target.closest('[data-finance-skip]');
+    if (!checkbox) return;
+    try {
+      await finance_api.recurring.set_skip(
+        checkbox.dataset.financeSkip,
+        checkbox.dataset.occurrenceDate,
+        !checkbox.checked,
+      );
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+}

@@ -6,6 +6,7 @@ import {
   calendar_cell_location,
   day_detail_sections,
   display_location_for_day,
+  finance_balance_for_day,
   lodging_items_for_day,
   location_source_for_day,
   location_color,
@@ -91,6 +92,21 @@ test('day_detail_sections combines activities and todos and collapses transport 
     entries: [{ kind: 'lodging', title: 'Backup hotel' }],
   }).map((item) => item.name || item.title), ['Cabin', 'Backup hotel']);
   assert.equal(sections.find((section) => section.id === 'finance').future, true);
+});
+
+test('finance_balance_for_day returns projected balance metadata by date', () => {
+  const store = {
+    finance_balances_by_date: new Map([
+      ['2026-06-10', { date: '2026-06-10', balance_cents: 123456, balance: '$1,234.56' }],
+    ]),
+  };
+
+  assert.deepEqual(finance_balance_for_day(store, '2026-06-10'), {
+    date: '2026-06-10',
+    balance_cents: 123456,
+    balance: '$1,234.56',
+  });
+  assert.equal(finance_balance_for_day(store, '2026-06-11'), null);
 });
 
 test('whats_going_on_items orders timed activities and todos before untimed items', () => {
