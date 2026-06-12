@@ -4,12 +4,14 @@ import {
   DEFAULT_CALENDAR_LOCATION,
   calendar_range_for_months,
   calendar_cell_location,
+  calendar_item_time,
   day_detail_sections,
   display_location_for_day,
   finance_balance_for_day,
   lodging_items_for_day,
   location_source_for_day,
   location_color,
+  normalize_calendar_time,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
   weekday_short_label,
@@ -109,22 +111,46 @@ test('finance_balance_for_day returns projected balance metadata by date', () =>
   assert.equal(finance_balance_for_day(store, '2026-06-11'), null);
 });
 
-test('whats_going_on_items orders timed activities and todos before untimed items', () => {
+test('normalize_calendar_time returns zero-padded 24-hour times for precise values', () => {
+  assert.equal(normalize_calendar_time('8:30'), '08:30');
+  assert.equal(normalize_calendar_time('08:30'), '08:30');
+  assert.equal(normalize_calendar_time('18:00'), '18:00');
+  assert.equal(normalize_calendar_time('8:30 AM'), '08:30');
+  assert.equal(normalize_calendar_time('6:00 PM'), '18:00');
+  assert.equal(normalize_calendar_time('9:30a'), '09:30');
+  assert.equal(normalize_calendar_time('9:30p'), '21:30');
+  assert.equal(normalize_calendar_time('09:00 +1'), '09:00');
+  assert.equal(normalize_calendar_time('morning'), null);
+  assert.equal(normalize_calendar_time('not a time'), null);
+});
+
+test('calendar_item_time prefers todo due_time then due_at and do_at', () => {
+  assert.equal(calendar_item_time({ title: 'Due time', due_time: '8:30 AM', due_at: '2026-06-10T09:30:00' }), '08:30');
+  assert.equal(calendar_item_time({ title: 'Due at', due_at: '2026-06-10T18:00:00' }), '18:00');
+  assert.equal(calendar_item_time({ title: 'Do at', do_at: '2026-06-10T06:00:00' }), '06:00');
+  assert.equal(calendar_item_time({ title: 'Label only', due_time: 'morning' }), null);
+  assert.equal(calendar_item_time({ kind: 'activity', title: 'Training', start_time: '5:45 PM' }), '17:45');
+});
+
+test('whats_going_on_items prefixes timed items in 24-hour format and leaves untimed items clean', () => {
   const items = whats_going_on_items({
     entries: [
       { kind: 'activity', title: 'Untimed training' },
-      { kind: 'activity', title: 'Morning training', start_time: '09:00' },
+      { kind: 'activity', title: 'City Kickboxing training', start_time: '5:45 PM' },
     ],
     todos: [
-      { title: 'Late todo', due_time: '18:00' },
+      { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
+      { title: 'White water rafting', due_at: '2026-06-10T18:00:00' },
       { title: 'Untimed todo' },
     ],
   });
 
   assert.deepEqual(items.map((item) => item.label), [
-    '09:00 Morning training',
-    'Late todo',
+    '08:30 Call with Adam and Jay',
+    '17:45 City Kickboxing training',
+    '18:00 White water rafting',
     'Untimed training',
     'Untimed todo',
   ]);
+  assert.equal(items.some((item) => /\bTODO\b|\[ \]|\[\]/.test(item.label)), false);
 });
