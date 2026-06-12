@@ -32,3 +32,12 @@ test('desktop calendar width and balance label stay readable', async () => {
   assert.match(balance_block, /font-variant-numeric:\s*tabular-nums/);
   assert.doesNotMatch(balance_block, /text-overflow:\s*ellipsis/);
 });
+
+test('finance amount colors use semantic debit and credit classes', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const amount_block = css_block(css, '.finance-amount');
+
+  assert.doesNotMatch(amount_block, /color:/);
+  assert.match(css_block(css, '.finance-amount--debit'), /color:\s*var\(--color-accent-2\)\s*!important/);
+  assert.match(css_block(css, '.finance-amount--credit'), /color:\s*#86efac\s*!important/);
+});

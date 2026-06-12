@@ -90,26 +90,7 @@
         <div class="todo-states" id="finance-status" aria-live="polite"></div>
 
         <div class="finance-grid">
-          <section class="finance-card" aria-labelledby="finance-accounts-title">
-            <div class="finance-card__head">
-              <h4 id="finance-accounts-title">Bank Accounts</h4>
-              <span class="finance-card__meta" id="finance-default-balance"></span>
-            </div>
-            <div id="finance-account-list" class="finance-account-list"></div>
-            <form id="finance-account-form" class="finance-form" novalidate>
-              <div class="todo-form__row">
-                <label>Name <input name="name" required maxlength="120" placeholder="Checking"></label>
-                <label>Initial balance <input name="initial_balance" inputmode="decimal" placeholder="$0.00"></label>
-              </div>
-              <div class="todo-form__row">
-                <label>Currency <input name="currency" maxlength="3" value="USD"></label>
-                <label class="todo-toggle finance-checkbox"><input type="checkbox" name="is_default"> Default account</label>
-              </div>
-              <button class="btn-primary" type="submit">Add Account</button>
-            </form>
-          </section>
-
-          <section class="finance-card" aria-labelledby="finance-entry-title">
+          <section class="finance-card finance-card--entry finance-card--wide" aria-labelledby="finance-entry-title">
             <div class="finance-card__head">
               <h4 id="finance-entry-title">Add Entry</h4>
             </div>
@@ -147,21 +128,43 @@
               <button class="btn-primary" type="submit">Save Entry</button>
             </form>
           </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
+            <div class="finance-card__head">
+              <h4 id="finance-journal-title">Journal & Upcoming</h4>
+            </div>
+            <div id="finance-journal-list" class="finance-journal-list"></div>
+          </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-recurring-title">
+            <div class="finance-card__head">
+              <h4 id="finance-recurring-title">Recurring</h4>
+            </div>
+            <div id="finance-recurring-list" class="finance-recurring-list"></div>
+          </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-accounts-title">
+            <div class="finance-card__head">
+              <h4 id="finance-accounts-title">Bank Accounts</h4>
+              <span class="finance-card__meta" id="finance-default-balance"></span>
+            </div>
+            <div id="finance-account-list" class="finance-account-list"></div>
+            <details class="finance-add-account" id="finance-add-account-details">
+              <summary>Add bank account</summary>
+              <form id="finance-account-form" class="finance-form" novalidate>
+                <div class="todo-form__row">
+                  <label>Name <input name="name" required maxlength="120" placeholder="Checking"></label>
+                  <label>Initial balance <input name="initial_balance" inputmode="decimal" placeholder="$0.00"></label>
+                </div>
+                <div class="todo-form__row">
+                  <label>Currency <input name="currency" maxlength="3" value="USD"></label>
+                  <label class="todo-toggle finance-checkbox"><input type="checkbox" name="is_default"> Default account</label>
+                </div>
+                <button class="btn-primary" type="submit">Add Account</button>
+              </form>
+            </details>
+          </section>
         </div>
-
-        <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
-          <div class="finance-card__head">
-            <h4 id="finance-journal-title">Journal & Upcoming</h4>
-          </div>
-          <div id="finance-journal-list" class="finance-journal-list"></div>
-        </section>
-
-        <section class="finance-card finance-card--wide" aria-labelledby="finance-recurring-title">
-          <div class="finance-card__head">
-            <h4 id="finance-recurring-title">Recurring</h4>
-          </div>
-          <div id="finance-recurring-list" class="finance-recurring-list"></div>
-        </section>
       </section>
 
       <div class="modal-backdrop" id="calendar-day-modal" hidden>
