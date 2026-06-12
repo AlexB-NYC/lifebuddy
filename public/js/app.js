@@ -1,6 +1,7 @@
 import { create_calendar_store, initialize_calendar_view, reload_calendar_data, refresh_calendar_view } from './calendar.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
+import { DEFAULT_VIEW_ID, persist_active_view_id, resolve_initial_view_id, resolve_view_id } from './view_state.js';
 
 const todo_store = create_todo_store();
 const calendar_store = create_calendar_store();
@@ -13,13 +14,13 @@ function render_current() {
   if (finance_store.initialized) render_finances(finance_store);
 }
 
-async function refresh() {
+async function refresh({ reload_initialized_views = true } = {}) {
   try {
     await load_todos(todo_store);
     render_current();
-    if (calendar_store.initialized) await reload_calendar_data(calendar_store);
+    if (reload_initialized_views && calendar_store.initialized) await reload_calendar_data(calendar_store);
     if (finance_store.initialized) {
-      await load_finance_data(finance_store);
+      if (reload_initialized_views) await load_finance_data(finance_store);
       render_finances(finance_store);
     }
   } catch (_error) {
@@ -37,20 +38,47 @@ async function refresh_finances() {
   }
 }
 
-async function show_view(view_id) {
-  document.body.classList.toggle('is-calendar-view', view_id === 'calendar-view');
+function active_view_storage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function app_view_ids() {
+  return [...document.querySelectorAll('[data-view-target]')]
+    .filter((button) => !button.disabled)
+    .map((button) => button.dataset.viewTarget)
+    .filter((view_id) => {
+      const view = document.getElementById(view_id);
+      return view?.classList.contains('app-view');
+    });
+}
+
+async function show_view(view_id, { persist = true } = {}) {
+  const valid_view_ids = app_view_ids();
+  const resolved_view_id = resolve_view_id(view_id, { valid_view_ids, default_view_id: DEFAULT_VIEW_ID });
+  if (persist) {
+    persist_active_view_id(resolved_view_id, {
+      storage: active_view_storage(),
+      valid_view_ids,
+    });
+  }
+
+  document.body.classList.toggle('is-calendar-view', resolved_view_id === 'calendar-view');
   document.querySelectorAll('.app-view').forEach((view) => {
-    view.hidden = view.id !== view_id;
+    view.hidden = view.id !== resolved_view_id;
   });
   document.querySelectorAll('[data-view-target]').forEach((button) => {
-    button.classList.toggle('is-active', button.dataset.viewTarget === view_id);
+    button.classList.toggle('is-active', button.dataset.viewTarget === resolved_view_id);
   });
 
-  if (view_id === 'calendar-view') {
+  if (resolved_view_id === 'calendar-view') {
     await initialize_calendar_view(calendar_store);
     refresh_calendar_view(calendar_store);
   }
-  if (view_id === 'finances-view' && !finance_store.initialized) {
+  if (resolved_view_id === 'finances-view' && !finance_store.initialized) {
     await refresh_finances();
   }
 }
@@ -116,7 +144,16 @@ document.querySelectorAll('[data-view-target]').forEach((button) => {
   });
 });
 
-wire_mobile_nav();
-wire_todo_controls(todo_store, refresh, render_current);
-wire_finance_controls(finance_store, refresh_finances);
-refresh();
+async function initialize_app() {
+  wire_mobile_nav();
+  wire_todo_controls(todo_store, refresh, render_current);
+  wire_finance_controls(finance_store, refresh_finances);
+  await show_view(resolve_initial_view_id({
+    storage: active_view_storage(),
+    valid_view_ids: app_view_ids(),
+    default_view_id: DEFAULT_VIEW_ID,
+  }), { persist: false });
+  await refresh({ reload_initialized_views: false });
+}
+
+initialize_app();
