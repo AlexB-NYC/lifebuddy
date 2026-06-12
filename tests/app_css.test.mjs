@@ -2,9 +2,33 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+function css_block(css, selector) {
+  const escaped_selector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return css.match(new RegExp(`${escaped_selector}\\s*\\{([^}]*)\\}`))?.[1] || '';
+}
+
 test('hidden UI elements cannot be overridden by component display rules', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
 
   assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
   assert.match(css, /\.finance-panel\s*\{\s*display:\s*grid;/);
+});
+
+test('calendar todo snippets do not use a visible todo prefix badge', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(css, /calendar-line--todo::before/);
+  assert.doesNotMatch(css, /calendar-detail-list__item--todo::before/);
+  assert.doesNotMatch(css, /content:\s*["']Todo["']/i);
+});
+
+test('desktop calendar width and balance label stay readable', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const balance_block = css_block(css, '.day-card-finance-balance');
+
+  assert.match(css, /@media\s*\(min-width:\s*780px\)[\s\S]*body\.is-calendar-view \.main\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/);
+  assert.match(balance_block, /min-width:\s*11ch/);
+  assert.match(balance_block, /white-space:\s*nowrap/);
+  assert.match(balance_block, /font-variant-numeric:\s*tabular-nums/);
+  assert.doesNotMatch(balance_block, /text-overflow:\s*ellipsis/);
 });
