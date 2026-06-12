@@ -96,6 +96,40 @@ export function finance_balance_for_day(store, date) {
   return store?.finance_balances_by_date?.get(date) || null;
 }
 
+function finance_cents(finance, cents_key, total_key) {
+  if (Number.isFinite(Number(finance?.[cents_key]))) return Number(finance[cents_key]);
+  if (Number.isFinite(Number(finance?.[total_key]))) return Math.round(Number(finance[total_key]) * 100);
+  return 0;
+}
+
+function format_currency_cents(cents) {
+  const amount = Math.abs(Number(cents) || 0);
+  const dollars = Math.floor(amount / 100).toLocaleString('en-US');
+  return `$${dollars}.${pad2(amount % 100)}`;
+}
+
+export function calendar_daily_finance_badges(day = {}) {
+  const finance = day?.finance || day || {};
+  const debits_cents = finance_cents(finance, 'debits_cents', 'debits_total');
+  const credits_cents = finance_cents(finance, 'credits_cents', 'credits_total');
+  const badges = [];
+  if (debits_cents > 0) {
+    badges.push({
+      side: 'debits',
+      className: 'calendar-day__finance-amount calendar-day__finance--debits',
+      label: finance.debits_label || `-${format_currency_cents(debits_cents)}`,
+    });
+  }
+  if (credits_cents > 0) {
+    badges.push({
+      side: 'credits',
+      className: 'calendar-day__finance-amount calendar-day__finance--credits',
+      label: finance.credits_label || `+${format_currency_cents(credits_cents)}`,
+    });
+  }
+  return badges;
+}
+
 export function normalize_calendar_time(value) {
   const raw = String(value || '').trim();
   if (!raw) return null;
@@ -258,7 +292,14 @@ function create_day_cell(day, month) {
 }
 
 function has_day_content(day) {
-  return !!(calendar_cell_location(day) || day?.lodging || day?.notes || day?.entries?.length || day?.todos?.length);
+  return !!(
+    calendar_cell_location(day)
+    || day?.lodging
+    || day?.notes
+    || day?.entries?.length
+    || day?.todos?.length
+    || calendar_daily_finance_badges(day).length
+  );
 }
 
 function render_month(month) {
@@ -296,6 +337,7 @@ function apply_day_data(container, store) {
     const body = cell.querySelector('.calendar-day__body');
     top.querySelector('.calendar-day__location')?.remove();
     top.querySelector('.day-card-finance-balance')?.remove();
+    cell.querySelector('.calendar-day__finance')?.remove();
     body.innerHTML = '';
     const cell_location = calendar_cell_location(data);
     const colors = location_color(cell_location);
@@ -305,6 +347,7 @@ function apply_day_data(container, store) {
     cell.classList.toggle('calendar-day--has-location', !!cell_location);
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
+    cell.classList.remove('calendar-day--has-finance');
 
     if (cell_location) {
       const location = document.createElement('span');
@@ -321,6 +364,21 @@ function apply_day_data(container, store) {
     }
 
     if (!data) return;
+
+    const finance_badges = calendar_daily_finance_badges(data);
+    if (finance_badges.length) {
+      const finance = document.createElement('div');
+      finance.className = 'calendar-day__finance';
+      finance_badges.forEach((badge) => {
+        const amount = document.createElement('span');
+        amount.className = badge.className;
+        amount.dataset.financeSide = badge.side;
+        amount.textContent = badge.label;
+        finance.appendChild(amount);
+      });
+      cell.classList.add('calendar-day--has-finance');
+      cell.appendChild(finance);
+    }
 
     const snippets = [];
     (data.entries || []).slice(0, 3).forEach((entry) => snippets.push({ text: entry_snippet(entry), className: `calendar-line calendar-line--${entry.kind}` }));

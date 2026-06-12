@@ -41,3 +41,14 @@ test('finance amount colors use semantic debit and credit classes', async () => 
   assert.match(css_block(css, '.finance-amount--debit'), /color:\s*var\(--color-accent-2\)\s*!important/);
   assert.match(css_block(css, '.finance-amount--credit'), /color:\s*#86efac\s*!important/);
 });
+
+test('calendar daily finance badges use high-contrast debit and credit treatments', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const finance_block = css_block(css, '.calendar-day__finance-amount');
+
+  assert.match(finance_block, /background:\s*rgba\(3,\s*8,\s*18,\s*\.76\)/);
+  assert.match(finance_block, /font-variant-numeric:\s*tabular-nums/);
+  assert.match(finance_block, /white-space:\s*nowrap/);
+  assert.match(css_block(css, '.calendar-day__finance--debits'), /color:\s*#fca5a5/);
+  assert.match(css_block(css, '.calendar-day__finance--credits'), /color:\s*#86efac/);
+});
