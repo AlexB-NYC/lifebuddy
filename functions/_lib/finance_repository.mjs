@@ -87,6 +87,10 @@ export function format_cents_usd(cents) {
   return `${sign}$${dollars}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+function cents_to_decimal(cents) {
+  return Number((normalize_int(cents) / 100).toFixed(2));
+}
+
 function normalize_account(row) {
   if (!row) return null;
   return {
@@ -971,6 +975,47 @@ export async function list_finance_entries(db, { user_id, start_date, end_date }
     left.entry_date.localeCompare(right.entry_date)
     || String(left.description).localeCompare(String(right.description))
   ));
+}
+
+function finance_summary_from_cents({ date, debits_cents = 0, credits_cents = 0, currency = 'USD' }) {
+  return {
+    date,
+    debits_cents: normalize_int(debits_cents),
+    credits_cents: normalize_int(credits_cents),
+    debits_total: cents_to_decimal(debits_cents),
+    credits_total: cents_to_decimal(credits_cents),
+    debits_label: debits_cents > 0 ? `-${format_cents_usd(debits_cents)}` : null,
+    credits_label: credits_cents > 0 ? `+${format_cents_usd(credits_cents)}` : null,
+    currency,
+  };
+}
+
+export async function daily_finance_totals(db, { user_id, start_date, end_date, account_id = null }) {
+  require_range(start_date, end_date);
+  await ensure_finance_system_accounts(db, user_id);
+  const account = account_id ? await get_finance_account(db, user_id, account_id) : await get_default_bank_account(db, user_id);
+  if (!account || !account.is_bank_account || account.is_archived) throw new Error('A valid bank account is required.');
+
+  const entries = await list_finance_entries(db, { user_id, start_date, end_date });
+  const by_date = new Map();
+  for (const entry of entries) {
+    const bank_line = (entry.lines || []).find((line) => line.account_id === account.id);
+    if (!bank_line) continue;
+    const current = by_date.get(entry.entry_date) || {
+      date: entry.entry_date,
+      debits_cents: 0,
+      credits_cents: 0,
+      currency: account.currency || 'USD',
+    };
+    if (bank_line.credit_cents > 0) current.debits_cents += bank_line.credit_cents;
+    if (bank_line.debit_cents > 0) current.credits_cents += bank_line.debit_cents;
+    by_date.set(entry.entry_date, current);
+  }
+
+  return new Map([...by_date.entries()].map(([date, summary]) => [
+    date,
+    finance_summary_from_cents(summary),
+  ]));
 }
 
 export async function delete_journal_entry(db, user_id, entry_id) {

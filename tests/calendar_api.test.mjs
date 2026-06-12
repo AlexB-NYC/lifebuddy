@@ -5,6 +5,12 @@ import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet } from '../functions/api/calendar/index.js';
 import { onRequestGet as getDay, onRequestPatch as patchDay } from '../functions/api/calendar/day.js';
 import { onRequestPost as createEntry } from '../functions/api/calendar/entries.js';
+import {
+  create_finance_account,
+  create_recurring_template,
+  create_simple_finance_entry,
+  set_recurring_skip,
+} from '../functions/_lib/finance_repository.mjs';
 import { create_todo } from '../functions/_lib/todo_repository.mjs';
 
 function env(db) {
@@ -103,6 +109,96 @@ test('calendar API returns calendar days, entries, and todos together', async ()
   assert.equal(body.data.days[0].location, 'Auckland');
   assert.equal(body.data.days[0].entries[0].title, 'City Kickboxing training');
   assert.equal(body.data.days[0].todos[0].title, 'Bring wraps');
+});
+
+test('calendar API returns daily finance debit and credit totals for the default account', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+    is_default_bank_account: true,
+  });
+  await create_finance_account(db, 'test-user', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '1000.00',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '12.34',
+    entry_date: '2026-06-10',
+    description: 'lunch',
+    bank_account_id: 'checking',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'income',
+    amount: '50.00',
+    entry_date: '2026-06-10',
+    description: 'refund',
+    bank_account_id: 'checking',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '300.00',
+    entry_date: '2026-06-10',
+    description: 'savings-only',
+    bank_account_id: 'savings',
+  });
+
+  const response = await onRequestGet({
+    request: calendar_request('/api/calendar?start=2026-06-10&end=2026-06-10'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.days.map((day) => day.date), ['2026-06-10']);
+  assert.deepEqual(body.data.days[0].finance, {
+    date: '2026-06-10',
+    debits_cents: 1234,
+    credits_cents: 5000,
+    debits_total: 12.34,
+    credits_total: 50,
+    debits_label: '-$12.34',
+    credits_label: '+$50.00',
+    currency: 'USD',
+  });
+});
+
+test('calendar API finance totals include recurring entries and exclude skipped occurrences', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+    is_default_bank_account: true,
+  });
+  const template = await create_recurring_template(db, 'test-user', {
+    id: 'coffee',
+    entry_kind: 'expense',
+    amount: '5.00',
+    description: 'Coffee',
+    start_date: '2026-06-10',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+  });
+  await set_recurring_skip(db, 'test-user', template.id, '2026-06-11', true);
+
+  const response = await onRequestGet({
+    request: calendar_request('/api/calendar?start=2026-06-10&end=2026-06-12'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.days.map((day) => [day.date, day.finance?.debits_cents || 0]), [
+    ['2026-06-10', 500],
+    ['2026-06-12', 500],
+  ]);
 });
 
 test('calendar API range returns inherited effective locations for visible days', async () => {

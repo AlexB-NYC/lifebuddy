@@ -56,7 +56,18 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - The Travel section contains Transport and Lodging subsections. Lodging includes both day-level lodging fields and lodging entries.
 - The modal supports adding activities, travel, stays, and notes.
 - Day cards can show projected default-bank-account finance balances from the Finances journal.
+- Day cards also show daily finance totals from the default bank account: debit/spend totals in the bottom-left and credit/income totals in the bottom-right. Empty daily totals are hidden.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
+
+## Finance Totals
+
+Calendar finance display uses the current default bank account and that account's currency. The top-right day-card amount is the projected balance through that date. The bottom day-card amounts are only that day's journal activity:
+
+- Debits/expenses display as red `-$x.xx` totals in the lower-left corner.
+- Credits/income display as green `+$x.xx` totals in the lower-right corner.
+- Days without debit or credit activity leave those spots empty.
+
+Recurring finance entries are included in daily totals, and skipped recurring occurrences are excluded.
 
 ## Default Location
 

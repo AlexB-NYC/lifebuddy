@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_CALENDAR_LOCATION,
+  calendar_daily_finance_badges,
   calendar_range_for_months,
   calendar_cell_location,
   calendar_item_time,
@@ -109,6 +110,23 @@ test('finance_balance_for_day returns projected balance metadata by date', () =>
     balance: '$1,234.56',
   });
   assert.equal(finance_balance_for_day(store, '2026-06-11'), null);
+});
+
+test('calendar_daily_finance_badges formats nonzero debit and credit totals', () => {
+  assert.deepEqual(calendar_daily_finance_badges({
+    finance: {
+      debits_cents: 12345,
+      credits_cents: 50000,
+      currency: 'USD',
+    },
+  }).map((badge) => [badge.side, badge.label, badge.className]), [
+    ['debits', '-$123.45', 'calendar-day__finance-amount calendar-day__finance--debits'],
+    ['credits', '+$500.00', 'calendar-day__finance-amount calendar-day__finance--credits'],
+  ]);
+
+  assert.deepEqual(calendar_daily_finance_badges({
+    finance: { debits_cents: 0, credits_cents: 0, currency: 'USD' },
+  }), []);
 });
 
 test('normalize_calendar_time returns zero-padded 24-hour times for precise values', () => {
