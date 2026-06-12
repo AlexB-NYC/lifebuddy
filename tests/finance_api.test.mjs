@@ -120,6 +120,74 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
   ]);
 });
 
+test('finance recurring API accepts sorted monthly days and rejects invalid values', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+
+  const recurring_response = await createRecurring({
+    request: json_request('/api/finance/recurring', {
+      id: 'twice-monthly',
+      entry_kind: 'expense',
+      amount: '10.00',
+      description: 'Twice monthly',
+      start_date: '2026-06-01',
+      frequency: 'monthly',
+      monthly_days: [15, 1, 15],
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  const recurring_body = await recurring_response.json();
+  assert.equal(recurring_response.status, 201);
+  assert.deepEqual(recurring_body.data.monthly_days, [1, 15]);
+
+  const entries_response = await listEntries({
+    request: request('/api/finance/entries?start=2026-06-01&end=2026-06-30'),
+    env: env(db),
+  });
+  const entries_body = await entries_response.json();
+  assert.deepEqual(entries_body.data.map((entry) => entry.entry_date), ['2026-06-01', '2026-06-15']);
+
+  const invalid_response = await createRecurring({
+    request: json_request('/api/finance/recurring', {
+      entry_kind: 'expense',
+      amount: '10.00',
+      description: 'Invalid monthly',
+      start_date: '2026-06-01',
+      frequency: 'monthly',
+      monthly_days: [0, 32],
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  assert.equal(invalid_response.status, 400);
+
+  const weekly_response = await createRecurring({
+    request: json_request('/api/finance/recurring', {
+      id: 'weekly',
+      entry_kind: 'expense',
+      amount: '10.00',
+      description: 'Weekly',
+      start_date: '2026-06-01',
+      frequency: 'weekly',
+      monthly_days: [1, 15],
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  const weekly_body = await weekly_response.json();
+  assert.equal(weekly_response.status, 201);
+  assert.equal(weekly_body.data.monthly_days, null);
+});
+
 test('finance balances endpoint uses current default account and calendar display shape', async () => {
   const db = new FakeD1();
   await listAccounts({ request: request('/api/finance/accounts'), env: env(db) });

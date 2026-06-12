@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { finance_amount_class } from '../public/js/finances.js';
+import { expand_template_for_ui, finance_amount_class, normalize_monthly_days_input } from '../public/js/finances.js';
 
 test('finance amount class maps expenses to debit and income to credit styling', () => {
   assert.equal(finance_amount_class('expense'), 'finance-amount finance-amount--debit');
@@ -9,17 +9,46 @@ test('finance amount class maps expenses to debit and income to credit styling',
   assert.equal(finance_amount_class('journal'), 'finance-amount finance-amount--debit');
 });
 
-test('finance markup orders entry, journal, recurring, then account management', async () => {
+test('finance markup uses add entry modal and orders journal, recurring, then accounts', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const entry_index = html.indexOf('id="finance-entry-title"');
+  const open_button_index = html.indexOf('id="open-finance-entry-modal"');
   const journal_index = html.indexOf('id="finance-journal-title"');
   const recurring_index = html.indexOf('id="finance-recurring-title"');
   const accounts_index = html.indexOf('id="finance-accounts-title"');
+  const modal_index = html.indexOf('id="finance-entry-modal"');
+  const form_index = html.indexOf('id="finance-entry-form"');
 
-  assert.ok(entry_index > -1);
-  assert.ok(journal_index > entry_index);
+  assert.ok(open_button_index > -1);
+  assert.ok(journal_index > open_button_index);
   assert.ok(recurring_index > journal_index);
   assert.ok(accounts_index > recurring_index);
+  assert.ok(modal_index > accounts_index);
+  assert.ok(form_index > modal_index);
+  assert.match(html, /<div class="modal-backdrop" id="finance-entry-modal" hidden>/);
+  assert.match(html, /id="cancel-finance-entry-modal"/);
+  assert.match(html, /id="finance-monthly-days" hidden/);
+  assert.match(html, /id="finance-monthly-days-grid"/);
   assert.match(html, /<details class="finance-add-account" id="finance-add-account-details">\s*<summary>Add bank account<\/summary>/);
   assert.doesNotMatch(html, /<details class="finance-add-account"[^>]*open/);
+});
+
+test('finance monthly day UI helpers normalize and expand selected days', () => {
+  assert.deepEqual(normalize_monthly_days_input([15, '1', 15]), [1, 15]);
+  assert.deepEqual(normalize_monthly_days_input('[31,30]'), [30, 31]);
+  assert.equal(normalize_monthly_days_input(''), null);
+
+  const occurrences = expand_template_for_ui({
+    id: 'twice-monthly',
+    start_date: '2026-06-10',
+    frequency: 'monthly',
+    interval: 1,
+    monthly_days: [1, 15],
+    skips: ['2026-07-15'],
+  }, '2026-06-01', '2026-08-01');
+  assert.deepEqual(occurrences.map((row) => [row.date, row.skipped]), [
+    ['2026-06-15', false],
+    ['2026-07-01', false],
+    ['2026-07-15', true],
+    ['2026-08-01', false],
+  ]);
 });

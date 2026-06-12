@@ -14,7 +14,7 @@ const LINE_FIELDS = 'id, entry_id, account_id, debit_cents, credit_cents, memo, 
 
 const TEMPLATE_FIELDS = `
   id, user_id, description, start_date, end_date, frequency, interval, bank_account_id,
-  offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, created_at, updated_at
+  offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, monthly_days, created_at, updated_at
 `;
 
 const ACCOUNT_TYPES = new Set(['asset', 'liability', 'equity', 'income', 'expense']);
@@ -110,14 +110,58 @@ function normalize_line(row, account = null) {
   };
 }
 
+export function normalize_monthly_days(value) {
+  if (value === undefined || value === null || value === '') return null;
+  let raw_days = value;
+  if (typeof value === 'string') {
+    try {
+      raw_days = JSON.parse(value);
+    } catch {
+      raw_days = value.split(',');
+    }
+  }
+  if (!Array.isArray(raw_days)) throw new Error('monthly_days must be an array.');
+  const days = [];
+  for (const raw_day of raw_days) {
+    const number = Number(raw_day);
+    if (!Number.isInteger(number) || number < 1 || number > 31) {
+      throw new Error('monthly_days must contain integers from 1 through 31.');
+    }
+    days.push(number);
+  }
+  const normalized = [...new Set(days)].sort((left, right) => left - right);
+  if (!normalized.length) throw new Error('monthly_days must include at least one day.');
+  return normalized;
+}
+
+function parse_stored_monthly_days(value) {
+  try {
+    return normalize_monthly_days(value);
+  } catch {
+    return null;
+  }
+}
+
+function monthly_days_for_input(input, frequency, current = null) {
+  if (frequency !== 'monthly') return null;
+  if (Object.prototype.hasOwnProperty.call(input, 'monthly_days')) return normalize_monthly_days(input.monthly_days);
+  return current ? parse_stored_monthly_days(current.monthly_days) : null;
+}
+
+function serialize_monthly_days(days) {
+  return days?.length ? JSON.stringify(days) : null;
+}
+
 function normalize_template(row) {
   if (!row) return null;
+  const frequency = row.frequency;
   return {
     ...row,
     user_id: row.user_id || 'default',
     interval: Math.max(1, normalize_int(row.interval) || 1),
     amount_cents: normalize_int(row.amount_cents),
     is_archived: Number(row.is_archived || 0) ? 1 : 0,
+    monthly_days: frequency === 'monthly' ? parse_stored_monthly_days(row.monthly_days) : null,
   };
 }
 
@@ -640,6 +684,20 @@ function add_years_clamped(date, years, anchor_month = null, anchor_day = null) 
   return date_from_parts(next_year, next_month, target_day);
 }
 
+function add_months_to_month(date, months) {
+  const [year, month] = date.split('-').map(Number);
+  const total_month = (year * 12) + (month - 1) + months;
+  return {
+    year: Math.floor(total_month / 12),
+    month: (total_month % 12) + 1,
+  };
+}
+
+function monthly_dates_for_month(year, month, days) {
+  const last_day = last_day_of_month(year, month);
+  return [...new Set(days.map((day) => date_from_parts(year, month, Math.min(day, last_day))))].sort();
+}
+
 function next_occurrence_date(template, index) {
   const interval = Math.max(1, normalize_int(template.interval) || 1);
   const [year, month, day] = template.start_date.split('-').map(Number);
@@ -657,6 +715,23 @@ export function expand_recurring_template(template, { start_date, end_date, skip
   if (!normalized || normalized.is_archived) return [];
 
   const rows = [];
+  if (normalized.frequency === 'monthly' && normalized.monthly_days?.length) {
+    const interval = Math.max(1, normalize_int(normalized.interval) || 1);
+    for (let index = 0; index < MAX_OCCURRENCES && rows.length < MAX_OCCURRENCES; index += 1) {
+      const { year, month } = add_months_to_month(normalized.start_date, index * interval);
+      const dates = monthly_dates_for_month(year, month, normalized.monthly_days);
+      for (const occurrence_date of dates) {
+        if (compare_date_strings(occurrence_date, normalized.start_date) < 0) continue;
+        if (normalized.end_date && compare_date_strings(occurrence_date, normalized.end_date) > 0) return rows;
+        if (compare_date_strings(occurrence_date, end_date) > 0) return rows;
+        if (compare_date_strings(occurrence_date, start_date) >= 0 && !skips.has(occurrence_date)) {
+          rows.push(recurring_occurrence_to_entry(normalized, occurrence_date));
+        }
+      }
+    }
+    return rows;
+  }
+
   for (let index = 0; index < MAX_OCCURRENCES; index += 1) {
     const occurrence_date = next_occurrence_date(normalized, index);
     if (normalized.end_date && compare_date_strings(occurrence_date, normalized.end_date) > 0) break;
@@ -714,6 +789,7 @@ export async function create_recurring_template(db, user_id, input, now = new Da
   const start_date = require_date(input.start_date || input.entry_date, 'start_date');
   const end_date = input.end_date ? require_date(input.end_date, 'end_date') : null;
   if (end_date && compare_date_strings(start_date, end_date) > 0) throw new Error('end_date must be on or after start_date.');
+  const monthly_days = monthly_days_for_input(input, frequency);
   const { bank, offset } = await require_bank_and_offset(db, user_id, {
     entry_kind,
     bank_account_id: input.bank_account_id,
@@ -735,6 +811,7 @@ export async function create_recurring_template(db, user_id, input, now = new Da
     source: clean_text(input.source) || 'web',
     raw_input: input.raw_input ?? null,
     is_archived: 0,
+    monthly_days,
     created_at: timestamp,
     updated_at: timestamp,
   };
@@ -742,9 +819,9 @@ export async function create_recurring_template(db, user_id, input, now = new Da
   await db.prepare(`
     INSERT INTO finance_recurring_templates (
       id, user_id, description, start_date, end_date, frequency, interval, bank_account_id,
-      offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, created_at, updated_at
+      offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, monthly_days, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
   `).bind(
     template.id,
     template.user_id,
@@ -760,6 +837,7 @@ export async function create_recurring_template(db, user_id, input, now = new Da
     template.source,
     template.raw_input,
     template.is_archived,
+    serialize_monthly_days(template.monthly_days),
     template.created_at,
     template.updated_at,
   ).run();
@@ -806,6 +884,7 @@ export async function update_recurring_template(db, user_id, template_id, update
     amount_cents: Object.prototype.hasOwnProperty.call(updates, 'amount_cents') ? normalize_int(updates.amount_cents) : Object.prototype.hasOwnProperty.call(updates, 'amount') ? parse_money_to_cents(updates.amount) : current.amount_cents,
     updated_at: now_iso(now),
   };
+  next.monthly_days = monthly_days_for_input(updates, next.frequency, current);
   if (!next.description) throw new Error('Description is required.');
   if (!FREQUENCIES.has(next.frequency)) throw new Error('Unknown frequency.');
   if (next.end_date && compare_date_strings(next.start_date, next.end_date) > 0) throw new Error('end_date must be on or after start_date.');
@@ -814,9 +893,20 @@ export async function update_recurring_template(db, user_id, template_id, update
   await db.prepare(`
     UPDATE finance_recurring_templates
     SET description = ?1, start_date = ?2, end_date = ?3, frequency = ?4, interval = ?5,
-      amount_cents = ?6, updated_at = ?7
-    WHERE user_id = ?8 AND id = ?9
-  `).bind(next.description, next.start_date, next.end_date, next.frequency, next.interval, next.amount_cents, next.updated_at, user_id, template_id).run();
+      amount_cents = ?6, monthly_days = ?7, updated_at = ?8
+    WHERE user_id = ?9 AND id = ?10
+  `).bind(
+    next.description,
+    next.start_date,
+    next.end_date,
+    next.frequency,
+    next.interval,
+    next.amount_cents,
+    serialize_monthly_days(next.monthly_days),
+    next.updated_at,
+    user_id,
+    template_id,
+  ).run();
   return get_recurring_template(db, user_id, template_id);
 }
 

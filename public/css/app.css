@@ -181,16 +181,18 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .finance-panel__head h3 { margin: 0; }
 .finance-panel__subtitle { margin: .25rem 0 0; color: var(--color-muted); font-size: .9rem; }
+.finance-panel__actions { display: flex; align-items: end; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .finance-range { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); align-items: end; gap: var(--space-2); }
+.finance-add-entry-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; white-space: nowrap; }
+.finance-add-entry-button span { font-size: 1.2rem; line-height: 1; }
 .finance-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
 .finance-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: rgba(7, 18, 34, .48); padding: var(--space-3); display: grid; gap: var(--space-3); }
 .finance-card--wide { grid-column: 1 / -1; }
-.finance-card--entry { border-color: rgba(76, 201, 240, .3); background: linear-gradient(180deg, rgba(16, 38, 60, .62), rgba(7, 18, 34, .48)); }
 .finance-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .finance-card__head h4 { margin: 0; font-size: .98rem; }
 .finance-card__meta, .finance-empty { color: var(--color-muted); font-size: .86rem; }
 .finance-form { display: grid; gap: var(--space-2); }
-.finance-card--entry .finance-form { gap: var(--space-3); }
+.finance-form--modal { gap: var(--space-3); }
 .finance-checkbox { align-self: end; min-height: 2.55rem; }
 .finance-account-list, .finance-journal-list, .finance-recurring-list { display: grid; gap: .65rem; }
 .finance-account, .finance-row { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
@@ -206,6 +208,12 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-amount--credit { color: #86efac !important; }
 .finance-pill { border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent) !important; padding: .13rem .48rem; font-size: .72rem !important; font-weight: 800; text-transform: uppercase; }
 .finance-repeat-fields { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.finance-monthly-days { display: grid; gap: .55rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .32); padding: var(--space-2); }
+.finance-monthly-days__head { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--color-muted); font-size: .86rem; }
+.finance-monthly-days__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .35rem; }
+.finance-monthly-day { min-height: 2rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(7, 18, 34, .62); color: var(--color-muted); cursor: pointer; font-weight: 700; }
+.finance-monthly-day:hover, .finance-monthly-day:focus-visible { border-color: rgba(76, 201, 240, .45); color: var(--color-text); }
+.finance-monthly-day.is-selected { border-color: rgba(76, 201, 240, .75); background: rgba(76, 201, 240, .2); color: var(--color-text); }
 .finance-add-account { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .finance-add-account summary { width: max-content; color: var(--color-accent); cursor: pointer; font-size: .9rem; font-style: italic; text-decoration: underline; }
 .finance-add-account[open] summary { margin-bottom: var(--space-2); }
@@ -248,7 +256,9 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .todo-countdown { margin-left: 0; }
   .todo-actions { flex-wrap: wrap; }
   .finance-grid { grid-template-columns: 1fr; }
+  .finance-panel__actions { width: 100%; justify-content: stretch; }
   .finance-range { width: 100%; grid-template-columns: 1fr 1fr auto; }
+  .finance-add-entry-button { width: 100%; }
   .finance-account, .finance-row { flex-direction: column; }
   .finance-account__actions, .finance-row__meta { justify-content: flex-start; text-align: left; }
   .calendar-panel__head, .calendar-header__top { align-items: flex-start; flex-direction: column; padding: var(--space-3); }

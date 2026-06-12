@@ -80,55 +80,22 @@
             <h3 id="finance-panel-title">Finances</h3>
             <p class="finance-panel__subtitle">Journal-backed accounts, one-off entries, repeats, and projected balances.</p>
           </div>
-          <div class="finance-range">
-            <label>Start <input type="date" id="finance-range-start"></label>
-            <label>End <input type="date" id="finance-range-end"></label>
-            <button class="btn-subtle" type="button" id="finance-refresh">Refresh</button>
+          <div class="finance-panel__actions">
+            <div class="finance-range">
+              <label>Start <input type="date" id="finance-range-start"></label>
+              <label>End <input type="date" id="finance-range-end"></label>
+              <button class="btn-subtle" type="button" id="finance-refresh">Refresh</button>
+            </div>
+            <button class="btn-primary finance-add-entry-button" type="button" id="open-finance-entry-modal">
+              <span aria-hidden="true">+</span>
+              Add Entry
+            </button>
           </div>
         </div>
 
         <div class="todo-states" id="finance-status" aria-live="polite"></div>
 
         <div class="finance-grid">
-          <section class="finance-card finance-card--entry finance-card--wide" aria-labelledby="finance-entry-title">
-            <div class="finance-card__head">
-              <h4 id="finance-entry-title">Add Entry</h4>
-            </div>
-            <form id="finance-entry-form" class="finance-form" novalidate>
-              <div class="todo-form__row">
-                <label>Kind
-                  <select name="entry_kind">
-                    <option value="expense">Expense</option>
-                    <option value="income">Income</option>
-                  </select>
-                </label>
-                <label>Amount <input name="amount" required inputmode="decimal" placeholder="$25.00"></label>
-              </div>
-              <label>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
-              <div class="todo-form__row">
-                <label>Date <input type="date" name="entry_date" required></label>
-                <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
-              </div>
-              <label class="todo-toggle finance-checkbox"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
-              <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>
-                <div class="todo-form__row">
-                  <label>Beginning <input type="date" name="start_date"></label>
-                  <label>Ending <input type="date" name="end_date"></label>
-                </div>
-                <label>Frequency
-                  <select name="frequency">
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="biweekly">Biweekly</option>
-                    <option value="monthly" selected>Monthly</option>
-                    <option value="yearly">Yearly</option>
-                  </select>
-                </label>
-              </div>
-              <button class="btn-primary" type="submit">Save Entry</button>
-            </form>
-          </section>
-
           <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
             <div class="finance-card__head">
               <h4 id="finance-journal-title">Journal & Upcoming</h4>
@@ -197,6 +164,60 @@
               <button class="btn-primary" type="submit">Add Task</button>
             </div>
             <p class="form-message" id="todo-form-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="finance-entry-modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="finance-entry-modal-title">
+          <div class="modal-card__head">
+            <h3 id="finance-entry-modal-title">Add Entry</h3>
+            <button class="modal-close" type="button" id="close-finance-entry-modal" aria-label="Close add finance entry dialog">x</button>
+          </div>
+
+          <form id="finance-entry-form" class="finance-form finance-form--modal" novalidate>
+            <div class="todo-form__row">
+              <label>Kind
+                <select name="entry_kind">
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </select>
+              </label>
+              <label>Amount <input name="amount" required inputmode="decimal" placeholder="$25.00"></label>
+            </div>
+            <label>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
+            <div class="todo-form__row">
+              <label>Date <input type="date" name="entry_date" required></label>
+              <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
+            </div>
+            <label class="todo-toggle finance-checkbox"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
+            <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>
+              <div class="todo-form__row">
+                <label>Beginning <input type="date" name="start_date"></label>
+                <label>Ending <input type="date" name="end_date"></label>
+              </div>
+              <label>Frequency
+                <select name="frequency">
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="monthly" selected>Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </label>
+              <div class="finance-monthly-days" id="finance-monthly-days" hidden>
+                <div class="finance-monthly-days__head">
+                  <span>Days of month</span>
+                  <span id="finance-monthly-days-summary" class="finance-card__meta">Selected: none</span>
+                </div>
+                <div class="finance-monthly-days__grid" id="finance-monthly-days-grid" aria-label="Days of month"></div>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-finance-entry-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Save Entry</button>
+            </div>
+            <p class="form-message" id="finance-entry-form-message" aria-live="polite"></p>
           </form>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { finance_api } from './api.js';
+import { setup_modal } from './modal.js';
 
 const FREQUENCY_LABELS = {
   daily: 'Daily',
@@ -29,6 +30,24 @@ function last_day_of_month(year, month) {
   return new Date(year, month, 0).getDate();
 }
 
+export function normalize_monthly_days_input(value) {
+  if (value === undefined || value === null || value === '') return null;
+  let raw_days = value;
+  if (typeof value === 'string') {
+    try {
+      raw_days = JSON.parse(value);
+    } catch {
+      raw_days = value.split(',');
+    }
+  }
+  if (!Array.isArray(raw_days)) return null;
+  const days = raw_days
+    .map((day) => Number(day))
+    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 31);
+  const normalized = [...new Set(days)].sort((left, right) => left - right);
+  return normalized.length ? normalized : null;
+}
+
 function add_months(date, months, anchor_day = null) {
   const [year, month, day] = date.split('-').map(Number);
   const total = (year * 12) + (month - 1) + months;
@@ -46,6 +65,21 @@ function add_years(date, years, anchor_month = null, anchor_day = null) {
   return `${next_year}-${pad2(next_month)}-${pad2(target_day)}`;
 }
 
+function add_months_to_month(date, months) {
+  const [year, month] = date.split('-').map(Number);
+  const total = (year * 12) + (month - 1) + months;
+  return {
+    year: Math.floor(total / 12),
+    month: (total % 12) + 1,
+  };
+}
+
+function monthly_dates_for_month(year, month, days) {
+  const last_day = last_day_of_month(year, month);
+  return [...new Set(days.map((day) => date_string(new Date(year, month - 1, Math.min(day, last_day)))))]
+    .sort();
+}
+
 function next_occurrence(template, index) {
   const interval = Math.max(1, Number(template.interval || 1));
   const [, anchor_month, anchor_day] = String(template.start_date).split('-').map(Number);
@@ -57,10 +91,30 @@ function next_occurrence(template, index) {
   return null;
 }
 
-function expand_template_for_ui(template, start_date, end_date, limit = 24) {
+export function expand_template_for_ui(template, start_date, end_date, limit = 24) {
   const rows = [];
   if (!template.start_date || !template.frequency) return rows;
   const skips = new Set(template.skips || []);
+  const monthly_days = template.frequency === 'monthly' ? normalize_monthly_days_input(template.monthly_days) : null;
+  if (monthly_days?.length) {
+    const interval = Math.max(1, Number(template.interval || 1));
+    for (let index = 0; index < 2000 && rows.length < limit; index += 1) {
+      const { year, month } = add_months_to_month(template.start_date, index * interval);
+      const dates = monthly_dates_for_month(year, month, monthly_days);
+      for (const occurrence_date of dates) {
+        if (template.end_date && occurrence_date > template.end_date) return rows;
+        if (occurrence_date > end_date) return rows;
+        if (occurrence_date >= template.start_date && occurrence_date >= start_date) {
+          rows.push({
+            date: occurrence_date,
+            skipped: skips.has(occurrence_date),
+          });
+          if (rows.length >= limit) return rows;
+        }
+      }
+    }
+    return rows;
+  }
   for (let index = 0; index < 2000 && rows.length < limit; index += 1) {
     const occurrence_date = next_occurrence(template, index);
     if (!occurrence_date) break;
@@ -82,6 +136,11 @@ function clean_form_value(form, name) {
 
 function set_status(message) {
   const status = document.getElementById('finance-status');
+  if (status) status.textContent = message || '';
+}
+
+function set_entry_message(message) {
+  const status = document.getElementById('finance-entry-form-message');
   if (status) status.textContent = message || '';
 }
 
@@ -291,23 +350,127 @@ export function render_finances(store) {
   const start_date = document.querySelector('#finance-entry-form [name="start_date"]');
   if (entry_date && !entry_date.value) entry_date.value = today_string();
   if (start_date && !start_date.value) start_date.value = entry_date?.value || today_string();
+  sync_repeat_fields();
 }
 
-function sync_repeat_fields() {
+function selected_monthly_days(form = document.getElementById('finance-entry-form')) {
+  return [...(form?.querySelectorAll('[data-finance-month-day][aria-pressed="true"]') || [])]
+    .map((button) => Number(button.dataset.financeMonthDay))
+    .filter(Boolean)
+    .sort((left, right) => left - right);
+}
+
+function default_monthly_day(form) {
+  const date = clean_form_value(form, 'start_date') || clean_form_value(form, 'entry_date') || today_string();
+  const day = Number(date.split('-')[2]);
+  return Number.isInteger(day) && day >= 1 && day <= 31 ? day : Number(today_string().split('-')[2]);
+}
+
+function set_selected_monthly_days(form, days, { touched = false } = {}) {
+  const selected = new Set(days.map(Number));
+  form?.querySelectorAll('[data-finance-month-day]').forEach((button) => {
+    const is_selected = selected.has(Number(button.dataset.financeMonthDay));
+    button.classList.toggle('is-selected', is_selected);
+    button.setAttribute('aria-pressed', is_selected ? 'true' : 'false');
+  });
+  if (form) form.dataset.monthlyDaysTouched = touched ? 'true' : 'false';
+}
+
+function update_monthly_days_summary(form = document.getElementById('finance-entry-form')) {
+  const summary = document.getElementById('finance-monthly-days-summary');
+  if (!summary) return;
+  const days = selected_monthly_days(form);
+  summary.textContent = days.length ? `Selected: ${days.join(', ')}` : 'Selected: none';
+}
+
+function render_monthly_day_picker() {
+  const grid = document.getElementById('finance-monthly-days-grid');
+  if (!grid || grid.childElementCount) return;
+  for (let day = 1; day <= 31; day += 1) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'finance-monthly-day';
+    button.dataset.financeMonthDay = String(day);
+    button.setAttribute('aria-label', `Toggle day ${day}`);
+    button.setAttribute('aria-pressed', 'false');
+    button.textContent = String(day);
+    grid.appendChild(button);
+  }
+}
+
+function sync_repeat_fields({ force_monthly_default = false } = {}) {
   const toggle = document.getElementById('finance-repeat-toggle');
   const fields = document.getElementById('finance-repeat-fields');
+  const monthly = document.getElementById('finance-monthly-days');
+  const form = document.getElementById('finance-entry-form');
+  const frequency = form?.querySelector('[name="frequency"]')?.value;
   if (fields) fields.hidden = !toggle?.checked;
+  const show_monthly = !!toggle?.checked && frequency === 'monthly';
+  if (monthly) monthly.hidden = !show_monthly;
+  if (show_monthly && form && (force_monthly_default || form.dataset.monthlyDaysTouched !== 'true' || !selected_monthly_days(form).length)) {
+    set_selected_monthly_days(form, [default_monthly_day(form)], { touched: false });
+  }
+  update_monthly_days_summary(form);
+}
+
+function prepare_entry_form() {
+  const form = document.getElementById('finance-entry-form');
+  if (!form) return;
+  const entry_date = form.querySelector('[name="entry_date"]');
+  const start_date = form.querySelector('[name="start_date"]');
+  if (entry_date && !entry_date.value) entry_date.value = today_string();
+  if (start_date && !start_date.value) start_date.value = entry_date?.value || today_string();
+  sync_repeat_fields();
 }
 
 export function wire_finance_controls(store, refresh) {
   const account_form = document.getElementById('finance-account-form');
   const entry_form = document.getElementById('finance-entry-form');
+  const entry_modal = document.getElementById('finance-entry-modal');
+  const open_entry_modal_button = document.getElementById('open-finance-entry-modal');
+  const close_entry_modal_button = document.getElementById('close-finance-entry-modal');
+  const cancel_entry_modal_button = document.getElementById('cancel-finance-entry-modal');
   const refresh_button = document.getElementById('finance-refresh');
   const range_start = document.getElementById('finance-range-start');
   const range_end = document.getElementById('finance-range-end');
   const repeat_toggle = document.getElementById('finance-repeat-toggle');
+  const frequency_select = entry_form?.querySelector('[name="frequency"]');
+  const start_date_input = entry_form?.querySelector('[name="start_date"]');
+  const entry_date_input = entry_form?.querySelector('[name="entry_date"]');
+  const amount_input = entry_form?.querySelector('[name="amount"]');
+  const finance_modal = setup_modal({
+    modal: entry_modal,
+    open_button: open_entry_modal_button,
+    close_button: close_entry_modal_button,
+    cancel_button: cancel_entry_modal_button,
+    form: entry_form,
+    focus_on_open: amount_input,
+    return_focus_to: open_entry_modal_button,
+    on_open: () => {
+      set_entry_message('');
+      prepare_entry_form();
+    },
+    on_close: () => set_entry_message(''),
+  });
 
+  render_monthly_day_picker();
   repeat_toggle?.addEventListener('change', sync_repeat_fields);
+  frequency_select?.addEventListener('change', () => sync_repeat_fields({ force_monthly_default: frequency_select.value === 'monthly' }));
+  start_date_input?.addEventListener('change', () => {
+    if (entry_form?.dataset.monthlyDaysTouched !== 'true') sync_repeat_fields({ force_monthly_default: true });
+  });
+  entry_date_input?.addEventListener('change', () => {
+    if (entry_form?.dataset.monthlyDaysTouched !== 'true' && !start_date_input?.value) sync_repeat_fields({ force_monthly_default: true });
+  });
+  document.getElementById('finance-monthly-days-grid')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-finance-month-day]');
+    if (!button || !entry_form) return;
+    const next_selected = button.getAttribute('aria-pressed') !== 'true';
+    button.classList.toggle('is-selected', next_selected);
+    button.setAttribute('aria-pressed', next_selected ? 'true' : 'false');
+    entry_form.dataset.monthlyDaysTouched = 'true';
+    update_monthly_days_summary(entry_form);
+  });
   sync_repeat_fields();
 
   refresh_button?.addEventListener('click', async () => {
@@ -338,7 +501,7 @@ export function wire_finance_controls(store, refresh) {
 
   entry_form?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    set_status('Saving finance entry...');
+    set_entry_message('Saving finance entry...');
     const data = new FormData(entry_form);
     const common = {
       entry_kind: clean_form_value(entry_form, 'entry_kind'),
@@ -348,11 +511,18 @@ export function wire_finance_controls(store, refresh) {
     };
     try {
       if (data.get('repeat') === 'on') {
+        const frequency = clean_form_value(entry_form, 'frequency');
+        const monthly_days = frequency === 'monthly'
+          ? selected_monthly_days(entry_form).length
+            ? selected_monthly_days(entry_form)
+            : [default_monthly_day(entry_form)]
+          : null;
         await finance_api.recurring.create({
           ...common,
           start_date: clean_form_value(entry_form, 'start_date') || clean_form_value(entry_form, 'entry_date'),
           end_date: clean_form_value(entry_form, 'end_date') || null,
-          frequency: clean_form_value(entry_form, 'frequency'),
+          frequency,
+          ...(monthly_days ? { monthly_days } : {}),
         });
       } else {
         await finance_api.entries.create({
@@ -361,10 +531,13 @@ export function wire_finance_controls(store, refresh) {
         });
       }
       entry_form.reset();
-      sync_repeat_fields();
+      entry_form.dataset.monthlyDaysTouched = 'false';
+      sync_repeat_fields({ force_monthly_default: true });
+      finance_modal?.close();
       await refresh();
+      set_status('Finance entry saved.');
     } catch (error) {
-      set_status(error.message);
+      set_entry_message(error.message);
     }
   });
 
