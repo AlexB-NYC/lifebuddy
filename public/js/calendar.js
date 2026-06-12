@@ -96,6 +96,48 @@ export function finance_balance_for_day(store, date) {
   return store?.finance_balances_by_date?.get(date) || null;
 }
 
+export function normalize_calendar_time(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const clean = raw.replace(/\s+/g, ' ');
+  const lower = clean.toLowerCase();
+  if (['morning', 'afternoon', 'evening', 'tonight'].includes(lower)) return null;
+
+  const meridiem_match = clean.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])(?:\s*\.?\s*m\.?)?(?=\s|$)/i);
+  if (meridiem_match) {
+    let hour = Number(meridiem_match[1]);
+    const minute = meridiem_match[2] === undefined ? 0 : Number(meridiem_match[2]);
+    const meridiem = meridiem_match[3].toLowerCase();
+    if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+    if (meridiem === 'a' && hour === 12) hour = 0;
+    if (meridiem === 'p' && hour < 12) hour += 12;
+    return `${pad2(hour)}:${pad2(minute)}`;
+  }
+
+  const time_match = clean.match(/^(\d{1,2}):(\d{2})(?=\s|$|\+)/);
+  if (!time_match) return null;
+  const hour = Number(time_match[1]);
+  const minute = Number(time_match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return `${pad2(hour)}:${pad2(minute)}`;
+}
+
+function datetime_time(value) {
+  const match = String(value || '').match(/[T\s](\d{1,2}:\d{2})/);
+  return match ? normalize_calendar_time(match[1]) : null;
+}
+
+export function calendar_item_time(item = {}) {
+  if (item.kind === 'activity' || item.kind === 'transport' || item.kind === 'lodging') {
+    return normalize_calendar_time(item.start_time);
+  }
+  return normalize_calendar_time(item.due_time) || datetime_time(item.due_at) || datetime_time(item.do_at);
+}
+
+function with_time_prefix(time, title) {
+  return [time, title].filter(Boolean).join(' ');
+}
+
 export function get_scroll_container() {
   if (typeof document === 'undefined') return null;
   return document.querySelector('.main') || document.documentElement;
@@ -119,17 +161,19 @@ export function lodging_items_for_day(day = {}) {
 }
 
 export function whats_going_on_items(day = {}) {
-  const activities = entries_by_kind(day, 'activity').map((entry) => ({
+  const activities = entries_by_kind(day, 'activity').map((entry, index) => ({
     type: 'activity',
-    time: entry.start_time || null,
+    time: calendar_item_time(entry),
     label: entry_snippet(entry),
     completed: false,
+    order: index,
   }));
-  const todos = (day.todos || []).map((todo) => ({
+  const todos = (day.todos || []).map((todo, index) => ({
     type: 'todo',
-    time: todo.due_time || null,
+    time: calendar_item_time(todo),
     label: todo_snippet(todo),
     completed: !!(todo.completed || todo.status === 'done'),
+    order: activities.length + index,
   }));
 
   return [...activities, ...todos].sort((left, right) => {
@@ -137,7 +181,7 @@ export function whats_going_on_items(day = {}) {
     if (left.time) return -1;
     if (right.time) return 1;
     if (left.type !== right.type) return left.type === 'activity' ? -1 : 1;
-    return left.label.localeCompare(right.label);
+    return left.order - right.order || left.label.localeCompare(right.label);
   });
 }
 
@@ -164,15 +208,15 @@ function transport_label(entry) {
 function entry_snippet(entry) {
   if (entry.kind === 'transport') {
     const route = [entry.origin, entry.destination].filter(Boolean).join(' -> ');
-    const time = [entry.start_time, entry.end_time].filter(Boolean).join('-');
+    const time = [normalize_calendar_time(entry.start_time), normalize_calendar_time(entry.end_time)].filter(Boolean).join('-');
     return [transport_label(entry), time, route || entry.title].filter(Boolean).join(' ');
   }
   if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
-  return entry.start_time ? `${entry.start_time} ${entry.title}` : entry.title;
+  return with_time_prefix(calendar_item_time(entry), entry.title);
 }
 
 function todo_snippet(todo) {
-  return todo.title || todo.name || 'Todo';
+  return with_time_prefix(calendar_item_time(todo), todo.title || todo.name || 'Todo');
 }
 
 function month_title(month) {
