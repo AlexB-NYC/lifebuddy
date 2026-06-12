@@ -204,6 +204,10 @@ function render_default_balance(store) {
   target.textContent = bank && ending ? `${bank.name}: ${ending.balance}` : '';
 }
 
+export function finance_amount_class(entry_kind) {
+  return `finance-amount ${entry_kind === 'income' ? 'finance-amount--credit' : 'finance-amount--debit'}`;
+}
+
 function render_journal(store) {
   const list = document.getElementById('finance-journal-list');
   if (!list) return;
@@ -222,7 +226,7 @@ function render_journal(store) {
         <span>${escape_html(entry.is_recurring ? 'Recurring' : entry.source || 'web')}</span>
       </div>
       <div class="finance-row__meta">
-        <span class="finance-amount">${entry.entry_kind === 'expense' ? '-' : '+'}${escape_html(entry.amount || '')}</span>
+        <span class="${finance_amount_class(entry.entry_kind)}">${entry.entry_kind === 'expense' ? '-' : '+'}${escape_html(entry.amount || '')}</span>
         <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
         ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
       </div>
@@ -324,6 +328,8 @@ export function wire_finance_controls(store, refresh) {
       });
       account_form.reset();
       account_form.querySelector('[name="currency"]').value = 'USD';
+      const account_details = account_form.closest('details');
+      if (account_details) account_details.open = false;
       await refresh();
     } catch (error) {
       set_status(error.message);

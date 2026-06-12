@@ -182,13 +182,15 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-panel__head h3 { margin: 0; }
 .finance-panel__subtitle { margin: .25rem 0 0; color: var(--color-muted); font-size: .9rem; }
 .finance-range { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); align-items: end; gap: var(--space-2); }
-.finance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.finance-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
 .finance-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: rgba(7, 18, 34, .48); padding: var(--space-3); display: grid; gap: var(--space-3); }
 .finance-card--wide { grid-column: 1 / -1; }
+.finance-card--entry { border-color: rgba(76, 201, 240, .3); background: linear-gradient(180deg, rgba(16, 38, 60, .62), rgba(7, 18, 34, .48)); }
 .finance-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .finance-card__head h4 { margin: 0; font-size: .98rem; }
 .finance-card__meta, .finance-empty { color: var(--color-muted); font-size: .86rem; }
 .finance-form { display: grid; gap: var(--space-2); }
+.finance-card--entry .finance-form { gap: var(--space-3); }
 .finance-checkbox { align-self: end; min-height: 2.55rem; }
 .finance-account-list, .finance-journal-list, .finance-recurring-list { display: grid; gap: .65rem; }
 .finance-account, .finance-row { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
@@ -199,9 +201,14 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-row__main { display: grid; gap: .15rem; min-width: 0; }
 .finance-row__date { color: var(--color-accent); font-weight: 800; }
 .finance-row--recurring { border-style: dashed; }
-.finance-amount { color: var(--color-accent-2) !important; font-weight: 800; }
+.finance-amount { font-weight: 800; }
+.finance-amount--debit { color: var(--color-accent-2) !important; }
+.finance-amount--credit { color: #86efac !important; }
 .finance-pill { border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent) !important; padding: .13rem .48rem; font-size: .72rem !important; font-weight: 800; text-transform: uppercase; }
 .finance-repeat-fields { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.finance-add-account { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.finance-add-account summary { width: max-content; color: var(--color-accent); cursor: pointer; font-size: .9rem; font-style: italic; text-decoration: underline; }
+.finance-add-account[open] summary { margin-bottom: var(--space-2); }
 .finance-recurring-item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; }
 .finance-recurring-item summary { display: flex; justify-content: space-between; gap: var(--space-2); cursor: pointer; color: var(--color-text); }
 .finance-occurrences { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: var(--space-2); }
