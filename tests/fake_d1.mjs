@@ -234,16 +234,17 @@ class FakeStatement {
         source: this.values[11],
         raw_input: this.values[12],
         is_archived: this.values[13],
-        created_at: this.values[14],
-        updated_at: this.values[15],
+        monthly_days: this.values[14],
+        created_at: this.values[15],
+        updated_at: this.values[16],
       });
       return { success: true };
     }
     if (normalized.startsWith('update finance_recurring_templates set description =')) {
-      const [description, start_date, end_date, frequency, interval, amount_cents, updated_at, user_id, template_id] = this.values;
+      const [description, start_date, end_date, frequency, interval, amount_cents, monthly_days, updated_at, user_id, template_id] = this.values;
       const template = this.db.finance_recurring_templates.get(template_id);
       if (template && template.user_id === user_id) {
-        Object.assign(template, { description, start_date, end_date, frequency, interval, amount_cents, updated_at });
+        Object.assign(template, { description, start_date, end_date, frequency, interval, amount_cents, monthly_days, updated_at });
       }
       return { success: true };
     }

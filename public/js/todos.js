@@ -1,5 +1,6 @@
 import { todo_api } from './api.js';
 import { format_datetime, format_time_remaining, to_iso_or_null } from './date_utils.js';
+import { setup_modal } from './modal.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed';
 let countdown_timer_id = null;
@@ -245,33 +246,16 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
   const _cancel_modal_button = document.getElementById('cancel-task-modal');
   const _name_input = _form?.querySelector('input[name="name"]');
 
-  const _is_modal_open = () => _modal && !_modal.hidden;
-
-  const _open_modal = () => {
-    if (!_modal) return;
-    _modal.hidden = false;
-    document.body.classList.add('has-open-modal');
-    set_form_message('');
-    window.setTimeout(() => _name_input?.focus(), 0);
-  };
-
-  const _close_modal = ({ reset_form = false } = {}) => {
-    if (!_modal) return;
-    _modal.hidden = true;
-    document.body.classList.remove('has-open-modal');
-    set_form_message('');
-    if (reset_form) _form?.reset();
-    _open_modal_button?.focus();
-  };
-
-  _open_modal_button?.addEventListener('click', _open_modal);
-  _close_modal_button?.addEventListener('click', () => _close_modal());
-  _cancel_modal_button?.addEventListener('click', () => _close_modal());
-  _modal?.addEventListener('click', (_event) => {
-    if (_event.target === _modal) _close_modal();
-  });
-  document.addEventListener('keydown', (_event) => {
-    if (_event.key === 'Escape' && _is_modal_open()) _close_modal();
+  const _task_modal = setup_modal({
+    modal: _modal,
+    open_button: _open_modal_button,
+    close_button: _close_modal_button,
+    cancel_button: _cancel_modal_button,
+    form: _form,
+    focus_on_open: _name_input,
+    return_focus_to: _open_modal_button,
+    on_open: () => set_form_message(''),
+    on_close: () => set_form_message(''),
   });
   const _stop_countdown_updates = start_countdown_updates();
   window.addEventListener('pagehide', _stop_countdown_updates, { once: true });
@@ -295,7 +279,7 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
       await todo_api.create(_payload);
       _form.reset();
       await refresh_handler();
-      _close_modal();
+      _task_modal?.close();
       set_status('Task created.');
     } catch (_error) {
       set_form_message(_error.message);

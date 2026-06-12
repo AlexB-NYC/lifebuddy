@@ -13,6 +13,7 @@ import {
   list_finance_accounts,
   list_finance_entries,
   normalize_default_bank_account,
+  normalize_monthly_days,
   parse_money_to_cents,
   projected_balances,
   set_default_bank_account,
@@ -183,6 +184,119 @@ test('expands recurring entries with deterministic bounds and monthly clamp', ()
     is_archived: 0,
   }, { start_date: '2024-01-01', end_date: '2026-12-31' });
   assert.deepEqual(yearly.map((entry) => entry.entry_date), ['2024-02-29', '2025-02-28', '2026-02-28']);
+});
+
+test('normalizes and expands monthly recurring entries on multiple days', () => {
+  assert.deepEqual(normalize_monthly_days([15, '1', 15]), [1, 15]);
+  assert.throws(() => normalize_monthly_days([]));
+  assert.throws(() => normalize_monthly_days([0, 32]));
+
+  const twice_monthly = expand_recurring_template({
+    id: 'twice-monthly',
+    user_id: 'default',
+    description: 'Investment',
+    start_date: '2026-06-10',
+    end_date: '2026-08-15',
+    frequency: 'monthly',
+    interval: 1,
+    monthly_days: [1, 15],
+    amount_cents: 10000,
+    entry_kind: 'expense',
+    bank_account_id: 'bank',
+    offset_account_id: 'expense',
+    is_archived: 0,
+  }, { start_date: '2026-06-01', end_date: '2026-08-31' });
+  assert.deepEqual(twice_monthly.map((entry) => entry.entry_date), [
+    '2026-06-15',
+    '2026-07-01',
+    '2026-07-15',
+    '2026-08-01',
+    '2026-08-15',
+  ]);
+
+  const clamped = expand_recurring_template({
+    id: 'clamped',
+    user_id: 'default',
+    description: 'Month end',
+    start_date: '2026-01-30',
+    frequency: 'monthly',
+    interval: 1,
+    monthly_days: [30, 31],
+    amount_cents: 10000,
+    entry_kind: 'expense',
+    bank_account_id: 'bank',
+    offset_account_id: 'expense',
+    is_archived: 0,
+  }, { start_date: '2026-01-01', end_date: '2026-03-31' });
+  assert.deepEqual(clamped.map((entry) => entry.entry_date), [
+    '2026-01-30',
+    '2026-01-31',
+    '2026-02-28',
+    '2026-03-30',
+    '2026-03-31',
+  ]);
+
+  const skipped = expand_recurring_template({
+    id: 'skipped',
+    user_id: 'default',
+    description: 'Twice monthly',
+    start_date: '2026-06-01',
+    frequency: 'monthly',
+    interval: 1,
+    monthly_days: [1, 15],
+    amount_cents: 10000,
+    entry_kind: 'expense',
+    bank_account_id: 'bank',
+    offset_account_id: 'expense',
+    is_archived: 0,
+  }, { start_date: '2026-06-01', end_date: '2026-06-30', skips: new Set(['2026-06-15']) });
+  assert.deepEqual(skipped.map((entry) => entry.entry_date), ['2026-06-01']);
+});
+
+test('monthly recurring templates with multiple days persist and affect projections', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '1000.00',
+    is_default_bank_account: true,
+  });
+  const template = await create_recurring_template(db, 'default', {
+    id: 'investment',
+    description: 'Investment',
+    start_date: '2026-06-01',
+    frequency: 'monthly',
+    monthly_days: [15, 1],
+    entry_kind: 'expense',
+    amount: '100.00',
+    bank_account_id: 'checking',
+  });
+  assert.deepEqual(template.monthly_days, [1, 15]);
+  await set_recurring_skip(db, 'default', template.id, '2026-06-15', true);
+
+  const entries = await list_finance_entries(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-07-15',
+  });
+  assert.deepEqual(entries.filter((entry) => entry.is_recurring).map((entry) => entry.entry_date), [
+    '2026-06-01',
+    '2026-07-01',
+    '2026-07-15',
+  ]);
+
+  const projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-07-15',
+    account_id: 'checking',
+  });
+  assert.deepEqual(projection.balances.filter((row) => ['2026-06-01', '2026-06-15', '2026-07-01', '2026-07-15'].includes(row.date)).map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-01', 90000],
+    ['2026-06-15', 90000],
+    ['2026-07-01', 80000],
+    ['2026-07-15', 70000],
+  ]);
 });
 
 test('projected balances include initial balance, one-offs, recurring, and skips', async () => {
