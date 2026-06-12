@@ -167,6 +167,18 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('update finance_accounts set is_bank_account = 1')) {
+      const [updated_at, user_id, account_id] = this.values;
+      const account = this.db.finance_accounts.get(account_id);
+      if (account && account.user_id === user_id) {
+        account.is_bank_account = 1;
+        account.is_default_bank_account = 1;
+        account.is_archived = 0;
+        account.is_system = 1;
+        account.updated_at = updated_at;
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('insert into finance_journal_entries')) {
       this.db.finance_journal_entries.set(this.values[0], {
         id: this.values[0],
@@ -401,6 +413,15 @@ class FakeStatement {
         .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
       return rows[0] || null;
     }
+    if (normalized.includes('from finance_journal_lines') && normalized.includes('where account_id = ?1')) {
+      const [account_id] = this.values;
+      return [...this.db.finance_journal_lines.values()].find((line) => line.account_id === account_id) || null;
+    }
+    if (normalized.includes('from finance_recurring_templates') && normalized.includes('where bank_account_id = ?1 or offset_account_id = ?1')) {
+      const [account_id] = this.values;
+      return [...this.db.finance_recurring_templates.values()]
+        .find((template) => template.bank_account_id === account_id || template.offset_account_id === account_id) || null;
+    }
     if (normalized.includes('from finance_journal_entries') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, entry_id] = this.values;
       const entry = this.db.finance_journal_entries.get(entry_id);
@@ -450,6 +471,7 @@ class FakeStatement {
       const [user_id, include_archived] = this.values;
       const rows = [...this.db.finance_accounts.values()]
         .filter((account) => account.user_id === user_id)
+        .filter((account) => !normalized.includes('is_bank_account = 1') || Number(account.is_bank_account || 0) === 1)
         .filter((account) => Number(include_archived || 0) === 1 || Number(account.is_archived || 0) === 0);
       return { results: sort_finance_accounts(rows) };
     }

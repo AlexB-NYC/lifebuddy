@@ -119,3 +119,67 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
     ['2026-06-05', 8000],
   ]);
 });
+
+test('finance balances endpoint uses current default account and calendar display shape', async () => {
+  const db = new FakeD1();
+  await listAccounts({ request: request('/api/finance/accounts'), env: env(db) });
+  const account_response = await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '500.00',
+    }),
+    env: env(db),
+  });
+  const account_body = await account_response.json();
+  assert.equal(account_body.data.is_default_bank_account, 1);
+
+  const accounts_response = await listAccounts({ request: request('/api/finance/accounts'), env: env(db) });
+  const accounts_body = await accounts_response.json();
+  const active_banks = accounts_body.data.filter((account) => account.is_bank_account && !account.is_archived);
+  assert.deepEqual(active_banks.map((account) => account.id), ['checking']);
+
+  const initial_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-10&end=2026-06-12'),
+    env: env(db),
+  });
+  const initial_body = await initial_response.json();
+  assert.equal(initial_body.data.account.id, 'checking');
+  assert.deepEqual(initial_body.data.balances.map((row) => [row.date, row.balance, row.balance_cents]), [
+    ['2026-06-10', '$500.00', 50000],
+    ['2026-06-11', '$500.00', 50000],
+    ['2026-06-12', '$500.00', 50000],
+  ]);
+
+  await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '5.00',
+      entry_date: '2026-06-11',
+      description: 'pizza',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'income',
+      amount: '100.00',
+      entry_date: '2026-06-12',
+      description: 'refund',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+
+  const changed_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-10&end=2026-06-12'),
+    env: env(db),
+  });
+  const changed_body = await changed_response.json();
+  assert.deepEqual(changed_body.data.balances.map((row) => [row.date, row.balance]), [
+    ['2026-06-10', '$500.00'],
+    ['2026-06-11', '$495.00'],
+    ['2026-06-12', '$595.00'],
+  ]);
+});
