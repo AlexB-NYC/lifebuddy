@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { onRequestGet as list_employers, onRequestPost as create_employer } from '../functions/api/work/employers/index.js';
+import { onRequestPatch as patch_employer } from '../functions/api/work/employers/[id].js';
 import { onRequestGet as list_shifts, onRequestPost as create_shift } from '../functions/api/work/shifts/index.js';
+import { onRequestPatch as patch_shift } from '../functions/api/work/shifts/[id].js';
 import { onRequestPost as set_shift_skip } from '../functions/api/work/shifts/[id]/skips.js';
 import { FakeD1 } from './fake_d1.mjs';
 
@@ -10,9 +12,9 @@ function env(db) {
   return { DB: db, DEFAULT_USER_ID: 'test-user' };
 }
 
-function request(path, body = null) {
+function request(path, body = null, method = 'POST') {
   return new Request(`https://example.com${path}`, body ? {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   } : undefined);
@@ -102,4 +104,93 @@ test('work shift API creates schedules, lists occurrences, and skips one occurre
   });
   const after_body = await json(after_skip);
   assert.equal(after_body.data.occurrences.some((occurrence) => occurrence.date === '2026-06-15'), false);
+});
+
+test('work PATCH APIs update employers and shifts in place', async () => {
+  const db = new FakeD1();
+  const employer = await make_employer(db);
+  const updated_employer = await patch_employer({
+    request: request('/api/work/employers/employer-1', {
+      name: 'New ACME',
+      location: 'Healy',
+      notes: 'updated',
+    }, 'PATCH'),
+    params: { id: employer.id },
+    env: env(db),
+  });
+  const employer_body = await json(updated_employer);
+
+  assert.equal(updated_employer.status, 200);
+  assert.equal(employer_body.data.name, 'New ACME');
+  assert.equal(db.work_employers.size, 1);
+
+  await create_shift({
+    request: request('/api/work/shifts', {
+      id: 'shift-1',
+      employer_id: employer.id,
+      title: 'Warehouse',
+      start_date: '2026-06-01',
+      end_date: '2026-06-30',
+      start_time: '08:00',
+      end_time: '16:00',
+      weekdays: [1],
+    }),
+    env: env(db),
+  });
+  const updated_shift = await patch_shift({
+    request: request('/api/work/shifts/shift-1', {
+      title: 'Evening',
+      start_time: '12:30',
+      end_time: '20:45',
+      weekdays: [2, 4],
+    }, 'PATCH'),
+    params: { id: 'shift-1' },
+    env: env(db),
+  });
+  const shift_body = await json(updated_shift);
+
+  assert.equal(updated_shift.status, 200);
+  assert.equal(shift_body.data.title, 'Evening');
+  assert.equal(shift_body.data.start_time, '12:30');
+  assert.deepEqual(shift_body.data.weekdays, [2, 4]);
+  assert.equal(db.work_shift_templates.size, 1);
+});
+
+test('work PATCH APIs reject invalid edit payloads', async () => {
+  const db = new FakeD1();
+  const employer = await make_employer(db);
+  await create_shift({
+    request: request('/api/work/shifts', {
+      id: 'shift-1',
+      employer_id: employer.id,
+      start_date: '2026-06-01',
+      end_date: '2026-06-30',
+      start_time: '08:00',
+      end_time: '16:00',
+      weekdays: [1],
+    }),
+    env: env(db),
+  });
+
+  const bad_name = await patch_employer({
+    request: request('/api/work/employers/employer-1', { name: '' }, 'PATCH'),
+    params: { id: employer.id },
+    env: env(db),
+  });
+  assert.equal(bad_name.status, 400);
+
+  for (const payload of [
+    { start_date: 'bad' },
+    { start_time: '8am' },
+    { weekdays: [] },
+    { employer_id: 'missing' },
+    { start_date: '2026-07-01', end_date: '2026-06-01' },
+  ]) {
+    const response = await patch_shift({
+      request: request('/api/work/shifts/shift-1', payload, 'PATCH'),
+      params: { id: 'shift-1' },
+      env: env(db),
+    });
+    assert.equal(response.status, 400);
+  }
 });

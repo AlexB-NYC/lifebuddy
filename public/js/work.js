@@ -100,6 +100,8 @@ export function create_work_store() {
     initialized: false,
     start_date: null,
     end_date: null,
+    editing_employer_id: null,
+    editing_shift_id: null,
   };
   set_default_ranges(store);
   return store;
@@ -143,6 +145,7 @@ function render_employers(store) {
         ${employer.notes ? `<span>${escape_html(employer.notes)}</span>` : ''}
       </div>
       <div class="finance-account__actions">
+        <button class="btn-subtle" type="button" data-work-edit-employer="${escape_html(employer.id)}">Edit</button>
         <button class="btn-subtle btn-danger" type="button" data-work-delete-employer="${escape_html(employer.id)}">Archive</button>
       </div>
     `;
@@ -187,7 +190,10 @@ function render_shifts(store) {
         <span>${escape_html(template.start_time)}-${escape_html(template.end_time)} ${escape_html(weekday_text(template))}</span>
       </summary>
       <div class="work-occurrences finance-occurrences"></div>
-      <button class="btn-subtle btn-danger" type="button" data-work-delete-shift="${escape_html(template.id)}">Archive shift</button>
+      <div class="work-shift__actions">
+        <button class="btn-subtle" type="button" data-work-edit-shift="${escape_html(template.id)}">Edit shift</button>
+        <button class="btn-subtle btn-danger" type="button" data-work-delete-shift="${escape_html(template.id)}">Archive shift</button>
+      </div>
     `;
     const occurrence_box = item.querySelector('.work-occurrences');
     if (!occurrences.length) {
@@ -241,6 +247,46 @@ function selected_weekdays(form) {
   return [...form.querySelectorAll('[name="weekdays"]:checked')].map((input) => Number(input.value));
 }
 
+function set_form_value(form, name, value) {
+  const field = form?.elements?.[name];
+  if (field) field.value = value ?? '';
+}
+
+function set_weekday_selection(form, weekdays = []) {
+  const selected = new Set(normalize_work_weekdays_input(weekdays));
+  form?.querySelectorAll('[name="weekdays"]').forEach((input) => {
+    input.checked = selected.has(Number(input.value));
+  });
+  sync_weekday_picker_state();
+}
+
+function employer_by_id(store, employer_id) {
+  return store.employers.find((employer) => employer.id === employer_id) || null;
+}
+
+function shift_by_id(store, shift_id) {
+  return store.templates.find((template) => template.id === shift_id) || null;
+}
+
+function set_employer_form_mode(store, employer = null) {
+  const form = document.getElementById('work-employer-form');
+  if (!form) return;
+  const title = document.getElementById('work-employer-form-title');
+  const submit = document.getElementById('work-employer-submit');
+  const cancel = document.getElementById('work-employer-cancel');
+  store.editing_employer_id = employer?.id || null;
+  if (title) title.textContent = employer ? 'Edit Employer' : 'Add Employer';
+  if (submit) submit.textContent = employer ? 'Save Employer' : 'Add Employer';
+  if (cancel) cancel.hidden = !employer;
+  form.dataset.mode = employer ? 'edit' : 'add';
+  form.reset();
+  if (!employer) return;
+  set_form_value(form, 'name', employer.name);
+  set_form_value(form, 'location', employer.location);
+  set_form_value(form, 'notes', employer.notes);
+  form.querySelector('[name="name"]')?.focus();
+}
+
 function prepare_shift_form() {
   const form = document.getElementById('work-shift-form');
   if (!form) return;
@@ -250,6 +296,45 @@ function prepare_shift_form() {
   if (start_date && !start_date.value) start_date.value = today_string();
   if (start_time && !start_time.value) start_time.value = '08:00';
   if (end_time && !end_time.value) end_time.value = '16:00';
+}
+
+function set_shift_form_mode(store, template = null) {
+  const form = document.getElementById('work-shift-form');
+  if (!form) return;
+  render_weekday_picker();
+  const title = document.getElementById('work-shift-modal-title');
+  const submit = document.getElementById('work-shift-submit');
+  store.editing_shift_id = template?.id || null;
+  if (title) title.textContent = template ? 'Edit Shift' : 'Add Shift';
+  if (submit) submit.textContent = template ? 'Save Changes' : 'Save Shift';
+  form.dataset.mode = template ? 'edit' : 'add';
+  form.reset();
+  if (!template) {
+    set_weekday_selection(form, []);
+    prepare_shift_form();
+    return;
+  }
+  set_form_value(form, 'employer_id', template.employer_id);
+  set_form_value(form, 'title', template.title);
+  set_form_value(form, 'start_date', template.start_date);
+  set_form_value(form, 'end_date', template.end_date);
+  set_form_value(form, 'start_time', template.start_time);
+  set_form_value(form, 'end_time', template.end_time);
+  set_form_value(form, 'notes', template.notes);
+  set_weekday_selection(form, template.weekdays);
+}
+
+function work_shift_payload(form) {
+  return {
+    employer_id: clean_form_value(form, 'employer_id'),
+    title: clean_form_value(form, 'title') || null,
+    start_date: clean_form_value(form, 'start_date'),
+    end_date: clean_form_value(form, 'end_date') || null,
+    start_time: clean_form_value(form, 'start_time'),
+    end_time: clean_form_value(form, 'end_time'),
+    weekdays: selected_weekdays(form),
+    notes: clean_form_value(form, 'notes') || null,
+  };
 }
 
 export function wire_work_controls(store, refresh) {
@@ -264,7 +349,6 @@ export function wire_work_controls(store, refresh) {
   const range_end = document.getElementById('work-range-end');
   const shift_modal_controller = setup_modal({
     modal: shift_modal,
-    open_button: open_shift_modal_button,
     close_button: close_shift_modal_button,
     cancel_button: cancel_shift_modal_button,
     form: shift_form,
@@ -272,13 +356,22 @@ export function wire_work_controls(store, refresh) {
     return_focus_to: open_shift_modal_button,
     on_open: () => {
       set_shift_message('');
-      prepare_shift_form();
+      if (!store.editing_shift_id) set_shift_form_mode(store, null);
     },
-    on_close: () => set_shift_message(''),
+    on_close: () => {
+      set_shift_message('');
+      set_shift_form_mode(store, null);
+    },
   });
 
   render_weekday_picker();
   sync_weekday_picker_state();
+  set_employer_form_mode(store, null);
+
+  open_shift_modal_button?.addEventListener('click', () => {
+    set_shift_form_mode(store, null);
+    shift_modal_controller?.open();
+  });
 
   refresh_button?.addEventListener('click', async () => {
     store.start_date = range_start?.value || store.start_date;
@@ -290,47 +383,61 @@ export function wire_work_controls(store, refresh) {
     event.preventDefault();
     set_status('Saving employer...');
     try {
-      await work_api.employers.create({
+      const payload = {
         name: clean_form_value(employer_form, 'name'),
         location: clean_form_value(employer_form, 'location') || null,
         notes: clean_form_value(employer_form, 'notes') || null,
-      });
-      employer_form.reset();
-      const details = employer_form.closest('details');
-      if (details) details.open = false;
+      };
+      const was_edit = !!store.editing_employer_id;
+      if (store.editing_employer_id) await work_api.employers.update(store.editing_employer_id, payload);
+      else await work_api.employers.create(payload);
+      set_employer_form_mode(store, null);
       await refresh();
-      set_status('Employer saved.');
+      set_status(was_edit ? 'Employer updated.' : 'Employer saved.');
     } catch (error) {
       set_status(error.message);
     }
+  });
+
+  document.getElementById('work-employer-cancel')?.addEventListener('click', () => {
+    set_employer_form_mode(store, null);
+    set_status('');
   });
 
   shift_form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     set_shift_message('Saving work shift...');
     try {
-      await work_api.shifts.create({
-        employer_id: clean_form_value(shift_form, 'employer_id'),
-        title: clean_form_value(shift_form, 'title') || null,
-        start_date: clean_form_value(shift_form, 'start_date'),
-        end_date: clean_form_value(shift_form, 'end_date') || null,
-        start_time: clean_form_value(shift_form, 'start_time'),
-        end_time: clean_form_value(shift_form, 'end_time'),
-        weekdays: selected_weekdays(shift_form),
-        notes: clean_form_value(shift_form, 'notes') || null,
-      });
-      shift_form.reset();
+      const payload = work_shift_payload(shift_form);
+      const was_edit = !!store.editing_shift_id;
+      if (store.editing_shift_id) await work_api.shifts.update(store.editing_shift_id, payload);
+      else await work_api.shifts.create(payload);
       shift_modal_controller?.close();
       await refresh();
-      set_status('Work shift saved.');
+      set_status(was_edit ? 'Work shift updated.' : 'Work shift saved.');
     } catch (error) {
       set_shift_message(error.message);
     }
   });
 
   document.addEventListener('click', async (event) => {
+    const edit_employer_id = event.target.closest('[data-work-edit-employer]')?.dataset.workEditEmployer;
+    const edit_shift_id = event.target.closest('[data-work-edit-shift]')?.dataset.workEditShift;
     const delete_employer_id = event.target.closest('[data-work-delete-employer]')?.dataset.workDeleteEmployer;
     const delete_shift_id = event.target.closest('[data-work-delete-shift]')?.dataset.workDeleteShift;
+    if (edit_employer_id) {
+      const employer = employer_by_id(store, edit_employer_id);
+      if (employer) set_employer_form_mode(store, employer);
+      return;
+    }
+    if (edit_shift_id) {
+      const template = shift_by_id(store, edit_shift_id);
+      if (template) {
+        set_shift_form_mode(store, template);
+        shift_modal_controller?.open();
+      }
+      return;
+    }
     if (!delete_employer_id && !delete_shift_id) return;
     try {
       if (delete_employer_id) await work_api.employers.delete(delete_employer_id);
