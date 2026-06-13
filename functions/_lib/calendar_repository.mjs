@@ -1,6 +1,7 @@
 import { list_todos_for_calendar } from './todo_repository.mjs';
 import { daily_finance_totals } from './finance_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { list_work_shift_occurrences } from './work_repository.mjs';
 
 export const DEFAULT_CALENDAR_LOCATION = 'Home';
 const CALENDAR_FIELDS = 'id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at';
@@ -25,6 +26,7 @@ function normalize_calendar_day(row) {
     finance: null,
     entries: [],
     todos: [],
+    work_shifts: [],
   };
 }
 
@@ -84,6 +86,7 @@ function ensure_day(map, date, user_id) {
       finance: null,
       entries: [],
       todos: [],
+      work_shifts: [],
     });
   }
   return map.get(date);
@@ -151,16 +154,18 @@ async function inherited_location_at_range_start(db, { user_id, start_date }) {
 }
 
 export async function list_calendar_range(db, { user_id, start_date, end_date }) {
-  const [days, entries, todos, finance_totals] = await Promise.all([
+  const [days, entries, todos, work_shifts, finance_totals] = await Promise.all([
     list_calendar_days(db, { user_id, start_date, end_date }),
     list_calendar_entries(db, { user_id, start_date, end_date }),
     list_todos_for_calendar(db, { user_id, start_date, end_date }),
+    list_work_shift_occurrences(db, { user_id, start_date, end_date }),
     daily_finance_totals(db, { user_id, start_date, end_date }),
   ]);
 
   const by_date = new Map(days.map((day) => [day.date, day]));
   for (const entry of entries) ensure_day(by_date, entry.date, user_id).entries.push(entry);
   for (const todo of todos) ensure_day(by_date, todo.calendar_date, user_id).todos.push(todo);
+  for (const shift of work_shifts) ensure_day(by_date, shift.date, user_id).work_shifts.push(shift);
   for (const [date, finance] of finance_totals.entries()) ensure_day(by_date, date, user_id).finance = finance;
 
   let current_location = await inherited_location_at_range_start(db, { user_id, start_date });
@@ -202,6 +207,7 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
     finance: null,
     entries: [],
     todos: [],
+    work_shifts: [],
   };
 }
 

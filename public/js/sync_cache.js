@@ -1,9 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 1;
+export const CACHE_SCHEMA_VERSION = 2;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v1.meta',
-  todos: 'lifebuddy.cache.v1.todos',
-  calendar: 'lifebuddy.cache.v1.calendar',
-  finances: 'lifebuddy.cache.v1.finances',
+  meta: 'lifebuddy.cache.v2.meta',
+  todos: 'lifebuddy.cache.v2.todos',
+  calendar: 'lifebuddy.cache.v2.calendar',
+  finances: 'lifebuddy.cache.v2.finances',
+  work: 'lifebuddy.cache.v2.work',
 };
 
 function safe_parse(value) {
@@ -51,6 +52,7 @@ function empty_cache(meta = {}) {
     todos: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
     finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { range: null, employers: [], templates: [], occurrences: [] },
   };
 }
 
@@ -60,12 +62,14 @@ export function read_lifebuddy_cache(storage = globalThis.localStorage) {
   const todos = safe_parse(safe_get(storage, CACHE_KEYS.todos));
   const calendar = safe_parse(safe_get(storage, CACHE_KEYS.calendar));
   const finances = safe_parse(safe_get(storage, CACHE_KEYS.finances));
-  if (!todos || !calendar || !finances) return null;
+  const work = safe_parse(safe_get(storage, CACHE_KEYS.work));
+  if (!todos || !calendar || !finances || !work) return null;
   return {
     meta,
     todos,
     calendar,
     finances,
+    work,
   };
 }
 
@@ -85,6 +89,7 @@ export function write_lifebuddy_cache(cache, storage = globalThis.localStorage) 
     safe_set(storage, CACHE_KEYS.todos, JSON.stringify(normalized.todos || { items: [] })),
     safe_set(storage, CACHE_KEYS.calendar, JSON.stringify(normalized.calendar || empty_cache().calendar)),
     safe_set(storage, CACHE_KEYS.finances, JSON.stringify(normalized.finances || empty_cache().finances)),
+    safe_set(storage, CACHE_KEYS.work, JSON.stringify(normalized.work || empty_cache().work)),
   ];
   return writes.every(Boolean);
 }
@@ -111,11 +116,17 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
     recurring: snapshots.finances?.recurring || [],
     balances: snapshots.finances?.balances || [],
   };
+  cache.work = {
+    range: snapshots.work?.range || null,
+    employers: snapshots.work?.employers || [],
+    templates: snapshots.work?.templates || [],
+    occurrences: snapshots.work?.occurrences || [],
+  };
   cache.calendar.finance_balances_by_date = Object.fromEntries(cache.finances.balances.map((balance) => [balance.date, balance]));
   return cache;
 }
 
-export function cache_from_stores({ todo_store, calendar_store, finance_store, meta = {} }) {
+export function cache_from_stores({ todo_store, calendar_store, finance_store, work_store, meta = {} }) {
   const cache = empty_cache(meta);
   cache.todos.items = todo_store?.items || [];
   cache.calendar.days_by_date = Object.fromEntries(calendar_store?.day_data_by_date || []);
@@ -130,6 +141,15 @@ export function cache_from_stores({ todo_store, calendar_store, finance_store, m
     entries: finance_store?.entries || [],
     recurring: finance_store?.recurring || [],
     balances: finance_store?.balances || [],
+  };
+  cache.work = {
+    range: {
+      start_date: work_store?.start_date || null,
+      end_date: work_store?.end_date || null,
+    },
+    employers: work_store?.employers || [],
+    templates: work_store?.templates || [],
+    occurrences: work_store?.occurrences || [],
   };
   return cache;
 }
@@ -153,7 +173,7 @@ function scope_modules(change) {
 
 export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
   const next = cache ? structuredClone(cache) : empty_cache();
-  const dirty = { todos: false, calendar: false, finances: false, full_resync: false };
+  const dirty = { todos: false, calendar: false, finances: false, work: false, full_resync: false };
   if (sync_meta.requires_full_resync) {
     dirty.full_resync = true;
     return { cache: next, dirty };
@@ -164,6 +184,7 @@ export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
     if (modules.has('todos')) dirty.todos = true;
     if (modules.has('calendar')) dirty.calendar = true;
     if (modules.has('finances')) dirty.finances = true;
+    if (modules.has('work')) dirty.work = true;
 
     if (change.entity_type === 'todo') {
       if (change.operation === 'delete' || change.operation === 'archive') {
@@ -177,6 +198,24 @@ export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
       dirty.calendar = true;
     } else if (change.entity_type?.startsWith('finance_')) {
       dirty.finances = true;
+      dirty.calendar = true;
+    } else if (change.entity_type === 'work_employer') {
+      dirty.work = true;
+      if (change.operation === 'delete' || change.operation === 'archive') {
+        next.work.employers = remove_by_id(next.work.employers, change.entity_id);
+      } else if (change.record) {
+        next.work.employers = upsert_by_id(next.work.employers, change.record);
+      }
+    } else if (change.entity_type === 'work_shift_template') {
+      dirty.work = true;
+      dirty.calendar = true;
+      if (change.operation === 'delete' || change.operation === 'archive') {
+        next.work.templates = remove_by_id(next.work.templates, change.entity_id);
+      } else if (change.record) {
+        next.work.templates = upsert_by_id(next.work.templates, change.record);
+      }
+    } else if (change.entity_type === 'work_shift_skip') {
+      dirty.work = true;
       dirty.calendar = true;
     }
     next.meta.last_change_id = Math.max(Number(next.meta.last_change_id || 0), Number(change.id || 0));

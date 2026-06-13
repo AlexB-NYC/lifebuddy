@@ -27,6 +27,7 @@
       <nav class="nav" aria-label="Main modules">
         <button class="nav__item" type="button" data-view-target="todos-view">To-Dos</button>
         <button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar</button>
+        <button class="nav__item" type="button" data-view-target="work-view">Work</button>
         <button class="nav__item" type="button" data-view-target="finances-view">Finances</button>
         <button class="nav__item" type="button" disabled>Nutrition</button>
         <button class="nav__item" type="button" disabled>Project Manager</button>
@@ -72,6 +73,52 @@
         </div>
         <div id="calendar-status" class="todo-states" aria-live="polite"></div>
         <div id="calendar-container" class="calendar-container" aria-label="Calendar"></div>
+      </section>
+
+      <section class="work-panel card app-view" id="work-view" aria-labelledby="work-panel-title" hidden>
+        <div class="work-panel__head">
+          <div>
+            <h3 id="work-panel-title">Work</h3>
+            <p class="work-panel__subtitle">Employers, recurring shift schedules, and skipped occurrences.</p>
+          </div>
+          <div class="work-panel__actions">
+            <div class="work-range">
+              <label>Start <input type="date" id="work-range-start"></label>
+              <label>End <input type="date" id="work-range-end"></label>
+              <button class="btn-subtle" type="button" id="work-refresh">Refresh</button>
+            </div>
+            <button class="btn-primary work-add-shift-button" type="button" id="open-work-shift-modal">
+              <span aria-hidden="true">+</span>
+              Add Shift
+            </button>
+          </div>
+        </div>
+
+        <div class="todo-states" id="work-status" aria-live="polite"></div>
+
+        <div class="work-grid">
+          <section class="work-card work-card--wide" aria-labelledby="work-shifts-title">
+            <div class="work-card__head">
+              <h4 id="work-shifts-title">Shift Schedules</h4>
+            </div>
+            <div id="work-shift-list" class="work-shift-list"></div>
+          </section>
+
+          <section class="work-card work-card--wide" aria-labelledby="work-employers-title">
+            <div class="work-card__head">
+              <h4 id="work-employers-title">Employers</h4>
+            </div>
+            <div id="work-employer-list" class="work-employer-list"></div>
+            <form id="work-employer-form" class="work-form" novalidate>
+              <div class="todo-form__row">
+                <label>Name <input name="name" required maxlength="160" placeholder="ACME"></label>
+                <label>Location <input name="location" maxlength="160" placeholder="Optional"></label>
+              </div>
+              <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
+              <button class="btn-primary" type="submit">Add Employer</button>
+            </form>
+          </section>
+        </div>
       </section>
 
       <section class="finance-panel card app-view" id="finances-view" aria-labelledby="finance-panel-title" hidden>
@@ -218,6 +265,40 @@
               <button class="btn-primary" type="submit">Save Entry</button>
             </div>
             <p class="form-message" id="finance-entry-form-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="work-shift-modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="work-shift-modal-title">
+          <div class="modal-card__head">
+            <h3 id="work-shift-modal-title">Add Shift</h3>
+            <button class="modal-close" type="button" id="close-work-shift-modal" aria-label="Close add work shift dialog">x</button>
+          </div>
+
+          <form id="work-shift-form" class="work-form work-form--modal" novalidate>
+            <div class="todo-form__row">
+              <label>Employer <select name="employer_id" id="work-shift-employer" required></select></label>
+              <label>Title / role <input name="title" maxlength="160" placeholder="Warehouse"></label>
+            </div>
+            <div class="todo-form__row">
+              <label>Start date <input type="date" name="start_date" required></label>
+              <label>End date <input type="date" name="end_date"></label>
+            </div>
+            <div class="todo-form__row">
+              <label>Start time <input type="time" name="start_time" required></label>
+              <label>End time <input type="time" name="end_time" required></label>
+            </div>
+            <div class="work-weekdays-field">
+              <span>Weekdays</span>
+              <div class="work-weekdays" id="work-weekdays" aria-label="Weekdays"></div>
+            </div>
+            <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-work-shift-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Save Shift</button>
+            </div>
+            <p class="form-message" id="work-shift-form-message" aria-live="polite"></p>
           </form>
         </div>
       </div>

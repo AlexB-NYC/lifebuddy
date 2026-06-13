@@ -9,6 +9,7 @@ import {
 } from '../../_lib/finance_repository.mjs';
 import { has_db, list_todos } from '../../_lib/todo_repository.mjs';
 import { latest_sync_cursor, list_sync_changes } from '../../_lib/sync_repository.mjs';
+import { list_work_employers, list_work_shift_occurrences, list_work_shift_templates } from '../../_lib/work_repository.mjs';
 
 const SYNC_LIMIT = 500;
 
@@ -55,7 +56,8 @@ function range_from_params(url, prefix, fallback = default_range()) {
 async function bootstrap_payload(db, current_user_id, url) {
   const calendar_range = range_from_params(url, 'calendar');
   const finance_range = range_from_params(url, 'finance');
-  const [todos, calendar_days, accounts, entries, recurring, balances, cursor] = await Promise.all([
+  const work_range = range_from_params(url, 'work', calendar_range);
+  const [todos, calendar_days, accounts, entries, recurring, balances, employers, work_templates, work_occurrences, cursor] = await Promise.all([
     list_todos(db, { user_id: current_user_id }),
     list_calendar_range(db, {
       user_id: current_user_id,
@@ -74,13 +76,20 @@ async function bootstrap_payload(db, current_user_id, url) {
       start_date: finance_range.start,
       end_date: finance_range.end,
     }),
+    list_work_employers(db, current_user_id),
+    list_work_shift_templates(db, current_user_id),
+    list_work_shift_occurrences(db, {
+      user_id: current_user_id,
+      start_date: work_range.start,
+      end_date: work_range.end,
+    }),
     latest_sync_cursor(db, current_user_id),
   ]);
 
   return {
     server_time: new Date().toISOString(),
     ...cursor,
-    cache_schema_version: 1,
+    cache_schema_version: 2,
     snapshots: {
       todos: todos.filter((todo) => todo.status !== 'cancelled'),
       calendar: {
@@ -96,6 +105,15 @@ async function bootstrap_payload(db, current_user_id, url) {
         entries,
         recurring,
         balances: balances.balances || [],
+      },
+      work: {
+        range: {
+          start_date: work_range.start,
+          end_date: work_range.end,
+        },
+        employers,
+        templates: work_templates,
+        occurrences: work_occurrences,
       },
     },
   };

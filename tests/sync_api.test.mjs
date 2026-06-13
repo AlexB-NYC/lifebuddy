@@ -7,6 +7,7 @@ import { onRequestGet } from '../functions/api/sync/index.js';
 import { create_finance_account, create_simple_finance_entry } from '../functions/_lib/finance_repository.mjs';
 import { record_sync_change } from '../functions/_lib/sync_repository.mjs';
 import { create_todo } from '../functions/_lib/todo_repository.mjs';
+import { create_work_employer, create_work_shift_template } from '../functions/_lib/work_repository.mjs';
 
 function env(db) {
   return {
@@ -128,16 +129,30 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
     description: 'pizza',
     bank_account_id: 'checking',
   });
+  const employer = await create_work_employer(db, 'test-user', {
+    id: 'employer-1',
+    name: 'ACME',
+  });
+  await create_work_shift_template(db, 'test-user', {
+    id: 'shift-1',
+    employer_id: employer.id,
+    title: 'Warehouse',
+    start_date: '2026-06-01',
+    end_date: '2026-06-30',
+    start_time: '08:00',
+    end_time: '16:00',
+    weekdays: [1],
+  });
 
   const response = await onRequestGet({
-    request: request('/api/sync?bootstrap=1&calendar_start=2026-06-01&calendar_end=2026-06-30&finance_start=2026-06-01&finance_end=2026-06-30'),
+    request: request('/api/sync?bootstrap=1&calendar_start=2026-06-01&calendar_end=2026-06-30&finance_start=2026-06-01&finance_end=2026-06-30&work_start=2026-06-01&work_end=2026-06-30'),
     env: env(db),
   });
   const body = await response.json();
 
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.data.cache_schema_version, 1);
+  assert.equal(body.data.cache_schema_version, 2);
   assert.equal(body.data.latest_change_id > 0, true);
   assert.deepEqual(body.data.snapshots.todos.map((todo) => todo.title), ['Pack gear']);
   assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
@@ -145,4 +160,7 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
   assert.equal(body.data.snapshots.finances.accounts.some((account) => account.id === 'checking'), true);
   assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
   assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
+  assert.equal(body.data.snapshots.work.employers[0].name, 'ACME');
+  assert.equal(body.data.snapshots.work.templates[0].title, 'Warehouse');
+  assert.equal(body.data.snapshots.work.occurrences.some((occurrence) => occurrence.date === '2026-06-01'), true);
 });

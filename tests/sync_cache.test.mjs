@@ -36,6 +36,7 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
     todos: { items: [{ id: 'todo-1', title: 'Pack gear' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: ['2026-06'] },
     finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { range: null, employers: [], templates: [], occurrences: [] },
   };
 
   assert.equal(write_lifebuddy_cache(cache, storage), true);
@@ -46,6 +47,7 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
   assert.deepEqual(stored.todos, cache.todos);
   assert.deepEqual(stored.calendar, cache.calendar);
   assert.deepEqual(stored.finances, cache.finances);
+  assert.deepEqual(stored.work, cache.work);
 
   storage.setItem(CACHE_KEYS.meta, JSON.stringify({ cache_schema_version: 0 }));
   assert.equal(read_lifebuddy_cache(storage), null);
@@ -65,7 +67,7 @@ test('cache helpers survive localStorage read and write errors', () => {
   };
 
   assert.equal(read_lifebuddy_cache(throwing_storage), null);
-  assert.equal(write_lifebuddy_cache({ meta: {}, todos: {}, calendar: {}, finances: {} }, throwing_storage), false);
+  assert.equal(write_lifebuddy_cache({ meta: {}, todos: {}, calendar: {}, finances: {}, work: {} }, throwing_storage), false);
   assert.doesNotThrow(() => clear_lifebuddy_cache(throwing_storage));
 });
 
@@ -85,6 +87,12 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
         recurring: [],
         balances: [{ date: '2026-06-12', balance: '$500.00', balance_cents: 50000 }],
       },
+      work: {
+        range: { start_date: '2026-06-01', end_date: '2026-06-30' },
+        employers: [{ id: 'employer-1', name: 'ACME' }],
+        templates: [{ id: 'shift-1', employer_id: 'employer-1' }],
+        occurrences: [{ id: 'shift-1:2026-06-12', date: '2026-06-12' }],
+      },
     },
   }, { calendar_loaded_months: ['2026-06'] });
 
@@ -97,6 +105,8 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
     balance_cents: 50000,
   });
   assert.deepEqual(cache.calendar.loaded_months, ['2026-06']);
+  assert.equal(cache.work.employers[0].name, 'ACME');
+  assert.equal(cache.work.occurrences[0].date, '2026-06-12');
 });
 
 test('apply_sync_changes applies todo snapshots and tombstones', () => {
@@ -105,6 +115,7 @@ test('apply_sync_changes applies todo snapshots and tombstones', () => {
     todos: { items: [{ id: 'todo-1', title: 'Old title' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
     finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { range: null, employers: [], templates: [], occurrences: [] },
   };
 
   const updated = apply_sync_changes(initial, [{
@@ -134,6 +145,40 @@ test('apply_sync_changes applies todo snapshots and tombstones', () => {
 
   assert.deepEqual(deleted.cache.todos.items, []);
   assert.equal(deleted.dirty.todos, true);
+});
+
+test('apply_sync_changes applies work snapshots and marks calendar dirty', () => {
+  const result = apply_sync_changes({
+    meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
+    todos: { items: [] },
+    calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
+    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { range: null, employers: [], templates: [], occurrences: [] },
+  }, [
+    {
+      id: 2,
+      entity_type: 'work_employer',
+      entity_id: 'employer-1',
+      operation: 'create',
+      changed_at: '2026-06-12T12:00:00.000Z',
+      record: { id: 'employer-1', name: 'ACME' },
+      scope: { modules: ['work'] },
+    },
+    {
+      id: 3,
+      entity_type: 'work_shift_template',
+      entity_id: 'shift-1',
+      operation: 'create',
+      changed_at: '2026-06-12T12:01:00.000Z',
+      record: { id: 'shift-1', employer_id: 'employer-1' },
+      scope: { modules: ['work', 'calendar'], dirty_from: '2026-06-01' },
+    },
+  ], { latest_change_id: 3 });
+
+  assert.equal(result.dirty.work, true);
+  assert.equal(result.dirty.calendar, true);
+  assert.equal(result.cache.work.employers[0].name, 'ACME');
+  assert.equal(result.cache.work.templates[0].id, 'shift-1');
 });
 
 test('apply_sync_changes marks derived calendar and finance data dirty', () => {

@@ -67,6 +67,46 @@ function sort_finance_entries(entries) {
   ));
 }
 
+function work_employer_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    name: values[2],
+    location: values[3],
+    notes: values[4],
+    is_archived: values[5],
+    created_at: values[6],
+    updated_at: values[7],
+  };
+}
+
+function work_shift_template_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    employer_id: values[2],
+    title: values[3],
+    start_date: values[4],
+    end_date: values[5],
+    start_time: values[6],
+    end_time: values[7],
+    weekdays_json: values[8],
+    notes: values[9],
+    is_archived: values[10],
+    created_at: values[11],
+    updated_at: values[12],
+  };
+}
+
+function join_work_shift(db, template) {
+  const employer = db.work_employers.get(template.employer_id);
+  return {
+    ...template,
+    employer_name: employer?.name || null,
+    employer_location: employer?.location || null,
+  };
+}
+
 class FakeStatement {
   constructor(db, sql) {
     this.db = db;
@@ -134,6 +174,66 @@ class FakeStatement {
         created_at: this.values[12],
         updated_at: this.values[13],
       });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into work_employers')) {
+      this.db.work_employers.set(this.values[0], work_employer_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('update work_employers set name =')) {
+      const [name, location, notes, updated_at, user_id, employer_id] = this.values;
+      const employer = this.db.work_employers.get(employer_id);
+      if (employer && employer.user_id === user_id) {
+        Object.assign(employer, { name, location, notes, updated_at });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update work_employers set is_archived = 1')) {
+      const [updated_at, user_id, employer_id] = this.values;
+      const employer = this.db.work_employers.get(employer_id);
+      if (employer && employer.user_id === user_id) {
+        employer.is_archived = 1;
+        employer.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into work_shift_templates')) {
+      this.db.work_shift_templates.set(this.values[0], work_shift_template_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('update work_shift_templates set employer_id =')) {
+      const [employer_id, title, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at, user_id, shift_id] = this.values;
+      const template = this.db.work_shift_templates.get(shift_id);
+      if (template && template.user_id === user_id) {
+        Object.assign(template, { employer_id, title, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update work_shift_templates set is_archived = 1')) {
+      const [updated_at, user_id, shift_id] = this.values;
+      const template = this.db.work_shift_templates.get(shift_id);
+      if (template && template.user_id === user_id) {
+        template.is_archived = 1;
+        template.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert or ignore into work_shift_skips')) {
+      const key = `${this.values[1]}:${this.values[2]}:${this.values[3]}`;
+      if (!this.db.work_shift_skips.has(key)) {
+        this.db.work_shift_skips.set(key, {
+          id: this.values[0],
+          user_id: this.values[1],
+          shift_template_id: this.values[2],
+          occurrence_date: this.values[3],
+          created_at: this.values[4],
+          updated_at: this.values[5],
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from work_shift_skips')) {
+      this.db.work_shift_skips.delete(`${this.values[0]}:${this.values[1]}:${this.values[2]}`);
       return { success: true };
     }
     if (normalized.startsWith('insert or ignore into finance_accounts')) {
@@ -459,6 +559,16 @@ class FakeStatement {
       const template = this.db.finance_recurring_templates.get(template_id);
       return template?.user_id === user_id ? template : null;
     }
+    if (normalized.includes('from work_employers') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, employer_id] = this.values;
+      const employer = this.db.work_employers.get(employer_id);
+      return employer?.user_id === user_id ? employer : null;
+    }
+    if (normalized.includes('from work_shift_templates') && normalized.includes('where t.user_id = ?1 and t.id = ?2')) {
+      const [user_id, shift_id] = this.values;
+      const template = this.db.work_shift_templates.get(shift_id);
+      return template?.user_id === user_id ? join_work_shift(this.db, template) : null;
+    }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
@@ -531,6 +641,34 @@ class FakeStatement {
       const template_ids = new Set(this.values);
       const rows = [...this.db.finance_recurring_skips.values()]
         .filter((skip) => template_ids.has(skip.recurring_template_id))
+        .sort((left, right) => String(left.occurrence_date).localeCompare(String(right.occurrence_date)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from work_employers')) {
+      const [user_id, include_archived] = this.values;
+      const rows = [...this.db.work_employers.values()]
+        .filter((employer) => employer.user_id === user_id)
+        .filter((employer) => Number(include_archived || 0) === 1 || Number(employer.is_archived || 0) === 0)
+        .sort((left, right) => Number(left.is_archived || 0) - Number(right.is_archived || 0) || String(left.name).localeCompare(String(right.name)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from work_shift_templates')) {
+      const [user_id, include_archived] = this.values;
+      const rows = [...this.db.work_shift_templates.values()]
+        .filter((template) => template.user_id === user_id)
+        .filter((template) => Number(include_archived || 0) === 1 || Number(template.is_archived || 0) === 0)
+        .map((template) => join_work_shift(this.db, template))
+        .sort((left, right) => String(left.start_date).localeCompare(String(right.start_date)) || String(left.start_time).localeCompare(String(right.start_time)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from work_shift_skips')) {
+      const user_id = this.values[0];
+      const template_ids = new Set(this.values.slice(1));
+      const rows = [...this.db.work_shift_skips.values()]
+        .filter((skip) => skip.user_id === user_id && template_ids.has(skip.shift_template_id))
         .sort((left, right) => String(left.occurrence_date).localeCompare(String(right.occurrence_date)));
       return { results: rows };
     }
@@ -615,6 +753,9 @@ export class FakeD1 {
     this.todos = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
+    this.work_employers = new Map();
+    this.work_shift_templates = new Map();
+    this.work_shift_skips = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
     this.finance_journal_lines = new Map();

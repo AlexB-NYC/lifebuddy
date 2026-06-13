@@ -1,0 +1,362 @@
+import { work_api } from './api.js';
+import { setup_modal } from './modal.js';
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function date_string(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function today_string() {
+  return date_string(new Date());
+}
+
+function add_days(date, days) {
+  const [year, month, day] = date.split('-').map(Number);
+  return date_string(new Date(year, month - 1, day + days));
+}
+
+function weekday_for_date(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).getDay();
+}
+
+function escape_html(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function clean_form_value(form, name) {
+  return String(new FormData(form).get(name) || '').trim();
+}
+
+function set_status(message) {
+  const status = document.getElementById('work-status');
+  if (status) status.textContent = message || '';
+}
+
+function set_shift_message(message) {
+  const status = document.getElementById('work-shift-form-message');
+  if (status) status.textContent = message || '';
+}
+
+function set_default_ranges(store) {
+  const today = today_string();
+  const [year, month] = today.split('-');
+  store.start_date = `${year}-${month}-01`;
+  store.end_date = add_days(today, 60);
+}
+
+export function normalize_work_weekdays_input(value) {
+  if (value === undefined || value === null || value === '') return [];
+  let raw = value;
+  if (typeof value === 'string') {
+    try {
+      raw = JSON.parse(value);
+    } catch {
+      raw = value.split(',');
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map(Number).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))]
+    .sort((left, right) => left - right);
+}
+
+export function work_shift_label(shift = {}) {
+  const time = [shift.start_time, shift.end_time].filter(Boolean).join('-');
+  const employer = shift.employer_name || shift.employer?.name || 'Work';
+  return [time, [employer, shift.title].filter(Boolean).join(' - ')].filter(Boolean).join(' ');
+}
+
+export function expand_work_template_for_ui(template, start_date, end_date, limit = 24) {
+  const rows = [];
+  const weekdays = new Set(normalize_work_weekdays_input(template.weekdays));
+  if (!template.start_date || !weekdays.size) return rows;
+  const skips = new Set(template.skips || []);
+  const first = start_date > template.start_date ? start_date : template.start_date;
+  const last = template.end_date && template.end_date < end_date ? template.end_date : end_date;
+  if (first > last) return rows;
+  for (let date = first; date <= last && rows.length < limit; date = add_days(date, 1)) {
+    if (!weekdays.has(weekday_for_date(date))) continue;
+    rows.push({ date, skipped: skips.has(date) });
+  }
+  return rows;
+}
+
+export function create_work_store() {
+  const store = {
+    employers: [],
+    templates: [],
+    occurrences: [],
+    is_loading: false,
+    initialized: false,
+    start_date: null,
+    end_date: null,
+  };
+  set_default_ranges(store);
+  return store;
+}
+
+export async function load_work_data(store) {
+  if (!store.start_date || !store.end_date) set_default_ranges(store);
+  store.is_loading = true;
+  set_status('Loading work...');
+  const [employers, shifts] = await Promise.all([
+    work_api.employers.list(),
+    work_api.shifts.list(store.start_date, store.end_date),
+  ]);
+  store.employers = employers || [];
+  store.templates = shifts?.templates || [];
+  store.occurrences = shifts?.occurrences || [];
+  store.is_loading = false;
+  store.initialized = true;
+  set_status('');
+}
+
+function employer_name(store, employer_id) {
+  return store.employers.find((employer) => employer.id === employer_id)?.name || 'Employer';
+}
+
+function render_employers(store) {
+  const list = document.getElementById('work-employer-list');
+  if (!list) return;
+  if (!store.employers.length) {
+    list.innerHTML = '<p class="finance-empty">No employers yet.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  store.employers.forEach((employer) => {
+    const item = document.createElement('article');
+    item.className = 'work-employer finance-account';
+    item.innerHTML = `
+      <div>
+        <strong>${escape_html(employer.name)}</strong>
+        <span>${escape_html(employer.location || 'No location')}</span>
+        ${employer.notes ? `<span>${escape_html(employer.notes)}</span>` : ''}
+      </div>
+      <div class="finance-account__actions">
+        <button class="btn-subtle btn-danger" type="button" data-work-delete-employer="${escape_html(employer.id)}">Archive</button>
+      </div>
+    `;
+    list.appendChild(item);
+  });
+}
+
+function render_employer_select(store) {
+  const select = document.getElementById('work-shift-employer');
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = '';
+  store.employers.forEach((employer) => {
+    const option = document.createElement('option');
+    option.value = employer.id;
+    option.textContent = employer.name;
+    select.appendChild(option);
+  });
+  select.value = current || select.options[0]?.value || '';
+}
+
+function weekday_text(template) {
+  return normalize_work_weekdays_input(template.weekdays).map((day) => WEEKDAY_LABELS[day]).join(', ');
+}
+
+function render_shifts(store) {
+  const list = document.getElementById('work-shift-list');
+  if (!list) return;
+  if (!store.templates.length) {
+    list.innerHTML = '<p class="finance-empty">No work shift schedules yet.</p>';
+    return;
+  }
+  const window_end = [store.end_date, add_days(store.start_date, 365)].sort().at(-1);
+  list.innerHTML = '';
+  store.templates.forEach((template) => {
+    const occurrences = expand_work_template_for_ui(template, store.start_date, window_end);
+    const item = document.createElement('details');
+    item.className = 'work-shift finance-recurring-item';
+    item.innerHTML = `
+      <summary>
+        <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(template.title || '')}</span>
+        <span>${escape_html(template.start_time)}-${escape_html(template.end_time)} ${escape_html(weekday_text(template))}</span>
+      </summary>
+      <div class="work-occurrences finance-occurrences"></div>
+      <button class="btn-subtle btn-danger" type="button" data-work-delete-shift="${escape_html(template.id)}">Archive shift</button>
+    `;
+    const occurrence_box = item.querySelector('.work-occurrences');
+    if (!occurrences.length) {
+      occurrence_box.innerHTML = '<p class="finance-empty">No scheduled shifts in this window.</p>';
+    } else {
+      occurrences.forEach((occurrence) => {
+        const label = document.createElement('label');
+        label.className = 'finance-occurrence todo-toggle';
+        label.innerHTML = `
+          <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-work-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
+          <span>${escape_html(occurrence.date)}</span>
+        `;
+        occurrence_box.appendChild(label);
+      });
+    }
+    list.appendChild(item);
+  });
+}
+
+function render_weekday_picker() {
+  const target = document.getElementById('work-weekdays');
+  if (!target || target.childElementCount) return;
+  WEEKDAY_LABELS.forEach((label, index) => {
+    const item = document.createElement('label');
+    item.className = 'work-weekday';
+    item.innerHTML = `<input type="checkbox" name="weekdays" value="${index}"><span>${label}</span>`;
+    target.appendChild(item);
+  });
+}
+
+function sync_weekday_picker_state() {
+  document.querySelectorAll('.work-weekday').forEach((label) => {
+    const input = label.querySelector('input');
+    label.classList.toggle('is-selected', !!input?.checked);
+  });
+}
+
+export function render_work(store) {
+  const start = document.getElementById('work-range-start');
+  const end = document.getElementById('work-range-end');
+  if (start && !start.value) start.value = store.start_date;
+  if (end && !end.value) end.value = store.end_date;
+  render_employers(store);
+  render_employer_select(store);
+  render_shifts(store);
+  render_weekday_picker();
+  sync_weekday_picker_state();
+}
+
+function selected_weekdays(form) {
+  return [...form.querySelectorAll('[name="weekdays"]:checked')].map((input) => Number(input.value));
+}
+
+function prepare_shift_form() {
+  const form = document.getElementById('work-shift-form');
+  if (!form) return;
+  const start_date = form.querySelector('[name="start_date"]');
+  const start_time = form.querySelector('[name="start_time"]');
+  const end_time = form.querySelector('[name="end_time"]');
+  if (start_date && !start_date.value) start_date.value = today_string();
+  if (start_time && !start_time.value) start_time.value = '08:00';
+  if (end_time && !end_time.value) end_time.value = '16:00';
+}
+
+export function wire_work_controls(store, refresh) {
+  const employer_form = document.getElementById('work-employer-form');
+  const shift_form = document.getElementById('work-shift-form');
+  const shift_modal = document.getElementById('work-shift-modal');
+  const open_shift_modal_button = document.getElementById('open-work-shift-modal');
+  const close_shift_modal_button = document.getElementById('close-work-shift-modal');
+  const cancel_shift_modal_button = document.getElementById('cancel-work-shift-modal');
+  const refresh_button = document.getElementById('work-refresh');
+  const range_start = document.getElementById('work-range-start');
+  const range_end = document.getElementById('work-range-end');
+  const shift_modal_controller = setup_modal({
+    modal: shift_modal,
+    open_button: open_shift_modal_button,
+    close_button: close_shift_modal_button,
+    cancel_button: cancel_shift_modal_button,
+    form: shift_form,
+    focus_on_open: document.getElementById('work-shift-employer'),
+    return_focus_to: open_shift_modal_button,
+    on_open: () => {
+      set_shift_message('');
+      prepare_shift_form();
+    },
+    on_close: () => set_shift_message(''),
+  });
+
+  render_weekday_picker();
+  sync_weekday_picker_state();
+
+  refresh_button?.addEventListener('click', async () => {
+    store.start_date = range_start?.value || store.start_date;
+    store.end_date = range_end?.value || store.end_date;
+    await refresh();
+  });
+
+  employer_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    set_status('Saving employer...');
+    try {
+      await work_api.employers.create({
+        name: clean_form_value(employer_form, 'name'),
+        location: clean_form_value(employer_form, 'location') || null,
+        notes: clean_form_value(employer_form, 'notes') || null,
+      });
+      employer_form.reset();
+      const details = employer_form.closest('details');
+      if (details) details.open = false;
+      await refresh();
+      set_status('Employer saved.');
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  shift_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    set_shift_message('Saving work shift...');
+    try {
+      await work_api.shifts.create({
+        employer_id: clean_form_value(shift_form, 'employer_id'),
+        title: clean_form_value(shift_form, 'title') || null,
+        start_date: clean_form_value(shift_form, 'start_date'),
+        end_date: clean_form_value(shift_form, 'end_date') || null,
+        start_time: clean_form_value(shift_form, 'start_time'),
+        end_time: clean_form_value(shift_form, 'end_time'),
+        weekdays: selected_weekdays(shift_form),
+        notes: clean_form_value(shift_form, 'notes') || null,
+      });
+      shift_form.reset();
+      shift_modal_controller?.close();
+      await refresh();
+      set_status('Work shift saved.');
+    } catch (error) {
+      set_shift_message(error.message);
+    }
+  });
+
+  document.addEventListener('click', async (event) => {
+    const delete_employer_id = event.target.closest('[data-work-delete-employer]')?.dataset.workDeleteEmployer;
+    const delete_shift_id = event.target.closest('[data-work-delete-shift]')?.dataset.workDeleteShift;
+    if (!delete_employer_id && !delete_shift_id) return;
+    try {
+      if (delete_employer_id) await work_api.employers.delete(delete_employer_id);
+      if (delete_shift_id) await work_api.shifts.delete(delete_shift_id);
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  document.addEventListener('change', async (event) => {
+    if (event.target.closest('#work-weekdays')) {
+      sync_weekday_picker_state();
+      return;
+    }
+    const checkbox = event.target.closest('[data-work-skip]');
+    if (!checkbox) return;
+    try {
+      await work_api.shifts.set_skip(
+        checkbox.dataset.workSkip,
+        checkbox.dataset.occurrenceDate,
+        !checkbox.checked,
+      );
+      await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+}
