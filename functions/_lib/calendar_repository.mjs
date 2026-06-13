@@ -1,5 +1,6 @@
 import { list_todos_for_calendar } from './todo_repository.mjs';
 import { daily_finance_totals } from './finance_repository.mjs';
+import { record_sync_change } from './sync_repository.mjs';
 
 export const DEFAULT_CALENDAR_LOCATION = 'Home';
 const CALENDAR_FIELDS = 'id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at';
@@ -205,6 +206,12 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
 }
 
 export async function upsert_calendar_day(db, day) {
+  const current = await db.prepare(`
+    SELECT ${CALENDAR_FIELDS}
+    FROM calendar_days
+    WHERE user_id = ?1 AND date = ?2
+  `).bind(day.user_id, day.date).first();
+
   await db.prepare(`
     INSERT INTO calendar_days (id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -226,7 +233,17 @@ export async function upsert_calendar_day(db, day) {
     day.updated_at,
   ).run();
 
-  return get_calendar_day_detail(db, { user_id: day.user_id, date: day.date });
+  const updated = await get_calendar_day_detail(db, { user_id: day.user_id, date: day.date });
+  await record_sync_change(db, {
+    user_id: day.user_id,
+    entity_type: 'calendar_day',
+    entity_id: updated.id || day.id,
+    operation: current ? 'update' : 'create',
+    record_json: updated,
+    scope_json: { modules: ['calendar'], dates: [day.date], dirty_from: day.date },
+    source: 'api',
+  });
+  return updated;
 }
 
 export async function create_calendar_entry(db, entry) {
@@ -253,5 +270,29 @@ export async function create_calendar_entry(db, entry) {
     entry.updated_at,
   ).run();
 
-  return get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date });
+  const day = await get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date });
+  const created_entry = day.entries.find((candidate) => candidate.id === entry.id) || null;
+  await record_sync_change(db, {
+    user_id: entry.user_id,
+    entity_type: 'calendar_entry',
+    entity_id: entry.id,
+    operation: 'create',
+    record_json: created_entry || {
+      id: entry.id,
+      user_id: entry.user_id,
+      date: entry.date,
+      kind: entry.kind,
+      title: entry.title,
+      start_time: entry.start_time ?? null,
+      end_time: entry.end_time ?? null,
+      origin: entry.origin ?? null,
+      destination: entry.destination ?? null,
+      mode: entry.mode ?? null,
+      sort_order: entry.sort_order ?? 0,
+      details: null,
+    },
+    scope_json: { modules: ['calendar'], dates: [entry.date] },
+    source: 'api',
+  });
+  return day;
 }

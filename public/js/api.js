@@ -52,3 +52,20 @@ export const finance_api = {
     return request_json(`/api/finance/balances?${params.toString()}`);
   },
 };
+
+export const sync_api = {
+  changes: (since_id = 0) => request_json(`/api/sync?since_id=${encodeURIComponent(since_id || 0)}`),
+  bootstrap: ({
+    calendar_start,
+    calendar_end,
+    finance_start,
+    finance_end,
+  } = {}) => {
+    const params = new URLSearchParams({ bootstrap: '1' });
+    if (calendar_start) params.set('calendar_start', calendar_start);
+    if (calendar_end) params.set('calendar_end', calendar_end);
+    if (finance_start) params.set('finance_start', finance_start);
+    if (finance_end) params.set('finance_end', finance_end);
+    return request_json(`/api/sync?${params.toString()}`);
+  },
+};

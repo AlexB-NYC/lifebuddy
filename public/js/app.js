@@ -1,12 +1,22 @@
-import { create_calendar_store, initialize_calendar_view, reload_calendar_data, refresh_calendar_view } from './calendar.js';
+import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view } from './calendar.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
+import { sync_api } from './api.js';
+import {
+  apply_sync_changes,
+  cache_from_bootstrap,
+  cache_from_stores,
+  read_lifebuddy_cache,
+  write_lifebuddy_cache,
+} from './sync_cache.js';
 import { DEFAULT_VIEW_ID, persist_active_view_id, resolve_initial_view_id, resolve_view_id } from './view_state.js';
 
 const todo_store = create_todo_store();
 const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
+let cache_storage = null;
+let cache_meta = null;
 
 function render_current() {
   render_todos(todo_store, refresh);
@@ -23,6 +33,7 @@ async function refresh({ reload_initialized_views = true } = {}) {
       if (reload_initialized_views) await load_finance_data(finance_store);
       render_finances(finance_store);
     }
+    persist_current_cache();
   } catch (_error) {
     document.getElementById('todo-status').textContent = `Unable to load to-dos: ${_error.message}`;
   }
@@ -33,6 +44,7 @@ async function refresh_finances() {
     await load_finance_data(finance_store);
     render_finances(finance_store);
     if (calendar_store.initialized) await reload_calendar_data(calendar_store);
+    persist_current_cache();
   } catch (error) {
     document.getElementById('finance-status').textContent = `Unable to load finances: ${error.message}`;
   }
@@ -43,6 +55,120 @@ function active_view_storage() {
     return window.localStorage;
   } catch {
     return null;
+  }
+}
+
+function writable_cache_storage() {
+  try {
+    const storage = window.localStorage;
+    const probe_key = 'lifebuddy.cache.probe';
+    storage.setItem(probe_key, '1');
+    storage.removeItem(probe_key);
+    return storage;
+  } catch {
+    return null;
+  }
+}
+
+function calendar_loaded_months() {
+  const months = [];
+  let cursor = new Date(calendar_store.first_month);
+  while (cursor <= calendar_store.last_month) {
+    months.push(month_key(cursor));
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+  }
+  return months;
+}
+
+function hydrate_stores_from_cache(cache) {
+  if (!cache) return;
+  cache_meta = cache.meta || cache_meta;
+  todo_store.items = cache.todos?.items || [];
+  calendar_store.day_data_by_date = new Map(Object.entries(cache.calendar?.days_by_date || {}));
+  calendar_store.finance_balances_by_date = new Map(Object.entries(cache.calendar?.finance_balances_by_date || {}));
+  calendar_store.loaded_months = new Set(cache.calendar?.loaded_months || []);
+  const finances = cache.finances || {};
+  finance_store.accounts = finances.accounts || [];
+  finance_store.entries = finances.entries || [];
+  finance_store.recurring = finances.recurring || [];
+  finance_store.balances = finances.balances || [];
+  finance_store.start_date = finances.range?.start_date || finance_store.start_date;
+  finance_store.end_date = finances.range?.end_date || finance_store.end_date;
+  finance_store.initialized = !!finances.range;
+}
+
+function current_cache() {
+  return cache_from_stores({
+    todo_store,
+    calendar_store,
+    finance_store,
+    meta: cache_meta || {},
+  });
+}
+
+function persist_current_cache(meta = {}) {
+  if (!cache_storage) return false;
+  cache_meta = {
+    ...(cache_meta || {}),
+    ...meta,
+  };
+  return write_lifebuddy_cache(current_cache(), cache_storage);
+}
+
+function is_view_visible(view_id) {
+  const view = document.getElementById(view_id);
+  return !!view && !view.hidden;
+}
+
+async function bootstrap_cache_from_server() {
+  const calendar_range = calendar_range_for_months(calendar_store.first_month, calendar_store.last_month);
+  const data = await sync_api.bootstrap({
+    calendar_start: calendar_range.start,
+    calendar_end: calendar_range.end,
+    finance_start: finance_store.start_date,
+    finance_end: finance_store.end_date,
+  });
+  const cache = cache_from_bootstrap(data, { calendar_loaded_months: calendar_loaded_months() });
+  write_lifebuddy_cache(cache, cache_storage);
+  hydrate_stores_from_cache(cache);
+  return cache;
+}
+
+async function sync_incremental_cache() {
+  if (!cache_storage) return;
+  try {
+    const sync_data = await sync_api.changes(cache_meta?.last_change_id || 0);
+    if (sync_data.requires_full_resync) {
+      await bootstrap_cache_from_server();
+      render_current();
+      return;
+    }
+
+    const { cache, dirty } = apply_sync_changes(current_cache(), sync_data.changes || [], sync_data);
+    write_lifebuddy_cache(cache, cache_storage);
+    hydrate_stores_from_cache(cache);
+
+    if (dirty.calendar && calendar_store.initialized) await reload_calendar_data(calendar_store);
+    else if (dirty.calendar) {
+      calendar_store.loaded_months.clear();
+      calendar_store.day_data_by_date.clear();
+      calendar_store.finance_balances_by_date.clear();
+    }
+    if (dirty.finances && finance_store.initialized && is_view_visible('finances-view')) {
+      await load_finance_data(finance_store);
+      render_finances(finance_store);
+    } else if (dirty.finances) {
+      finance_store.initialized = false;
+    }
+    render_current();
+    persist_current_cache({
+      last_change_id: sync_data.latest_change_id,
+      last_sync_at: sync_data.server_time,
+      latest_changed_at: sync_data.latest_changed_at,
+    });
+  } catch (error) {
+    const status = document.getElementById('todo-status');
+    if (status) status.textContent = `Unable to sync local cache: ${error.message}`;
   }
 }
 
@@ -148,12 +274,39 @@ async function initialize_app() {
   wire_mobile_nav();
   wire_todo_controls(todo_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
-  await show_view(resolve_initial_view_id({
+  calendar_store.on_cache_update = () => persist_current_cache();
+
+  const initial_view_id = resolve_initial_view_id({
     storage: active_view_storage(),
     valid_view_ids: app_view_ids(),
     default_view_id: DEFAULT_VIEW_ID,
-  }), { persist: false });
-  await refresh({ reload_initialized_views: false });
+  });
+  cache_storage = writable_cache_storage();
+
+  if (!cache_storage) {
+    await show_view(initial_view_id, { persist: false });
+    await refresh({ reload_initialized_views: false });
+    return;
+  }
+
+  let cache = read_lifebuddy_cache(cache_storage);
+  if (!cache) {
+    try {
+      cache = await bootstrap_cache_from_server();
+    } catch (error) {
+      await show_view(initial_view_id, { persist: false });
+      await refresh({ reload_initialized_views: false });
+      const status = document.getElementById('todo-status');
+      if (status) status.textContent = `Loaded without cache: ${error.message}`;
+      return;
+    }
+  } else {
+    hydrate_stores_from_cache(cache);
+  }
+
+  await show_view(initial_view_id, { persist: false });
+  render_current();
+  await sync_incremental_cache();
 }
 
 initialize_app();
