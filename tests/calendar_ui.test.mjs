@@ -9,6 +9,7 @@ import {
   day_detail_sections,
   display_location_for_day,
   finance_balance_for_day,
+  get_scroll_container,
   lodging_items_for_day,
   location_source_for_day,
   location_color,
@@ -53,6 +54,28 @@ test('scroll threshold helpers detect top and bottom extension points', () => {
   assert.equal(should_extend_scroll_top({ scroll_top: 60, client_height: 100 }), false);
   assert.equal(should_extend_scroll_bottom({ scroll_top: 910, client_height: 100, scroll_height: 1000 }), true);
   assert.equal(should_extend_scroll_bottom({ scroll_top: 700, client_height: 100, scroll_height: 1000 }), false);
+});
+
+test('get_scroll_container prefers the Calendar panel over the shared main pane', () => {
+  const original_document = globalThis.document;
+  const calendar_panel = { id: 'calendar-view' };
+  const main = { className: 'main' };
+  globalThis.document = {
+    getElementById(id) {
+      return id === 'calendar-view' ? calendar_panel : null;
+    },
+    querySelector(selector) {
+      return selector === '.main' ? main : null;
+    },
+    documentElement: { nodeName: 'HTML' },
+  };
+
+  try {
+    assert.equal(get_scroll_container(), calendar_panel);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+  }
 });
 
 test('display_location_for_day falls back to default Home location', () => {

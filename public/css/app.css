@@ -118,8 +118,8 @@ select { appearance: none; }
 .modal-close:hover, .modal-close:focus-visible { color: var(--color-text); border-color: rgba(76, 201, 240, .5); }
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .has-open-modal { overflow: hidden; }
-body.is-calendar-view .main { padding-top: 0; }
-.calendar-panel { padding: 0; }
+body.is-calendar-view .main { padding-top: 0; overflow: hidden; }
+.calendar-panel { min-height: 0; height: 100%; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
 body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-right-radius: 0; }
 .calendar-header, .calendar-panel__sticky { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border); background: linear-gradient(180deg, rgba(16, 26, 43, .99), rgba(16, 26, 43, .94)); backdrop-filter: blur(8px); }
 .calendar-panel__head, .calendar-header__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-4) var(--space-4) .35rem; }
