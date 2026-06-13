@@ -85,6 +85,21 @@ class FakeStatement {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
       return { success: true };
     }
+    if (normalized.startsWith('insert into sync_changes')) {
+      const id = this.db.next_sync_change_id++;
+      this.db.sync_changes.set(id, {
+        id,
+        user_id: this.values[0],
+        entity_type: this.values[1],
+        entity_id: this.values[2],
+        operation: this.values[3],
+        changed_at: this.values[4],
+        record_json: this.values[5],
+        scope_json: this.values[6],
+        source: this.values[7],
+      });
+      return { success: true };
+    }
     if (normalized.startsWith('insert into calendar_days')) {
       const key = `${this.values[1]}:${this.values[2]}`;
       const current = [...this.db.calendar_days.values()].find((day) => `${day.user_id}:${day.date}` === key);
@@ -398,6 +413,17 @@ class FakeStatement {
     if (normalized.includes('from pending_messages')) {
       return this.db.pending_messages.get(`${this.values[0]}:${this.values[1]}:${this.values[2]}`) || null;
     }
+    if (normalized.includes('from sync_changes') && normalized.includes('order by id desc')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.sync_changes.values()]
+        .filter((change) => change.user_id === user_id)
+        .sort((left, right) => Number(right.id) - Number(left.id));
+      return rows[0] || null;
+    }
+    if (normalized.includes('from calendar_days') && normalized.includes('where user_id = ?1 and date = ?2')) {
+      const [user_id, date] = this.values;
+      return [...this.db.calendar_days.values()].find((day) => day.user_id === user_id && day.date === date) || null;
+    }
     if (normalized.includes('from finance_accounts') && normalized.includes('where user_id = ?1 and name = ?2')) {
       const [user_id, name] = this.values;
       return [...this.db.finance_accounts.values()].find((account) => account.user_id === user_id && account.name === name) || null;
@@ -509,6 +535,19 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from sync_changes')) {
+      const [user_id, since_value, limit] = this.values;
+      const rows = [...this.db.sync_changes.values()]
+        .filter((change) => {
+          if (change.user_id !== user_id) return false;
+          if (normalized.includes('changed_at >')) return String(change.changed_at) > String(since_value || '');
+          return Number(change.id) > Number(since_value || 0);
+        })
+        .sort((left, right) => Number(left.id) - Number(right.id))
+        .slice(0, Number(limit || 500));
+      return { results: rows };
+    }
+
     if (normalized.includes('from taggings') && normalized.includes('join tags')) {
       const user_id = this.values[0];
       const entity_type = this.values[1];
@@ -586,6 +625,8 @@ export class FakeD1 {
     this.user_identities = new Map();
     this.processed_messages = new Map();
     this.pending_messages = new Map();
+    this.sync_changes = new Map();
+    this.next_sync_change_id = 1;
     this.prepared_sql = [];
   }
 

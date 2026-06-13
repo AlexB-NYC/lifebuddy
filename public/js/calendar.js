@@ -10,7 +10,7 @@ function pad2(value) {
   return String(value).padStart(2, '0');
 }
 
-function month_key(date) {
+export function month_key(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
 }
 
@@ -274,6 +274,7 @@ export function create_calendar_store() {
     is_loading: false,
     initialized: false,
     selected_day: null,
+    on_cache_update: null,
   };
 }
 
@@ -423,6 +424,7 @@ async function fetch_month_range(store, first_month, last_month) {
   (payload.days || []).forEach((day) => store.day_data_by_date.set(day.date, day));
   (balances?.balances || []).forEach((balance) => store.finance_balances_by_date.set(balance.date, balance));
   months.forEach((month) => store.loaded_months.add(month_key(month)));
+  store.on_cache_update?.(store);
 }
 
 function store_refreshed_day(store, day) {

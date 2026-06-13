@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+import { FakeD1 } from './fake_d1.mjs';
+import { onRequestGet } from '../functions/api/sync/index.js';
+import { create_finance_account, create_simple_finance_entry } from '../functions/_lib/finance_repository.mjs';
+import { record_sync_change } from '../functions/_lib/sync_repository.mjs';
+import { create_todo } from '../functions/_lib/todo_repository.mjs';
+
+function env(db) {
+  return {
+    DB: db,
+    DEFAULT_USER_ID: 'test-user',
+  };
+}
+
+function request(path) {
+  return new Request(`https://example.com${path}`);
+}
+
+test('sync migration creates changelog table and indexes', async () => {
+  const sql = await readFile(new URL('../migrations/0008_sync_changes.sql', import.meta.url), 'utf8');
+
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS sync_changes/i);
+  assert.match(sql, /id INTEGER PRIMARY KEY AUTOINCREMENT/i);
+  assert.match(sql, /record_json TEXT/i);
+  assert.match(sql, /scope_json TEXT/i);
+  assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_sync_changes_user_id/i);
+  assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_sync_changes_user_entity/i);
+});
+
+test('sync endpoint returns changes after since_id without loading module tables', async () => {
+  const db = new FakeD1();
+  await record_sync_change(db, {
+    user_id: 'test-user',
+    entity_type: 'todo',
+    entity_id: 'todo-1',
+    operation: 'create',
+    changed_at: '2026-06-12T10:00:00.000Z',
+    record_json: { id: 'todo-1', title: 'First' },
+    scope_json: { modules: ['todos'] },
+  });
+  await record_sync_change(db, {
+    user_id: 'test-user',
+    entity_type: 'todo',
+    entity_id: 'todo-2',
+    operation: 'update',
+    changed_at: '2026-06-12T11:00:00.000Z',
+    record_json: { id: 'todo-2', title: 'Second' },
+    scope_json: { modules: ['todos', 'calendar'] },
+  });
+  db.prepared_sql = [];
+
+  const response = await onRequestGet({
+    request: request('/api/sync?since_id=1'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.data.requires_full_resync, false);
+  assert.equal(body.data.latest_change_id, 2);
+  assert.deepEqual(body.data.changes.map((change) => [change.id, change.entity_id, change.record.title]), [
+    [2, 'todo-2', 'Second'],
+  ]);
+  assert.equal(db.prepared_sql.some((sql) => /FROM todos/i.test(sql)), false);
+  assert.equal(db.prepared_sql.some((sql) => /FROM calendar_days/i.test(sql)), false);
+  assert.equal(db.prepared_sql.some((sql) => /FROM finance_accounts/i.test(sql)), false);
+});
+
+test('sync endpoint requests full resync when changelog page is too large', async () => {
+  const db = new FakeD1();
+  for (let index = 0; index < 501; index += 1) {
+    await record_sync_change(db, {
+      user_id: 'test-user',
+      entity_type: 'todo',
+      entity_id: `todo-${index}`,
+      operation: 'update',
+      changed_at: `2026-06-12T00:${String(index % 60).padStart(2, '0')}:00.000Z`,
+      record_json: { id: `todo-${index}` },
+      scope_json: { modules: ['todos'] },
+    });
+  }
+
+  const response = await onRequestGet({
+    request: request('/api/sync?since_id=0'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.requires_full_resync, true);
+  assert.deepEqual(body.data.changes, []);
+  assert.equal(body.data.latest_change_id, 501);
+});
+
+test('sync bootstrap returns bounded module snapshots and cursor metadata', async () => {
+  const db = new FakeD1();
+  await create_todo(db, {
+    id: 'todo-1',
+    user_id: 'test-user',
+    title: 'Pack gear',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-12',
+    due_time: '08:30',
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    completed_at: null,
+  });
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '500.00',
+    is_default_bank_account: true,
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-12',
+    description: 'pizza',
+    bank_account_id: 'checking',
+  });
+
+  const response = await onRequestGet({
+    request: request('/api/sync?bootstrap=1&calendar_start=2026-06-01&calendar_end=2026-06-30&finance_start=2026-06-01&finance_end=2026-06-30'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.data.cache_schema_version, 1);
+  assert.equal(body.data.latest_change_id > 0, true);
+  assert.deepEqual(body.data.snapshots.todos.map((todo) => todo.title), ['Pack gear']);
+  assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
+  assert.equal(body.data.snapshots.calendar.days.some((day) => day.date === '2026-06-12' && day.todos[0].title === 'Pack gear'), true);
+  assert.equal(body.data.snapshots.finances.accounts.some((account) => account.id === 'checking'), true);
+  assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
+  assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
+});

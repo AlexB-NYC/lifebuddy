@@ -1,4 +1,5 @@
 import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
+import { record_sync_change } from './sync_repository.mjs';
 
 const ACCOUNT_FIELDS = `
   id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
@@ -31,6 +32,16 @@ function clean_text(value) {
 
 function now_iso(now = new Date()) {
   return now.toISOString();
+}
+
+function finance_sync_scope({ date = null, start_date = null } = {}) {
+  const affected_date = date || start_date || null;
+  return {
+    modules: ['finances', 'calendar'],
+    dates: affected_date ? [affected_date] : [],
+    dirty_from: affected_date,
+    finance_projection_dirty: true,
+  };
 }
 
 export function is_finance_date(value) {
@@ -431,7 +442,17 @@ export async function create_finance_account(db, user_id, input, now = new Date(
     await set_default_bank_account(db, user_id, account.id, timestamp);
   }
   if (account.is_bank_account) await normalize_default_bank_account(db, user_id, now, { system_accounts_ready: true });
-  return get_finance_account(db, user_id, account.id);
+  const created = await get_finance_account(db, user_id, account.id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return created;
 }
 
 export async function update_finance_account(db, user_id, account_id, updates, now = new Date()) {
@@ -457,9 +478,22 @@ export async function update_finance_account(db, user_id, account_id, updates, n
     WHERE user_id = ?5 AND id = ?6
   `).bind(next.name, next.currency, next.initial_balance_cents, next.updated_at, user_id, account_id).run();
 
-  if (updates.is_default_bank_account || updates.is_default) return set_default_bank_account(db, user_id, account_id, next.updated_at);
-  await normalize_default_bank_account(db, user_id, now);
-  return get_finance_account(db, user_id, account_id);
+  let updated;
+  if (updates.is_default_bank_account || updates.is_default) updated = await set_default_bank_account(db, user_id, account_id, next.updated_at);
+  else {
+    await normalize_default_bank_account(db, user_id, now);
+    updated = await get_finance_account(db, user_id, account_id);
+  }
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: updated.id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return updated;
 }
 
 export async function archive_finance_account(db, user_id, account_id, now = new Date()) {
@@ -475,7 +509,17 @@ export async function archive_finance_account(db, user_id, account_id, now = new
 
   const default_bank = await get_default_bank_account(db, user_id, { ensure: false });
   if (!default_bank) await normalize_default_bank_account(db, user_id, now);
-  return get_finance_account(db, user_id, account_id);
+  const archived = await get_finance_account(db, user_id, account_id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: archived.id,
+    operation: 'archive',
+    record_json: archived,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return archived;
 }
 
 function validate_line(line) {
@@ -541,7 +585,17 @@ export async function create_journal_entry(db, entry, now = new Date()) {
     ).run();
   }
 
-  return get_journal_entry(db, entry.user_id, entry_id);
+  const created = await get_journal_entry(db, entry.user_id, entry_id);
+  await record_sync_change(db, {
+    user_id: entry.user_id,
+    entity_type: 'finance_entry',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope({ date: created.entry_date }),
+    source: created.source || 'api',
+  });
+  return created;
 }
 
 async function require_bank_and_offset(db, user_id, { entry_kind, bank_account_id, offset_account_id }) {
@@ -846,7 +900,17 @@ export async function create_recurring_template(db, user_id, input, now = new Da
     template.updated_at,
   ).run();
 
-  return get_recurring_template(db, user_id, template.id);
+  const created = await get_recurring_template(db, user_id, template.id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope({ start_date: created.start_date }),
+    source: created.source || 'api',
+  });
+  return created;
 }
 
 export async function get_recurring_template(db, user_id, template_id) {
@@ -911,16 +975,38 @@ export async function update_recurring_template(db, user_id, template_id, update
     user_id,
     template_id,
   ).run();
-  return get_recurring_template(db, user_id, template_id);
+  const updated = await get_recurring_template(db, user_id, template_id);
+  const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: updated.id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: finance_sync_scope({ start_date: dirty_from }),
+    source: updated.source || 'api',
+  });
+  return updated;
 }
 
 export async function archive_recurring_template(db, user_id, template_id, now = new Date()) {
+  const current = await get_recurring_template(db, user_id, template_id);
   await db.prepare(`
     UPDATE finance_recurring_templates
     SET is_archived = 1, updated_at = ?1
     WHERE user_id = ?2 AND id = ?3
   `).bind(now_iso(now), user_id, template_id).run();
-  return get_recurring_template(db, user_id, template_id);
+  const archived = await get_recurring_template(db, user_id, template_id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: template_id,
+    operation: 'archive',
+    record_json: archived,
+    scope_json: finance_sync_scope({ start_date: current?.start_date || archived?.start_date }),
+    source: archived?.source || 'api',
+  });
+  return archived;
 }
 
 export async function list_recurring_skips(db, template_ids = []) {
@@ -955,6 +1041,15 @@ export async function set_recurring_skip(db, user_id, template_id, occurrence_da
       WHERE recurring_template_id = ?1 AND occurrence_date = ?2
     `).bind(template_id, occurrence_date).run();
   }
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_skip',
+    entity_id: `${template_id}:${occurrence_date}`,
+    operation: skipped ? 'create' : 'delete',
+    record_json: skipped ? { template_id, occurrence_date, skipped: true } : null,
+    scope_json: finance_sync_scope({ date: occurrence_date }),
+    source: 'api',
+  });
   return template;
 }
 
@@ -1025,6 +1120,15 @@ export async function delete_journal_entry(db, user_id, entry_id) {
 
   await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
   await db.prepare('DELETE FROM finance_journal_entries WHERE user_id = ?1 AND id = ?2').bind(user_id, entry_id).run();
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_entry',
+    entity_id: entry_id,
+    operation: 'delete',
+    record_json: null,
+    scope_json: finance_sync_scope({ date: existing.entry_date }),
+    source: 'api',
+  });
   return existing;
 }
 

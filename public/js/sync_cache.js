@@ -1,0 +1,190 @@
+export const CACHE_SCHEMA_VERSION = 1;
+export const CACHE_KEYS = {
+  meta: 'lifebuddy.cache.v1.meta',
+  todos: 'lifebuddy.cache.v1.todos',
+  calendar: 'lifebuddy.cache.v1.calendar',
+  finances: 'lifebuddy.cache.v1.finances',
+};
+
+function safe_parse(value) {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function safe_get(storage, key) {
+  try {
+    return storage?.getItem?.(key) || null;
+  } catch {
+    return null;
+  }
+}
+
+function safe_set(storage, key, value) {
+  try {
+    storage?.setItem?.(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safe_remove(storage, key) {
+  try {
+    storage?.removeItem?.(key);
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+function empty_cache(meta = {}) {
+  return {
+    meta: {
+      cache_schema_version: CACHE_SCHEMA_VERSION,
+      last_change_id: Number(meta.last_change_id || 0),
+      last_sync_at: meta.last_sync_at || null,
+      latest_changed_at: meta.latest_changed_at || null,
+    },
+    todos: { items: [] },
+    calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
+    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
+  };
+}
+
+export function read_lifebuddy_cache(storage = globalThis.localStorage) {
+  const meta = safe_parse(safe_get(storage, CACHE_KEYS.meta));
+  if (!meta || meta.cache_schema_version !== CACHE_SCHEMA_VERSION) return null;
+  const todos = safe_parse(safe_get(storage, CACHE_KEYS.todos));
+  const calendar = safe_parse(safe_get(storage, CACHE_KEYS.calendar));
+  const finances = safe_parse(safe_get(storage, CACHE_KEYS.finances));
+  if (!todos || !calendar || !finances) return null;
+  return {
+    meta,
+    todos,
+    calendar,
+    finances,
+  };
+}
+
+export function write_lifebuddy_cache(cache, storage = globalThis.localStorage) {
+  if (!cache) return false;
+  const normalized = {
+    ...empty_cache(cache.meta),
+    ...cache,
+    meta: {
+      ...empty_cache(cache.meta).meta,
+      ...(cache.meta || {}),
+      cache_schema_version: CACHE_SCHEMA_VERSION,
+    },
+  };
+  const writes = [
+    safe_set(storage, CACHE_KEYS.meta, JSON.stringify(normalized.meta)),
+    safe_set(storage, CACHE_KEYS.todos, JSON.stringify(normalized.todos || { items: [] })),
+    safe_set(storage, CACHE_KEYS.calendar, JSON.stringify(normalized.calendar || empty_cache().calendar)),
+    safe_set(storage, CACHE_KEYS.finances, JSON.stringify(normalized.finances || empty_cache().finances)),
+  ];
+  return writes.every(Boolean);
+}
+
+export function clear_lifebuddy_cache(storage = globalThis.localStorage) {
+  Object.values(CACHE_KEYS).forEach((key) => safe_remove(storage, key));
+}
+
+export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {}) {
+  const cache = empty_cache({
+    last_change_id: data?.latest_change_id || 0,
+    last_sync_at: data?.server_time || new Date().toISOString(),
+    latest_changed_at: data?.latest_changed_at || null,
+  });
+  const snapshots = data?.snapshots || {};
+  cache.todos.items = snapshots.todos || [];
+  cache.calendar.days_by_date = Object.fromEntries((snapshots.calendar?.days || []).map((day) => [day.date, day]));
+  cache.calendar.finance_balances_by_date = {};
+  cache.calendar.loaded_months = calendar_loaded_months;
+  cache.finances = {
+    range: snapshots.finances?.range || null,
+    accounts: snapshots.finances?.accounts || [],
+    entries: snapshots.finances?.entries || [],
+    recurring: snapshots.finances?.recurring || [],
+    balances: snapshots.finances?.balances || [],
+  };
+  cache.calendar.finance_balances_by_date = Object.fromEntries(cache.finances.balances.map((balance) => [balance.date, balance]));
+  return cache;
+}
+
+export function cache_from_stores({ todo_store, calendar_store, finance_store, meta = {} }) {
+  const cache = empty_cache(meta);
+  cache.todos.items = todo_store?.items || [];
+  cache.calendar.days_by_date = Object.fromEntries(calendar_store?.day_data_by_date || []);
+  cache.calendar.finance_balances_by_date = Object.fromEntries(calendar_store?.finance_balances_by_date || []);
+  cache.calendar.loaded_months = [...(calendar_store?.loaded_months || [])];
+  cache.finances = {
+    range: {
+      start_date: finance_store?.start_date || null,
+      end_date: finance_store?.end_date || null,
+    },
+    accounts: finance_store?.accounts || [],
+    entries: finance_store?.entries || [],
+    recurring: finance_store?.recurring || [],
+    balances: finance_store?.balances || [],
+  };
+  return cache;
+}
+
+function upsert_by_id(items, record) {
+  if (!record?.id) return items;
+  const index = items.findIndex((item) => item.id === record.id);
+  if (index === -1) return [...items, record];
+  const next = [...items];
+  next[index] = record;
+  return next;
+}
+
+function remove_by_id(items, id) {
+  return items.filter((item) => item.id !== id);
+}
+
+function scope_modules(change) {
+  return new Set(change?.scope?.modules || []);
+}
+
+export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
+  const next = cache ? structuredClone(cache) : empty_cache();
+  const dirty = { todos: false, calendar: false, finances: false, full_resync: false };
+  if (sync_meta.requires_full_resync) {
+    dirty.full_resync = true;
+    return { cache: next, dirty };
+  }
+
+  for (const change of changes) {
+    const modules = scope_modules(change);
+    if (modules.has('todos')) dirty.todos = true;
+    if (modules.has('calendar')) dirty.calendar = true;
+    if (modules.has('finances')) dirty.finances = true;
+
+    if (change.entity_type === 'todo') {
+      if (change.operation === 'delete' || change.operation === 'archive') {
+        next.todos.items = remove_by_id(next.todos.items, change.entity_id);
+      } else if (change.record) {
+        next.todos.items = upsert_by_id(next.todos.items, change.record);
+      }
+    } else if (change.entity_type === 'calendar_day' && change.record?.date) {
+      next.calendar.days_by_date[change.record.date] = change.record;
+    } else if (change.entity_type === 'calendar_entry') {
+      dirty.calendar = true;
+    } else if (change.entity_type?.startsWith('finance_')) {
+      dirty.finances = true;
+      dirty.calendar = true;
+    }
+    next.meta.last_change_id = Math.max(Number(next.meta.last_change_id || 0), Number(change.id || 0));
+    next.meta.latest_changed_at = change.changed_at || next.meta.latest_changed_at || null;
+  }
+
+  if (sync_meta.latest_change_id !== undefined) next.meta.last_change_id = Number(sync_meta.latest_change_id || next.meta.last_change_id || 0);
+  next.meta.last_sync_at = sync_meta.server_time || new Date().toISOString();
+  next.meta.latest_changed_at = sync_meta.latest_changed_at || next.meta.latest_changed_at || null;
+  return { cache: next, dirty };
+}

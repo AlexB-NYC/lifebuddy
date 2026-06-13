@@ -1,4 +1,5 @@
 import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
+import { record_sync_change } from './sync_repository.mjs';
 
 const TODO_FIELDS = `
   id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
@@ -31,6 +32,18 @@ export function normalize_todo(row) {
     description: row.description ?? row.notes ?? null,
     completed: row.completed ?? (status === 'done' ? 1 : 0),
     tags: row.tags || [],
+  };
+}
+
+function todo_date_values(todo = {}) {
+  return [todo.due_date, todo.due_at && String(todo.due_at).slice(0, 10), todo.do_at && String(todo.do_at).slice(0, 10)]
+    .filter(Boolean);
+}
+
+function todo_sync_scope(...todos) {
+  return {
+    modules: ['todos', 'calendar'],
+    dates: [...new Set(todos.flatMap(todo_date_values))],
   };
 }
 
@@ -74,6 +87,16 @@ export async function create_todo(db, todo) {
   if (todo.tags !== undefined || todo.tag_names !== undefined) {
     created.tags = await set_entity_tags(db, created.user_id, 'todo', created.id, todo.tags ?? todo.tag_names);
   }
+
+  await record_sync_change(db, {
+    user_id: created.user_id,
+    entity_type: 'todo',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: todo_sync_scope(created),
+    source: created.source || 'api',
+  });
 
   return created;
 }
@@ -218,7 +241,17 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     await set_entity_tags(db, next.user_id, 'todo', todo_id, updates.tags ?? updates.tag_names);
   }
 
-  return get_todo(db, todo_id, user_id);
+  const updated = await get_todo(db, todo_id, user_id);
+  await record_sync_change(db, {
+    user_id: updated.user_id,
+    entity_type: 'todo',
+    entity_id: updated.id,
+    operation: updated.status === 'cancelled' ? 'delete' : 'update',
+    record_json: updated.status === 'cancelled' ? null : updated,
+    scope_json: todo_sync_scope(current, updated),
+    source: updated.source || 'api',
+  });
+  return updated;
 }
 
 export async function upsert_user_identity(db, identity) {
