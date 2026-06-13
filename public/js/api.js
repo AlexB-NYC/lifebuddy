@@ -53,6 +53,25 @@ export const finance_api = {
   },
 };
 
+export const work_api = {
+  employers: {
+    list: () => request_json('/api/work/employers'),
+    create: (employer) => request_json('/api/work/employers', { method: 'POST', body: JSON.stringify(employer) }),
+    update: (id, updates) => request_json(`/api/work/employers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/work/employers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  shifts: {
+    list: (start_date, end_date) => request_json(`/api/work/shifts?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+    create: (shift) => request_json('/api/work/shifts', { method: 'POST', body: JSON.stringify(shift) }),
+    update: (id, updates) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    set_skip: (id, occurrence_date, skipped) => request_json(`/api/work/shifts/${encodeURIComponent(id)}/skips`, {
+      method: 'POST',
+      body: JSON.stringify({ occurrence_date, skipped }),
+    }),
+  },
+};
+
 export const sync_api = {
   changes: (since_id = 0) => request_json(`/api/sync?since_id=${encodeURIComponent(since_id || 0)}`),
   bootstrap: ({
@@ -60,12 +79,16 @@ export const sync_api = {
     calendar_end,
     finance_start,
     finance_end,
+    work_start,
+    work_end,
   } = {}) => {
     const params = new URLSearchParams({ bootstrap: '1' });
     if (calendar_start) params.set('calendar_start', calendar_start);
     if (calendar_end) params.set('calendar_end', calendar_end);
     if (finance_start) params.set('finance_start', finance_start);
     if (finance_end) params.set('finance_end', finance_end);
+    if (work_start) params.set('work_start', work_start);
+    if (work_end) params.set('work_end', work_end);
     return request_json(`/api/sync?${params.toString()}`);
   },
 };

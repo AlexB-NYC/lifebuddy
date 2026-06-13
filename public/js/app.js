@@ -1,6 +1,7 @@
 import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view } from './calendar.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
+import { create_work_store, load_work_data, render_work, wire_work_controls } from './work.js';
 import { sync_api } from './api.js';
 import {
   apply_sync_changes,
@@ -14,6 +15,7 @@ import { DEFAULT_VIEW_ID, persist_active_view_id, resolve_initial_view_id, resol
 const todo_store = create_todo_store();
 const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
+const work_store = create_work_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 let cache_storage = null;
 let cache_meta = null;
@@ -22,6 +24,7 @@ function render_current() {
   render_todos(todo_store, refresh);
   refresh_calendar_view(calendar_store);
   if (finance_store.initialized) render_finances(finance_store);
+  if (work_store.initialized) render_work(work_store);
 }
 
 async function refresh({ reload_initialized_views = true } = {}) {
@@ -33,9 +36,24 @@ async function refresh({ reload_initialized_views = true } = {}) {
       if (reload_initialized_views) await load_finance_data(finance_store);
       render_finances(finance_store);
     }
+    if (work_store.initialized) {
+      if (reload_initialized_views) await load_work_data(work_store);
+      render_work(work_store);
+    }
     persist_current_cache();
   } catch (_error) {
     document.getElementById('todo-status').textContent = `Unable to load to-dos: ${_error.message}`;
+  }
+}
+
+async function refresh_work() {
+  try {
+    await load_work_data(work_store);
+    render_work(work_store);
+    if (calendar_store.initialized) await reload_calendar_data(calendar_store);
+    persist_current_cache();
+  } catch (error) {
+    document.getElementById('work-status').textContent = `Unable to load work: ${error.message}`;
   }
 }
 
@@ -95,6 +113,13 @@ function hydrate_stores_from_cache(cache) {
   finance_store.start_date = finances.range?.start_date || finance_store.start_date;
   finance_store.end_date = finances.range?.end_date || finance_store.end_date;
   finance_store.initialized = !!finances.range;
+  const work = cache.work || {};
+  work_store.employers = work.employers || [];
+  work_store.templates = work.templates || [];
+  work_store.occurrences = work.occurrences || [];
+  work_store.start_date = work.range?.start_date || work_store.start_date;
+  work_store.end_date = work.range?.end_date || work_store.end_date;
+  work_store.initialized = !!work.range;
 }
 
 function current_cache() {
@@ -102,6 +127,7 @@ function current_cache() {
     todo_store,
     calendar_store,
     finance_store,
+    work_store,
     meta: cache_meta || {},
   });
 }
@@ -127,6 +153,8 @@ async function bootstrap_cache_from_server() {
     calendar_end: calendar_range.end,
     finance_start: finance_store.start_date,
     finance_end: finance_store.end_date,
+    work_start: work_store.start_date,
+    work_end: work_store.end_date,
   });
   const cache = cache_from_bootstrap(data, { calendar_loaded_months: calendar_loaded_months() });
   write_lifebuddy_cache(cache, cache_storage);
@@ -159,6 +187,12 @@ async function sync_incremental_cache() {
       render_finances(finance_store);
     } else if (dirty.finances) {
       finance_store.initialized = false;
+    }
+    if (dirty.work && work_store.initialized && is_view_visible('work-view')) {
+      await load_work_data(work_store);
+      render_work(work_store);
+    } else if (dirty.work) {
+      work_store.initialized = false;
     }
     render_current();
     persist_current_cache({
@@ -206,6 +240,9 @@ async function show_view(view_id, { persist = true } = {}) {
   }
   if (resolved_view_id === 'finances-view' && !finance_store.initialized) {
     await refresh_finances();
+  }
+  if (resolved_view_id === 'work-view' && !work_store.initialized) {
+    await refresh_work();
   }
 }
 
@@ -274,6 +311,7 @@ async function initialize_app() {
   wire_mobile_nav();
   wire_todo_controls(todo_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
+  wire_work_controls(work_store, refresh_work);
   calendar_store.on_cache_update = () => persist_current_cache();
 
   const initial_view_id = resolve_initial_view_id({

@@ -179,6 +179,9 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
       { kind: 'activity', title: 'Untimed training' },
       { kind: 'activity', title: 'City Kickboxing training', start_time: '5:45 PM' },
     ],
+    work_shifts: [
+      { employer_name: 'ACME', title: 'Warehouse', start_time: '9:00 AM', end_time: '5:00 PM' },
+    ],
     todos: [
       { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
       { title: 'White water rafting', due_at: '2026-06-10T18:00:00' },
@@ -188,6 +191,7 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
 
   assert.deepEqual(items.map((item) => item.label), [
     '08:30 Call with Adam and Jay',
+    '09:00-17:00 ACME - Warehouse',
     '17:45 City Kickboxing training',
     '18:00 White water rafting',
     'Untimed training',

@@ -162,6 +162,9 @@ function datetime_time(value) {
 }
 
 export function calendar_item_time(item = {}) {
+  if (item.kind === 'work' || item.type === 'work' || item.shift_template_id || (item.employer_name && item.end_time)) {
+    return normalize_calendar_time(item.start_time);
+  }
   if (item.kind === 'activity' || item.kind === 'transport' || item.kind === 'lodging') {
     return normalize_calendar_time(item.start_time);
   }
@@ -205,19 +208,27 @@ export function whats_going_on_items(day = {}) {
     completed: false,
     order: index,
   }));
+  const work_shifts = (day.work_shifts || []).map((shift, index) => ({
+    type: 'work',
+    time: calendar_item_time(shift),
+    label: work_shift_snippet(shift),
+    completed: false,
+    order: activities.length + index,
+  }));
   const todos = (day.todos || []).map((todo, index) => ({
     type: 'todo',
     time: calendar_item_time(todo),
     label: todo_snippet(todo),
     completed: !!(todo.completed || todo.status === 'done'),
-    order: activities.length + index,
+    order: activities.length + work_shifts.length + index,
   }));
+  const type_order = { activity: 0, work: 1, todo: 2 };
 
-  return [...activities, ...todos].sort((left, right) => {
+  return [...activities, ...work_shifts, ...todos].sort((left, right) => {
     if (left.time && right.time) return left.time.localeCompare(right.time);
     if (left.time) return -1;
     if (right.time) return 1;
-    if (left.type !== right.type) return left.type === 'activity' ? -1 : 1;
+    if (left.type !== right.type) return (type_order[left.type] ?? 99) - (type_order[right.type] ?? 99);
     return left.order - right.order || left.label.localeCompare(right.label);
   });
 }
@@ -254,6 +265,15 @@ function entry_snippet(entry) {
 
 function todo_snippet(todo) {
   return with_time_prefix(calendar_item_time(todo), todo.title || todo.name || 'Todo');
+}
+
+function work_shift_snippet(shift) {
+  const start = normalize_calendar_time(shift.start_time);
+  const end = normalize_calendar_time(shift.end_time);
+  const time_range = [start, end].filter(Boolean).join('-');
+  const employer = shift.employer_name || shift.employer?.name || 'Work';
+  const label = [employer, shift.title].filter(Boolean).join(' - ');
+  return [time_range, label].filter(Boolean).join(' ');
 }
 
 function month_title(month) {
@@ -302,6 +322,7 @@ function has_day_content(day) {
     || day?.lodging
     || day?.notes
     || day?.entries?.length
+    || day?.work_shifts?.length
     || day?.todos?.length
     || calendar_daily_finance_badges(day).length
   );
@@ -387,6 +408,10 @@ function apply_day_data(container, store) {
 
     const snippets = [];
     (data.entries || []).slice(0, 3).forEach((entry) => snippets.push({ text: entry_snippet(entry), className: `calendar-line calendar-line--${entry.kind}` }));
+    (data.work_shifts || []).slice(0, 3).forEach((shift) => snippets.push({
+      text: work_shift_snippet(shift),
+      className: 'calendar-line calendar-line--work',
+    }));
     (data.todos || []).slice(0, 3).forEach((todo) => snippets.push({
       text: todo_snippet(todo),
       className: `calendar-line calendar-line--todo ${todo.completed ? 'calendar-line--completed' : ''}`,
@@ -400,7 +425,7 @@ function apply_day_data(container, store) {
       body.appendChild(line);
     });
 
-    const hidden_count = (data.entries || []).length + (data.todos || []).length - visible_snippets.length;
+    const hidden_count = (data.entries || []).length + (data.work_shifts || []).length + (data.todos || []).length - visible_snippets.length;
     if (hidden_count > 0) {
       const more = document.createElement('span');
       more.className = 'calendar-line calendar-line--more';
