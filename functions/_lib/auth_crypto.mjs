@@ -44,7 +44,7 @@ function timing_safe_equal(left, right) {
 
 export function validate_password(password) {
   const value = String(password || '');
-  if (value.length < 12) throw new Error('Password must be at least 12 characters.');
+  if (value.length < 8) throw new Error('Password must be at least 8 characters.');
   if (value.length > 256) throw new Error('Password must be 256 characters or fewer.');
   return value;
 }
