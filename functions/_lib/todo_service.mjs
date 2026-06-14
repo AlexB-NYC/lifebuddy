@@ -1,4 +1,9 @@
 import { add_days_to_date_string, get_app_timezone, to_local_date_string } from './date_utils.mjs';
+import {
+  count_auth_users,
+  get_user_id_for_identity,
+  use_telegram_link_code,
+} from './auth_repository.mjs';
 import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
 import { create_simple_finance_entry, projected_balances } from './finance_repository.mjs';
 import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
@@ -85,6 +90,19 @@ function command_kind(text) {
   if (normalized === 'list tomorrow' || normalized === '/tomorrow') return 'tomorrow';
   if (/^\/?done(?:\s+\d+)?$/i.test(normalized)) return 'done';
   if (/^\/?delete(?:\s+\d+)?$/i.test(normalized)) return 'delete';
+  return null;
+}
+
+function telegram_link_code(text) {
+  const match = String(text || '').trim().match(/^\/(?:link|start)\s+([A-Za-z0-9_-]{6,})$/i);
+  return match ? match[1] : null;
+}
+
+async function resolve_message_user_id(db, env, message) {
+  if (message.channel !== 'telegram') return default_user_id(env);
+  const linked_user_id = await get_user_id_for_identity(db, 'telegram', String(message.external_user_id));
+  if (linked_user_id) return linked_user_id;
+  if (await count_auth_users(db) === 0) return default_user_id(env);
   return null;
 }
 
@@ -282,11 +300,27 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     return { text: 'OK.' };
   }
 
-  const user_id = default_user_id(env);
+  const link_code = message.channel === 'telegram' ? telegram_link_code(text) : null;
+  if (link_code) {
+    const linked = await use_telegram_link_code(db, link_code, {
+      external_user_id: message.external_user_id,
+      display_name: message.display_name || null,
+    }, now);
+    await mark_processed_message(db, message);
+    return linked
+      ? { text: 'Telegram linked. You can now send todos, finance entries, list, done 1, or delete 1.' }
+      : { text: 'That link code is invalid or expired. Sign in to LifeBuddy and generate a fresh Telegram link code.' };
+  }
+
+  const user_id = await resolve_message_user_id(db, env, message);
+  if (!user_id) {
+    await mark_processed_message(db, message);
+    return { text: 'Telegram is not linked yet. Sign in to LifeBuddy, open Settings, generate a Telegram link code, then send /link CODE here.' };
+  }
   const timezone = get_app_timezone(env);
   const received_at = message.received_at || now.toISOString();
 
-  if (message.channel === 'telegram') {
+  if (message.channel === 'telegram' && await count_auth_users(db) === 0) {
     await upsert_user_identity(db, {
       id: crypto.randomUUID(),
       user_id,

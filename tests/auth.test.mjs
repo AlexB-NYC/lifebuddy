@@ -1,0 +1,194 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  hash_password,
+  verify_password,
+} from '../functions/_lib/auth_crypto.mjs';
+import {
+  SESSION_COOKIE_NAME,
+  LOCAL_SESSION_COOKIE_NAME,
+  create_session,
+  create_telegram_link_code,
+  create_user_with_password,
+  get_session_by_token,
+  get_user_id_for_identity,
+  parse_cookie_header,
+  session_cookie_header,
+  use_telegram_link_code,
+  verify_login,
+} from '../functions/_lib/auth_repository.mjs';
+import { onRequest as authMiddleware } from '../functions/_middleware.js';
+import { onRequestPost as signup } from '../functions/api/auth/signup.js';
+import { onRequestGet as listTodos, onRequestPost as createTodo } from '../functions/api/todos/index.js';
+import { FakeD1 } from './fake_d1.mjs';
+
+function json_request(url, body) {
+  return new Request(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function env(db) {
+  return {
+    DB: db,
+    DEFAULT_USER_ID: 'default',
+    APP_TIMEZONE: 'America/Anchorage',
+  };
+}
+
+test('password hashing stores metadata and verifies correct password only', async () => {
+  const hashed = await hash_password('correct horse battery staple', { iterations: 1000 });
+  const user = { ...hashed };
+  const params = JSON.parse(hashed.password_params_json);
+
+  assert.equal(hashed.password_algorithm, 'PBKDF2-HMAC-SHA-256');
+  assert.equal(params.iterations, 1000);
+  assert.equal(params.hash_bytes, 32);
+  assert.ok(params.salt);
+  assert.equal(await verify_password('correct horse battery staple', user), true);
+  assert.equal(await verify_password('wrong horse battery staple', user), false);
+});
+
+test('first signup uses default user id and later signup uses a random id', async () => {
+  const db = new FakeD1();
+  const first = await create_user_with_password(db, {
+    email: 'First@Example.com',
+    password: 'first secure password',
+    default_user_id: 'default',
+    iterations: 1000,
+  });
+  const second = await create_user_with_password(db, {
+    email: 'second@example.com',
+    password: 'second secure password',
+    default_user_id: 'default',
+    iterations: 1000,
+  });
+
+  assert.equal(first.id, 'default');
+  assert.notEqual(second.id, 'default');
+  assert.match(second.id, /^[0-9a-f-]{36}$/i);
+});
+
+test('login rejects wrong password with a generic failure', async () => {
+  const db = new FakeD1();
+  await create_user_with_password(db, {
+    email: 'user@example.com',
+    password: 'correct secure password',
+    iterations: 1000,
+  });
+
+  await assert.rejects(
+    () => verify_login(db, { email: 'user@example.com', password: 'wrong secure password' }),
+    /Invalid email or password/,
+  );
+});
+
+test('session tokens are hashed, cookie helpers parse, and lookup returns the user', async () => {
+  const db = new FakeD1();
+  const user = await create_user_with_password(db, {
+    email: 'user@example.com',
+    password: 'correct secure password',
+    iterations: 1000,
+  });
+  const request = new Request('https://example.com/');
+  const session = await create_session(db, user.id, { request });
+  const stored = [...db.auth_sessions.values()][0];
+
+  assert.ok(session.token);
+  assert.notEqual(stored.token_hash, session.token);
+
+  const cookie = session_cookie_header(session.token, request, session.expires_at);
+  assert.ok(cookie.includes(`${SESSION_COOKIE_NAME}=`));
+  assert.ok(cookie.includes('HttpOnly'));
+  assert.ok(cookie.includes('Secure'));
+  const cookies = parse_cookie_header(cookie);
+  assert.equal(cookies.get(SESSION_COOKIE_NAME), session.token);
+
+  const http_cookie = session_cookie_header(session.token, new Request('http://localhost/'), session.expires_at);
+  assert.ok(http_cookie.includes(`${LOCAL_SESSION_COOKIE_NAME}=`));
+
+  const auth = await get_session_by_token(db, session.token);
+  assert.equal(auth.user.id, user.id);
+  assert.equal(auth.session.user_id, user.id);
+});
+
+test('telegram link codes can be consumed once and resolve linked identity', async () => {
+  const db = new FakeD1();
+  const user = await create_user_with_password(db, {
+    email: 'telegram@example.com',
+    password: 'correct secure password',
+    iterations: 1000,
+  });
+  const link = await create_telegram_link_code(db, user.id);
+  const linked = await use_telegram_link_code(db, link.code, {
+    external_user_id: '12345',
+    display_name: 'Alex',
+  });
+
+  assert.deepEqual(linked, { user_id: user.id });
+  assert.equal(await get_user_id_for_identity(db, 'telegram', '12345'), user.id);
+  assert.equal(await use_telegram_link_code(db, link.code, { external_user_id: '999' }), null);
+});
+
+test('signup endpoint creates a session and returns Telegram setup instructions', async () => {
+  const db = new FakeD1();
+  const response = await signup({
+    request: json_request('https://example.com/api/auth/signup', {
+      email: 'signup@example.com',
+      password: 'signup secure password',
+    }),
+    env: {
+      ...env(db),
+      AUTH_PBKDF2_ITERATIONS: '1000',
+      TELEGRAM_BOT_USERNAME: 'lifebuddy_test_bot',
+    },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(body.success, true);
+  assert.equal(body.data.user.id, 'default');
+  assert.ok(body.data.telegram_setup.code);
+  assert.match(body.data.telegram_setup.instructions.join('\n'), /@lifebuddy_test_bot/);
+  assert.match(response.headers.get('set-cookie'), /__Host-lifebuddy_session=/);
+});
+
+test('protected API requests without a session return JSON 401', async () => {
+  const db = new FakeD1();
+  const response = await authMiddleware({
+    request: new Request('https://example.com/api/todos'),
+    env: env(db),
+    data: {},
+    next: () => new Response('should not run'),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(body, { success: false, data: null, error: 'Authentication required.' });
+});
+
+test('todo API scopes list results to the authenticated user', async () => {
+  const db = new FakeD1();
+  await createTodo({
+    request: json_request('https://example.com/api/todos', { name: 'alpha todo' }),
+    env: env(db),
+    data: { current_user: { id: 'user-alpha' } },
+  });
+  await createTodo({
+    request: json_request('https://example.com/api/todos', { name: 'beta todo' }),
+    env: env(db),
+    data: { current_user: { id: 'user-beta' } },
+  });
+
+  const response = await listTodos({
+    request: new Request('https://example.com/api/todos'),
+    env: env(db),
+    data: { current_user: { id: 'user-alpha' } },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.map((todo) => todo.title), ['alpha todo']);
+});

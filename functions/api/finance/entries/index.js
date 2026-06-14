@@ -2,10 +2,7 @@ import { get_app_timezone, to_local_date_string } from '../../../_lib/date_utils
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
 import { has_db } from '../../../_lib/todo_repository.mjs';
 import { create_simple_finance_entry, is_finance_date, list_finance_entries } from '../../../_lib/finance_repository.mjs';
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
+import { current_user_id } from '../../../_lib/auth_repository.mjs';
 
 function default_date(env = {}) {
   return to_local_date_string(new Date(), get_app_timezone(env));
@@ -20,7 +17,7 @@ export async function onRequestGet(context) {
 
   try {
     const entries = await list_finance_entries(context.env.DB, {
-      user_id: user_id(context.env),
+      user_id: current_user_id(context),
       start_date: start,
       end_date: end,
     });
@@ -37,7 +34,7 @@ export async function onRequestPost(context) {
 
   try {
     const entry = await create_simple_finance_entry(context.env.DB, {
-      user_id: user_id(context.env),
+      user_id: current_user_id(context),
       entry_kind: body.entry_kind || body.kind,
       amount_cents: body.amount_cents,
       amount: body.amount,

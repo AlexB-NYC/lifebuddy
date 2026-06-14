@@ -213,6 +213,7 @@
           <div class="settings-tabs" role="tablist" aria-label="Settings sections">
             <button class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" id="settings-tab-appearance" data-settings-tab="appearance">Appearance</button>
             <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-calendar" id="settings-tab-calendar" data-settings-tab="calendar" tabindex="-1">Calendar Config</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" id="settings-tab-account" data-settings-tab="account" tabindex="-1">Account</button>
           </div>
           <div class="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
             <form id="user-settings-form" class="settings-form" novalidate>
@@ -252,6 +253,23 @@
               </label>
               <button class="btn-subtle" type="submit">Save calendar settings</button>
             </form>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
+            <section class="settings-account">
+              <div>
+                <strong>Telegram</strong>
+                <p>Generate a one-time code, then send it to your configured LifeBuddy Telegram bot.</p>
+              </div>
+              <button class="btn-subtle" type="button" id="settings-generate-telegram-code">Generate Telegram link code</button>
+              <div class="settings-telegram-code" id="settings-telegram-code" hidden></div>
+            </section>
+            <section class="settings-account">
+              <div>
+                <strong>Session</strong>
+                <p>Log out on this browser and clear local LifeBuddy cache.</p>
+              </div>
+              <button class="btn-subtle btn-danger" type="button" id="settings-logout">Log out</button>
+            </section>
           </div>
           <p class="settings-status" id="settings-status" aria-live="polite"></p>
         </div>

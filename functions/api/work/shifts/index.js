@@ -5,10 +5,7 @@ import {
   list_work_shift_occurrences,
   list_work_shift_templates,
 } from '../../../_lib/work_repository.mjs';
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
+import { current_user_id } from '../../../_lib/auth_repository.mjs';
 
 function is_date_string(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
@@ -34,11 +31,11 @@ export async function onRequestGet(context) {
   try {
     const url = new URL(context.request.url);
     const range = validate_range(url);
-    const current_user_id = user_id(context.env);
+    const current_user = current_user_id(context);
     const [templates, occurrences] = await Promise.all([
-      list_work_shift_templates(context.env.DB, current_user_id),
+      list_work_shift_templates(context.env.DB, current_user),
       list_work_shift_occurrences(context.env.DB, {
-        user_id: current_user_id,
+        user_id: current_user,
         start_date: range.start,
         end_date: range.end,
       }),
@@ -62,7 +59,7 @@ export async function onRequestPost(context) {
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
   try {
-    const template = await create_work_shift_template(context.env.DB, user_id(context.env), body);
+    const template = await create_work_shift_template(context.env.DB, current_user_id(context), body);
     return json_response({ success: true, data: template, error: null }, { status: 201 });
   } catch (error) {
     return error_response(error.message, 400);
