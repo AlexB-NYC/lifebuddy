@@ -58,6 +58,22 @@ function color_luminance({ r, g, b }) {
   return (0.2126 * channel(r)) + (0.7152 * channel(g)) + (0.0722 * channel(b));
 }
 
+function darken_channel(value, amount = 0.58) {
+  return Math.max(0, Math.round(value * amount));
+}
+
+function rgba({ r, g, b }, alpha) {
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function darken_rgb(rgb, amount = 0.58) {
+  return {
+    r: darken_channel(rgb.r, amount),
+    g: darken_channel(rgb.g, amount),
+    b: darken_channel(rgb.b, amount),
+  };
+}
+
 export function calendar_day_colors(day = {}, settings = null) {
   const background = calendar_background_for_day(day, settings || normalize_user_settings()).color;
   const rgb = hex_to_rgb(background);
@@ -69,12 +85,14 @@ export function calendar_day_colors(day = {}, settings = null) {
       foreground: 'var(--color-text)',
     };
   }
+  const dark = darken_rgb(rgb);
   const is_light = color_luminance(rgb) > 0.48;
   return {
-    background,
-    border: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${is_light ? 0.38 : 0.70})`,
-    accent: is_light ? '#0f172a' : '#f8fafc',
-    foreground: is_light ? '#132033' : '#f8fafc',
+    background: rgba(rgb, is_light ? 0.34 : 0.48),
+    border: rgba(dark, 0.86),
+    accent: 'var(--color-text)',
+    foreground: 'var(--color-text)',
+    shadow: rgba(dark, 0.32),
   };
 }
 
@@ -498,6 +516,7 @@ function apply_day_data(container, store) {
     cell.style.setProperty('--calendar-day-border', colors.border);
     cell.style.setProperty('--calendar-day-accent', colors.accent);
     cell.style.setProperty('--calendar-day-foreground', colors.foreground);
+    cell.style.setProperty('--calendar-day-shadow', colors.shadow || 'transparent');
     cell.classList.toggle('calendar-day--has-location', !!cell_location);
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
