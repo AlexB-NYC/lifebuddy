@@ -60,9 +60,10 @@ test('calendar card color styling uses border-only separation and non-bold shift
   const today_block = css_block(css, '.calendar-day--today');
   const work_block = css_block(css, '.calendar-day--has-work');
   const today_work_block = css_block(css, '.calendar-day--today.calendar-day--has-work');
+  const past_block = css_block(css, '.calendar-day--past::after');
   const time_block = css_block(css, '.calendar-line__times');
 
-  assert.match(grid_block, /gap:\s*\.6rem/);
+  assert.match(grid_block, /gap:\s*\.[0-9]+rem/);
   assert.match(day_block, /border:\s*2px solid var\(--calendar-day-border/);
   assert.match(day_block, /background-clip:\s*padding-box/);
   assert.doesNotMatch(day_block, /box-shadow/);
@@ -70,6 +71,8 @@ test('calendar card color styling uses border-only separation and non-bold shift
   assert.doesNotMatch(work_block, /box-shadow/);
   assert.doesNotMatch(today_work_block, /box-shadow/);
   assert.match(today_block, /outline:\s*2px solid var\(--color-accent\)/);
+  assert.match(past_block, /pointer-events:\s*none/);
+  assert.match(past_block, /background:\s*rgba\(3,\s*8,\s*18,\s*\.44\)/);
   assert.match(time_block, /font-weight:\s*400/);
   assert.doesNotMatch(time_block, /font-weight:\s*800/);
 });

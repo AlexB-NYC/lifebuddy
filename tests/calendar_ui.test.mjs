@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_CALENDAR_LOCATION,
   calendar_daily_finance_badges,
+  calendar_day_relation,
   calendar_range_for_months,
   calendar_cell_location,
   calendar_card_snippets,
@@ -56,6 +57,13 @@ test('calendar day borders derive darker colors in light mode', () => {
 
   assert.equal(light.background, 'rgba(220, 252, 231, 0.34)');
   assert.equal(light.border, 'rgba(128, 146, 134, 0.92)');
+});
+
+test('calendar_day_relation compares calendar dates at day granularity', () => {
+  assert.equal(calendar_day_relation('2026-06-12', '2026-06-13'), 'past');
+  assert.equal(calendar_day_relation('2026-06-13', '2026-06-13'), 'today');
+  assert.equal(calendar_day_relation('2026-06-14', '2026-06-13'), 'future');
+  assert.equal(calendar_day_relation('bad-date', '2026-06-13'), 'unknown');
 });
 
 test('calendar_range_for_months returns inclusive month start and end dates', () => {
