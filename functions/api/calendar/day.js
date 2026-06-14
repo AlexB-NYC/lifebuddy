@@ -1,7 +1,8 @@
 import { get_calendar_day_detail, upsert_calendar_day } from '../../_lib/calendar_repository.mjs';
-import { clean_optional_text, default_user_id, is_calendar_date } from '../../_lib/calendar_validation.mjs';
+import { clean_optional_text, is_calendar_date } from '../../_lib/calendar_validation.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/todo_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function date_from_request(request) {
   return new URL(request.url).searchParams.get('date');
@@ -18,7 +19,7 @@ export async function onRequestGet(context) {
   if (!is_calendar_date(date)) return error_response('date must be a YYYY-MM-DD date.', 400);
 
   const day = await get_calendar_day_detail(context.env.DB, {
-    user_id: default_user_id(context.env),
+    user_id: current_user_id(context),
     date,
   });
 
@@ -34,7 +35,7 @@ export async function onRequestPatch(context) {
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
 
-  const user_id = default_user_id(context.env);
+  const user_id = current_user_id(context);
   const current = await get_calendar_day_detail(context.env.DB, { user_id, date });
   const now = new Date().toISOString();
 

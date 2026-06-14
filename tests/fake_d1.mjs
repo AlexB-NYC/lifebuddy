@@ -100,6 +100,21 @@ function work_shift_template_from_binds(values) {
   };
 }
 
+function user_from_binds(values) {
+  return {
+    id: values[0],
+    email: values[1],
+    email_normalized: values[2],
+    password_hash: values[3],
+    password_algorithm: values[4],
+    password_params_json: values[5],
+    password_updated_at: values[6],
+    created_at: values[7],
+    updated_at: values[8],
+    last_login_at: values[9],
+  };
+}
+
 function join_work_shift(db, template) {
   const employer = db.work_employers.get(template.employer_id);
   return {
@@ -126,6 +141,67 @@ class FakeStatement {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.startsWith('insert into todos')) {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into users')) {
+      const user = user_from_binds(this.values);
+      if ([...this.db.users.values()].some((existing) => existing.email_normalized === user.email_normalized)) {
+        throw new Error('UNIQUE constraint failed: users.email_normalized');
+      }
+      this.db.users.set(user.id, user);
+      return { success: true };
+    }
+    if (normalized.startsWith('update users set last_login_at =')) {
+      const [timestamp, user_id] = this.values;
+      const user = this.db.users.get(user_id);
+      if (user) {
+        user.last_login_at = timestamp;
+        user.updated_at = timestamp;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into auth_sessions')) {
+      this.db.auth_sessions.set(this.values[0], {
+        id: this.values[0],
+        user_id: this.values[1],
+        token_hash: this.values[2],
+        created_at: this.values[3],
+        last_seen_at: this.values[4],
+        expires_at: this.values[5],
+        revoked_at: null,
+        user_agent: this.values[6],
+        ip_hint: this.values[7],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('update auth_sessions set last_seen_at =')) {
+      const [timestamp, session_id] = this.values;
+      const session = this.db.auth_sessions.get(session_id);
+      if (session) session.last_seen_at = timestamp;
+      return { success: true };
+    }
+    if (normalized.startsWith('update auth_sessions set revoked_at =')) {
+      const [timestamp, token_hash] = this.values;
+      for (const session of this.db.auth_sessions.values()) {
+        if (session.token_hash === token_hash && !session.revoked_at) session.revoked_at = timestamp;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into telegram_link_codes')) {
+      this.db.telegram_link_codes.set(this.values[0], {
+        id: this.values[0],
+        user_id: this.values[1],
+        code_hash: this.values[2],
+        created_at: this.values[3],
+        expires_at: this.values[4],
+        used_at: null,
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('update telegram_link_codes set used_at =')) {
+      const [timestamp, code_id] = this.values;
+      const code = this.db.telegram_link_codes.get(code_id);
+      if (code) code.used_at = timestamp;
       return { success: true };
     }
     if (normalized.startsWith('insert into sync_changes')) {
@@ -516,6 +592,55 @@ class FakeStatement {
 
   async first() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.includes('count(*) as count from users')) {
+      return { count: this.db.users.size };
+    }
+    if (normalized.includes('from users') && normalized.includes('where email_normalized = ?1')) {
+      const [email_normalized] = this.values;
+      return [...this.db.users.values()].find((user) => user.email_normalized === email_normalized) || null;
+    }
+    if (normalized.includes('from users') && normalized.includes('where id = ?1')) {
+      return this.db.users.get(this.values[0]) || null;
+    }
+    if (normalized.includes('from auth_sessions s') && normalized.includes('join users u')) {
+      const [token_hash, timestamp] = this.values;
+      const session = [...this.db.auth_sessions.values()]
+        .find((candidate) => (
+          candidate.token_hash === token_hash
+          && !candidate.revoked_at
+          && String(candidate.expires_at) > String(timestamp)
+        ));
+      if (!session) return null;
+      const user = this.db.users.get(session.user_id);
+      if (!user) return null;
+      return {
+        id: session.id,
+        user_id: session.user_id,
+        token_hash: session.token_hash,
+        created_at: session.created_at,
+        last_seen_at: session.last_seen_at,
+        expires_at: session.expires_at,
+        revoked_at: session.revoked_at,
+        email: user.email,
+        email_normalized: user.email_normalized,
+        user_created_at: user.created_at,
+        user_updated_at: user.updated_at,
+        last_login_at: user.last_login_at,
+      };
+    }
+    if (normalized.includes('from telegram_link_codes') && normalized.includes('where code_hash = ?1')) {
+      const [code_hash, timestamp] = this.values;
+      return [...this.db.telegram_link_codes.values()]
+        .find((code) => (
+          code.code_hash === code_hash
+          && !code.used_at
+          && String(code.expires_at) > String(timestamp)
+        )) || null;
+    }
+    if (normalized.includes('from user_identities') && normalized.includes('where provider = ?1 and external_user_id = ?2')) {
+      const [provider, external_user_id] = this.values;
+      return this.db.user_identities.get(`${provider}:${external_user_id}`) || null;
+    }
     if (normalized.includes('from todos where id = ?1 and user_id = ?2')) {
       const todo = this.db.todos.get(this.values[0]);
       return todo?.user_id === this.values[1] ? todo : null;
@@ -774,6 +899,9 @@ class FakeStatement {
 
 export class FakeD1 {
   constructor() {
+    this.users = new Map();
+    this.auth_sessions = new Map();
+    this.telegram_link_codes = new Map();
     this.todos = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();

@@ -10,6 +10,71 @@ body {
     var(--color-bg);
   overflow: hidden;
 }
+.auth-page {
+  overflow-y: auto;
+}
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+.auth-card {
+  width: min(100%, 460px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, var(--color-surface), var(--color-surface-2));
+  box-shadow: var(--shadow-soft);
+  padding: var(--space-4);
+}
+.auth-card__intro {
+  display: grid;
+  gap: .35rem;
+  margin-bottom: var(--space-3);
+}
+.auth-card__intro h1 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.05;
+}
+.auth-card__intro p,
+.auth-telegram p {
+  margin: 0;
+  color: var(--color-muted);
+}
+.auth-form {
+  display: grid;
+  gap: var(--space-2);
+}
+.auth-switch {
+  justify-self: start;
+}
+.auth-telegram {
+  display: grid;
+  gap: var(--space-2);
+}
+.auth-telegram h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.auth-telegram code,
+.settings-telegram-code code {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  border: 1px solid rgba(76, 201, 240, .35);
+  border-radius: var(--radius-sm);
+  background: rgba(4, 12, 24, .5);
+  color: var(--color-accent);
+  font-weight: 800;
+  padding: .45rem .6rem;
+  overflow-x: auto;
+}
+.auth-telegram ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--color-muted);
+}
 .layout { display: grid; height: 100vh; min-height: 100vh; overflow: hidden; }
 .mobile-nav-toggle {
   position: fixed;
@@ -139,6 +204,26 @@ body {
   width: max-content;
   max-width: 100%;
   color: var(--color-text);
+}
+.settings-account {
+  display: grid;
+  gap: .65rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(7, 18, 34, .42);
+  padding: var(--space-3);
+}
+.settings-account strong {
+  color: var(--color-text);
+}
+.settings-account p {
+  margin: .2rem 0 0;
+  color: var(--color-muted);
+  font-size: .86rem;
+}
+.settings-telegram-code {
+  display: grid;
+  gap: .45rem;
 }
 .settings-color-row {
   display: grid;

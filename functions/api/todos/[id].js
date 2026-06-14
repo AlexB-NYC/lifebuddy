@@ -1,15 +1,12 @@
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { get_todo, has_db, update_todo } from '../../_lib/todo_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
   if (value === null) return null;
   const next = String(value).trim();
   return next ? next : null;
-}
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
 }
 
 function normalize_updates(body) {
@@ -50,7 +47,8 @@ export async function onRequestPatch(context) {
   if (!has_db(context.env)) return error_response('Todo storage is not configured.', 503);
 
   const todo_id = context.params.id;
-  const current = await get_todo(context.env.DB, todo_id, user_id(context.env));
+  const user_id = current_user_id(context);
+  const current = await get_todo(context.env.DB, todo_id, user_id);
   if (!current) return error_response('To-do not found.', 404);
 
   const body = await read_json(context.request);
@@ -59,14 +57,14 @@ export async function onRequestPatch(context) {
   const updates = normalize_updates(body);
   if (!updates) return error_response('Title cannot be empty.', 400);
 
-  const updated = await update_todo(context.env.DB, todo_id, updates, user_id(context.env));
+  const updated = await update_todo(context.env.DB, todo_id, updates, user_id);
   return json_response({ success: true, data: updated, error: null });
 }
 
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Todo storage is not configured.', 503);
 
-  const todo = await get_todo(context.env.DB, context.params.id, user_id(context.env));
+  const todo = await get_todo(context.env.DB, context.params.id, current_user_id(context));
   if (!todo) return error_response('To-do not found.', 404);
   return json_response({ success: true, data: todo, error: null });
 }
@@ -75,9 +73,10 @@ export async function onRequestDelete(context) {
   if (!has_db(context.env)) return error_response('Todo storage is not configured.', 503);
 
   const todo_id = context.params.id;
-  const existing = await get_todo(context.env.DB, todo_id, user_id(context.env));
+  const user_id = current_user_id(context);
+  const existing = await get_todo(context.env.DB, todo_id, user_id);
   if (!existing) return error_response('To-do not found.', 404);
 
-  const updated = await update_todo(context.env.DB, todo_id, { status: 'cancelled' }, user_id(context.env));
+  const updated = await update_todo(context.env.DB, todo_id, { status: 'cancelled' }, user_id);
   return json_response({ success: true, data: updated, error: null });
 }

@@ -2,6 +2,7 @@ import { get_app_timezone, add_days_to_date_string, to_local_date_string } from 
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { parse_todo_input } from '../../_lib/todo_parser.mjs';
 import { create_todo, has_db, list_todos } from '../../_lib/todo_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
@@ -10,15 +11,11 @@ function clean_optional_text(value) {
   return next ? next : null;
 }
 
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
-
-function map_query_filters(url, env = {}) {
+function map_query_filters(url, context) {
   const params = url.searchParams;
-  const timezone = get_app_timezone(env);
+  const timezone = get_app_timezone(context.env);
   const today = to_local_date_string(new Date(), timezone);
-  const filters = { user_id: user_id(env) };
+  const filters = { user_id: current_user_id(context) };
 
   if (params.get('status')) filters.status = params.get('status');
   if (params.get('due_date')) filters.due_date = params.get('due_date');
@@ -33,7 +30,7 @@ function map_query_filters(url, env = {}) {
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Todo storage is not configured.', 503);
   const url = new URL(context.request.url);
-  const filters = map_query_filters(url, context.env);
+  const filters = map_query_filters(url, context);
   let todos = await list_todos(context.env.DB, filters);
   if (!url.searchParams.get('status')) todos = todos.filter((todo) => todo.status !== 'cancelled');
   return json_response({ success: true, data: todos, error: null });
@@ -54,7 +51,7 @@ export async function onRequestPost(context) {
   const created_at = new Date().toISOString();
   const todo = {
     id: crypto.randomUUID(),
-    user_id: user_id(context.env),
+    user_id: current_user_id(context),
     title,
     notes: clean_optional_text(body.notes ?? body.description ?? parsed?.notes) ?? null,
     status: clean_optional_text(body.status) || 'open',

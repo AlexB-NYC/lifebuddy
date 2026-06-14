@@ -10,6 +10,14 @@ async function request_json(path, options = {}) {
   return _payload.data;
 }
 
+export const auth_api = {
+  me: () => request_json('/api/auth/me'),
+  login: (credentials) => request_json('/api/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
+  signup: (credentials) => request_json('/api/auth/signup', { method: 'POST', body: JSON.stringify(credentials) }),
+  logout: () => request_json('/api/auth/logout', { method: 'POST' }),
+  telegram_link_code: () => request_json('/api/auth/telegram-link-code', { method: 'POST' }),
+};
+
 export const todo_api = {
   list: () => request_json('/api/todos'),
   create: (todo_data) => request_json('/api/todos', { method: 'POST', body: JSON.stringify(todo_data) }),

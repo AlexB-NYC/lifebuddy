@@ -1,10 +1,7 @@
 import { error_response, json_response } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/todo_repository.mjs';
 import { is_finance_date, projected_balances } from '../../_lib/finance_repository.mjs';
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Finance storage is not configured.', 503);
@@ -15,7 +12,7 @@ export async function onRequestGet(context) {
 
   try {
     const data = await projected_balances(context.env.DB, {
-      user_id: user_id(context.env),
+      user_id: current_user_id(context),
       start_date: start,
       end_date: end,
       account_id: url.searchParams.get('account_id') || null,

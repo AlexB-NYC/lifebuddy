@@ -10,12 +10,9 @@ import {
 import { has_db, list_todos } from '../../_lib/todo_repository.mjs';
 import { latest_sync_cursor, list_sync_changes } from '../../_lib/sync_repository.mjs';
 import { list_work_employers, list_work_shift_occurrences, list_work_shift_templates } from '../../_lib/work_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 const SYNC_LIMIT = 500;
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
 
 function is_date_string(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
@@ -123,21 +120,21 @@ export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Storage is not configured.', 503);
 
   const url = new URL(context.request.url);
-  const current_user_id = user_id(context.env);
+  const current_user = current_user_id(context);
   try {
     if (url.searchParams.get('bootstrap') === '1') {
-      return json_response({ success: true, data: await bootstrap_payload(context.env.DB, current_user_id, url), error: null });
+      return json_response({ success: true, data: await bootstrap_payload(context.env.DB, current_user, url), error: null });
     }
 
     const since_id = Number(url.searchParams.get('since_id') || 0);
     const since_at = url.searchParams.get('since_at');
     const changes = await list_sync_changes(context.env.DB, {
-      user_id: current_user_id,
+      user_id: current_user,
       since_id,
       since_at,
       limit: SYNC_LIMIT + 1,
     });
-    const cursor = await latest_sync_cursor(context.env.DB, current_user_id);
+    const cursor = await latest_sync_cursor(context.env.DB, current_user);
     const requires_full_resync = changes.length > SYNC_LIMIT;
 
     return json_response({

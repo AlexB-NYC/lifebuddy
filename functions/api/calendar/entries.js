@@ -3,12 +3,12 @@ import {
   auto_transport_title,
   clean_optional_text,
   clean_time,
-  default_user_id,
   is_calendar_date,
   is_valid_entry_kind,
 } from '../../_lib/calendar_validation.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/todo_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function validate_time_field(body, field) {
   if (body[field] === undefined || body[field] === null || String(body[field]).trim() === '') return undefined;
@@ -38,7 +38,7 @@ export async function onRequestPost(context) {
     || (kind === 'transport' ? auto_transport_title({ mode, origin, destination }) : null);
   if (!title) return error_response('Title is required.', 400);
 
-  const user_id = default_user_id(context.env);
+  const user_id = current_user_id(context);
   const now = new Date().toISOString();
   const day = await create_calendar_entry(context.env.DB, {
     id: crypto.randomUUID(),

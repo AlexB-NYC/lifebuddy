@@ -2,10 +2,7 @@ import { compare_date_strings } from '../../_lib/date_utils.mjs';
 import { error_response, json_response } from '../../_lib/http.mjs';
 import { list_calendar_range } from '../../_lib/calendar_repository.mjs';
 import { has_db } from '../../_lib/todo_repository.mjs';
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function is_date_string(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
@@ -32,7 +29,7 @@ export async function onRequestGet(context) {
   if (range_days(start, end) > 370) return error_response('Calendar range is too large.', 400);
 
   const days = await list_calendar_range(context.env.DB, {
-    user_id: user_id(context.env),
+    user_id: current_user_id(context),
     start_date: start,
     end_date: end,
   });

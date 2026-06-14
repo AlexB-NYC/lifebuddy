@@ -1,4 +1,4 @@
-import { settings_api } from './api.js';
+import { auth_api, settings_api } from './api.js';
 import { setup_modal } from './modal.js';
 
 export const DEFAULT_USER_SETTINGS = Object.freeze({
@@ -145,8 +145,21 @@ function settings_elements() {
     location_rules: document.getElementById('settings-location-rules'),
     tab_buttons: [...document.querySelectorAll('[data-settings-tab]')],
     tab_panels: [...document.querySelectorAll('[data-settings-panel]')],
+    telegram_code_button: document.getElementById('settings-generate-telegram-code'),
+    telegram_code: document.getElementById('settings-telegram-code'),
+    logout_button: document.getElementById('settings-logout'),
     status: document.getElementById('settings-status'),
   };
+}
+
+function clear_lifebuddy_storage() {
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith('lifebuddy.'))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Ignore unavailable storage.
+  }
 }
 
 function set_status(message, is_error = false) {
@@ -239,6 +252,9 @@ export function wire_settings_controls(store, on_change = () => {}) {
     location_form,
     location_rules,
     tab_buttons,
+    telegram_code_button,
+    telegram_code,
+    logout_button,
   } = settings_elements();
   setup_modal({
     modal,
@@ -295,6 +311,35 @@ export function wire_settings_controls(store, on_change = () => {}) {
       set_status(error.message, true);
       render_settings(store);
     }
+  });
+
+  telegram_code_button?.addEventListener('click', async () => {
+    try {
+      set_status('Generating Telegram code...');
+      const setup = await auth_api.telegram_link_code();
+      if (telegram_code) {
+        const bot_label = setup.bot_username ? `@${setup.bot_username.replace(/^@/, '')}` : 'your configured LifeBuddy Telegram bot';
+        telegram_code.hidden = false;
+        telegram_code.innerHTML = `
+          <p>Open ${bot_label} and send:</p>
+          <code>/link ${setup.code}</code>
+          <p>Code expires at ${setup.expires_at}.</p>
+        `;
+      }
+      set_status('Telegram link code generated.');
+    } catch (error) {
+      set_status(error.message, true);
+    }
+  });
+
+  logout_button?.addEventListener('click', async () => {
+    try {
+      await auth_api.logout();
+    } catch {
+      // Continue with local logout cleanup even if the network request fails.
+    }
+    clear_lifebuddy_storage();
+    window.location.href = '/login.html';
   });
 
   if (location_form) {

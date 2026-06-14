@@ -1,10 +1,7 @@
 import { error_response, json_response, read_json } from '../../../../_lib/http.mjs';
 import { has_db } from '../../../../_lib/todo_repository.mjs';
 import { set_work_shift_skip } from '../../../../_lib/work_repository.mjs';
-
-function user_id(env = {}) {
-  return env.DEFAULT_USER_ID || 'default';
-}
+import { current_user_id } from '../../../../_lib/auth_repository.mjs';
 
 export async function onRequestPost(context) {
   if (!has_db(context.env)) return error_response('Work storage is not configured.', 503);
@@ -13,7 +10,7 @@ export async function onRequestPost(context) {
   try {
     const template = await set_work_shift_skip(
       context.env.DB,
-      user_id(context.env),
+      current_user_id(context),
       context.params.id,
       body.occurrence_date,
       body.skipped !== false,
