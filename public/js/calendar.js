@@ -1,4 +1,5 @@
 import { calendar_api, finance_api } from './api.js';
+import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -38,31 +39,42 @@ function clean_location(location) {
   return String(location || '').trim();
 }
 
-function hash_string(value) {
-  let hash = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
-  }
-  return Math.abs(hash);
+function hex_to_rgb(value) {
+  const match = String(value || '').trim().match(/^#([0-9a-fA-F]{6})$/);
+  if (!match) return null;
+  const raw = match[1];
+  return {
+    r: parseInt(raw.slice(0, 2), 16),
+    g: parseInt(raw.slice(2, 4), 16),
+    b: parseInt(raw.slice(4, 6), 16),
+  };
 }
 
-export function location_color(location) {
-  const clean = clean_location(location);
-  if (!clean) {
+function color_luminance({ r, g, b }) {
+  const channel = (value) => {
+    const next = value / 255;
+    return next <= 0.03928 ? next / 12.92 : ((next + 0.055) / 1.055) ** 2.4;
+  };
+  return (0.2126 * channel(r)) + (0.7152 * channel(g)) + (0.0722 * channel(b));
+}
+
+export function calendar_day_colors(day = {}, settings = null) {
+  const background = calendar_background_for_day(day, settings || normalize_user_settings()).color;
+  const rgb = hex_to_rgb(background);
+  if (!rgb) {
     return {
-      background: 'rgba(202, 216, 237, .05)',
-      border: 'rgba(202, 216, 237, .14)',
-      accent: 'rgba(156, 174, 200, .9)',
-      is_neutral: true,
+      background: 'var(--calendar-normal-day-bg)',
+      border: 'var(--color-border)',
+      accent: 'var(--color-muted)',
+      foreground: 'var(--color-text)',
     };
   }
-
-  const hue = hash_string(clean.toLowerCase()) % 360;
+  const is_light = color_luminance(rgb) > 0.48;
   return {
-    background: `hsl(${hue} 42% 18% / .72)`,
-    border: `hsl(${hue} 55% 45% / .55)`,
-    accent: `hsl(${hue} 80% 74%)`,
-    is_neutral: false,
+    background,
+    border: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${is_light ? 0.38 : 0.70})`,
+    accent: is_light ? '#0f172a' : '#f8fafc',
+    foreground: is_light ? '#132033' : '#f8fafc',
   };
 }
 
@@ -407,8 +419,14 @@ export function create_calendar_store() {
     is_programmatic_scroll: false,
     initialized: false,
     selected_day: null,
+    settings: normalize_user_settings(),
     on_cache_update: null,
   };
+}
+
+export function set_calendar_settings(store, settings) {
+  if (!store) return;
+  store.settings = normalize_user_settings(settings);
 }
 
 function create_day_cell(day, month) {
@@ -475,10 +493,11 @@ function apply_day_data(container, store) {
     cell.querySelector('.calendar-day__finance')?.remove();
     body.innerHTML = '';
     const cell_location = calendar_cell_location(data);
-    const colors = location_color(cell_location);
+    const colors = calendar_day_colors(data || {}, store.settings);
     cell.style.setProperty('--calendar-day-bg', colors.background);
     cell.style.setProperty('--calendar-day-border', colors.border);
     cell.style.setProperty('--calendar-day-accent', colors.accent);
+    cell.style.setProperty('--calendar-day-foreground', colors.foreground);
     cell.classList.toggle('calendar-day--has-location', !!cell_location);
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);

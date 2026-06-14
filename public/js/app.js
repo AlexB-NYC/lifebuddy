@@ -1,5 +1,6 @@
-import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view } from './calendar.js';
+import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view, set_calendar_settings } from './calendar.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
+import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
 import { create_work_store, load_work_data, render_work, wire_work_controls } from './work.js';
 import { sync_api } from './api.js';
@@ -16,12 +17,14 @@ const todo_store = create_todo_store();
 const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
 const work_store = create_work_store();
+const settings_store = create_settings_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 let cache_storage = null;
 let cache_meta = null;
 
 function render_current() {
   render_todos(todo_store, refresh);
+  render_settings(settings_store);
   refresh_calendar_view(calendar_store);
   if (finance_store.initialized) render_finances(finance_store);
   if (work_store.initialized) render_work(work_store);
@@ -55,6 +58,13 @@ async function refresh_work() {
   } catch (error) {
     document.getElementById('work-status').textContent = `Unable to load work: ${error.message}`;
   }
+}
+
+async function refresh_settings(settings) {
+  apply_user_settings(settings);
+  set_calendar_settings(calendar_store, settings);
+  render_settings(settings_store);
+  if (calendar_store.initialized) refresh_calendar_view(calendar_store);
 }
 
 async function refresh_finances() {
@@ -312,6 +322,10 @@ async function initialize_app() {
   wire_todo_controls(todo_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
+  apply_user_settings(settings_store.settings);
+  set_calendar_settings(calendar_store, settings_store.settings);
+  render_settings(settings_store);
+  wire_settings_controls(settings_store, refresh_settings);
   calendar_store.on_cache_update = () => persist_current_cache();
 
   const initial_view_id = resolve_initial_view_id({
@@ -320,6 +334,8 @@ async function initialize_app() {
     default_view_id: DEFAULT_VIEW_ID,
   });
   cache_storage = writable_cache_storage();
+  await load_settings(settings_store);
+  await refresh_settings(settings_store.settings);
 
   if (!cache_storage) {
     await show_view(initial_view_id, { persist: false });

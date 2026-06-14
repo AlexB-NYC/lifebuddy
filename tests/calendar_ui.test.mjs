@@ -15,7 +15,7 @@ import {
   get_scroll_container,
   lodging_items_for_day,
   location_source_for_day,
-  location_color,
+  calendar_day_colors,
   normalize_calendar_time,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
@@ -23,15 +23,19 @@ import {
   whats_going_on_items,
 } from '../public/js/calendar.js';
 
-test('location_color is deterministic for the same location', () => {
-  assert.deepEqual(location_color('Hanoi'), location_color('Hanoi'));
-  assert.notEqual(location_color('Hanoi').background, location_color('Auckland').background);
-});
+test('calendar day colors use settings instead of automatic location hashing', () => {
+  const settings = {
+    appearance: 'dark',
+    calendar: {
+      normal_day_color: '#111827',
+      work_shift_color: '#14532D',
+      location_colors: [{ location: 'Healy, AK', location_key: 'healy, ak', color: '#7F1D1D' }],
+    },
+  };
 
-test('location_color returns neutral treatment for missing location', () => {
-  const color = location_color('');
-  assert.equal(color.is_neutral, true);
-  assert.match(color.background, /rgba/);
+  assert.equal(calendar_day_colors({ effective_location: 'Hanoi', location_source: 'explicit' }, settings).background, '#111827');
+  assert.equal(calendar_day_colors({ effective_location: 'Healy, AK', location_source: 'inherited' }, settings).background, '#7F1D1D');
+  assert.equal(calendar_day_colors({ effective_location: 'Healy, AK', location_source: 'inherited', work_shifts: [{}] }, settings).background, '#14532D');
 });
 
 test('calendar_range_for_months returns inclusive month start and end dates', () => {
