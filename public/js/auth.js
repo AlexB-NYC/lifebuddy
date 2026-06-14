@@ -32,10 +32,22 @@ function set_status(message, is_error = false) {
 
 function form_payload(form) {
   const data = new FormData(form);
-  return {
+  const payload = {
     email: String(data.get('email') || '').trim(),
     password: String(data.get('password') || ''),
   };
+  if (data.has('password_confirm')) {
+    payload.password_confirm = String(data.get('password_confirm') || '');
+  }
+  return payload;
+}
+
+function signup_payload(form) {
+  const payload = form_payload(form);
+  if (payload.password !== payload.password_confirm) {
+    throw new Error('Passwords do not match.');
+  }
+  return payload;
 }
 
 function set_mode(mode) {
@@ -80,9 +92,16 @@ elements().login_form?.addEventListener('submit', async (event) => {
 
 elements().signup_form?.addEventListener('submit', async (event) => {
   event.preventDefault();
+  let payload;
+  try {
+    payload = signup_payload(event.currentTarget);
+  } catch (error) {
+    set_status(error.message, true);
+    return;
+  }
   set_status('Creating account...');
   try {
-    const data = await auth_api.signup(form_payload(event.currentTarget));
+    const data = await auth_api.signup(payload);
     clear_lifebuddy_storage();
     render_telegram_setup(data.telegram_setup);
     set_status('Account created.');
