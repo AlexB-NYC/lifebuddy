@@ -135,6 +135,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day { position: relative; min-height: 9.5rem; display: grid; align-content: start; gap: .35rem; text-align: left; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: var(--radius-md); background: var(--calendar-day-bg, rgba(7, 18, 34, .55)); color: var(--color-text); padding: .55rem; cursor: default; overflow: hidden; }
 .calendar-day--empty { min-height: 0; border: 0; background: transparent; }
 .calendar-day--today { box-shadow: inset 0 0 0 2px var(--color-accent); }
+.calendar-day--has-work { box-shadow: 0 0 0 2px var(--calendar-day-border, var(--color-border)), 0 0 0 .28rem var(--calendar-day-bg, rgba(7, 18, 34, .55)); }
+.calendar-day--today.calendar-day--has-work { box-shadow: inset 0 0 0 2px var(--color-accent), 0 0 0 2px var(--calendar-day-border, var(--color-border)), 0 0 0 .28rem var(--calendar-day-bg, rgba(7, 18, 34, .55)); }
 .calendar-day--has-finance { padding-bottom: 2.35rem; }
 .calendar-day__top { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .calendar-day__number { flex: 0 0 auto; color: var(--calendar-day-accent, var(--color-muted)); font-size: .8rem; font-weight: 800; }
@@ -143,6 +145,10 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .day-card-finance-balance { flex: 0 0 auto; margin-left: auto; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .calendar-line { display: block; color: rgba(243, 247, 253, .9); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-line--timed-range { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: .42rem; white-space: normal; }
+.calendar-line__times { display: grid; gap: .03rem; font-variant-numeric: tabular-nums; font-weight: 800; line-height: 1; opacity: .92; }
+.calendar-line__time { display: block; white-space: nowrap; }
+.calendar-line__label { min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--todo { color: #dbeafe; }
 .calendar-line--work { color: #bbf7d0; }
 .calendar-line--completed { color: var(--color-muted); text-decoration: line-through; }

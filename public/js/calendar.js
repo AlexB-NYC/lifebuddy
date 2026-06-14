@@ -171,6 +171,19 @@ export function calendar_item_time(item = {}) {
   return normalize_calendar_time(item.due_time) || datetime_time(item.due_at) || datetime_time(item.do_at);
 }
 
+export function calendar_item_time_range(item = {}) {
+  const start_time = calendar_item_time(item);
+  if (!start_time) return { start_time: null, end_time: null };
+  const can_have_end = item.kind === 'work'
+    || item.type === 'work'
+    || item.shift_template_id
+    || item.kind === 'activity'
+    || item.kind === 'transport'
+    || item.kind === 'lodging';
+  const end_time = can_have_end ? normalize_calendar_time(item.end_time) : null;
+  return { start_time, end_time };
+}
+
 function with_time_prefix(time, title) {
   return [time, title].filter(Boolean).join(' ');
 }
@@ -253,11 +266,19 @@ function transport_label(entry) {
   return 'Transport';
 }
 
-function entry_snippet(entry) {
+function entry_label(entry) {
   if (entry.kind === 'transport') {
     const route = [entry.origin, entry.destination].filter(Boolean).join(' -> ');
+    return [transport_label(entry), route || entry.title].filter(Boolean).join(' ');
+  }
+  if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
+  return entry.title;
+}
+
+function entry_snippet(entry) {
+  if (entry.kind === 'transport') {
     const time = [normalize_calendar_time(entry.start_time), normalize_calendar_time(entry.end_time)].filter(Boolean).join('-');
-    return [transport_label(entry), time, route || entry.title].filter(Boolean).join(' ');
+    return [transport_label(entry), time, [entry.origin, entry.destination].filter(Boolean).join(' -> ') || entry.title].filter(Boolean).join(' ');
   }
   if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
   return with_time_prefix(calendar_item_time(entry), entry.title);
@@ -267,14 +288,101 @@ function todo_snippet(todo) {
   return with_time_prefix(calendar_item_time(todo), todo.title || todo.name || 'Todo');
 }
 
+function work_shift_label(shift) {
+  const employer = shift.employer_name || shift.employer?.name || 'Work';
+  const job_title = shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title;
+  return [employer, job_title].filter(Boolean).join(' - ');
+}
+
 function work_shift_snippet(shift) {
   const start = normalize_calendar_time(shift.start_time);
   const end = normalize_calendar_time(shift.end_time);
   const time_range = [start, end].filter(Boolean).join('-');
-  const employer = shift.employer_name || shift.employer?.name || 'Work';
-  const job_title = shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title;
-  const label = [employer, job_title].filter(Boolean).join(' - ');
-  return [time_range, label].filter(Boolean).join(' ');
+  return [time_range, work_shift_label(shift)].filter(Boolean).join(' ');
+}
+
+function snippet_text(snippet) {
+  return snippet.text || with_time_prefix(snippet.start_time, snippet.label);
+}
+
+function snippet_class(type, { completed = false, is_timed_range = false } = {}) {
+  return [
+    'calendar-line',
+    `calendar-line--${type}`,
+    completed ? 'calendar-line--completed' : '',
+    is_timed_range ? 'calendar-line--timed-range' : '',
+  ].filter(Boolean).join(' ');
+}
+
+function calendar_card_snippet({ type, item, label, completed = false, order = 0 }) {
+  const { start_time, end_time } = calendar_item_time_range(item);
+  const is_timed_range = !!(start_time && end_time);
+  return {
+    type,
+    start_time,
+    end_time,
+    label,
+    text: is_timed_range ? label : with_time_prefix(start_time, label),
+    className: snippet_class(type, { completed, is_timed_range }),
+    completed,
+    order,
+  };
+}
+
+export function day_has_work_shifts(day = {}) {
+  return !!day?.work_shifts?.length;
+}
+
+export function calendar_card_snippets(day = {}) {
+  const entries = (day.entries || []).map((entry, index) => calendar_card_snippet({
+    type: entry.kind || 'entry',
+    item: entry,
+    label: entry_label(entry),
+    order: index,
+  }));
+  const work_shifts = (day.work_shifts || []).map((shift, index) => calendar_card_snippet({
+    type: 'work',
+    item: { ...shift, kind: 'work' },
+    label: work_shift_label(shift),
+    order: entries.length + index,
+  }));
+  const todos = (day.todos || []).map((todo, index) => calendar_card_snippet({
+    type: 'todo',
+    item: todo,
+    label: todo.title || todo.name || 'Todo',
+    completed: !!(todo.completed || todo.status === 'done'),
+    order: entries.length + work_shifts.length + index,
+  }));
+  const type_order = { activity: 0, work: 1, todo: 2, transport: 3, lodging: 4 };
+  return [...entries, ...work_shifts, ...todos].sort((left, right) => {
+    if (left.start_time && right.start_time && left.start_time !== right.start_time) return left.start_time.localeCompare(right.start_time);
+    if (left.start_time) return -1;
+    if (right.start_time) return 1;
+    if (left.type !== right.type) return (type_order[left.type] ?? 99) - (type_order[right.type] ?? 99);
+    return left.order - right.order || snippet_text(left).localeCompare(snippet_text(right));
+  });
+}
+
+function create_calendar_line(snippet) {
+  const line = document.createElement('span');
+  line.className = snippet.className;
+  if (snippet.start_time && snippet.end_time) {
+    const times = document.createElement('span');
+    times.className = 'calendar-line__times';
+    [snippet.start_time, snippet.end_time].forEach((time) => {
+      const value = document.createElement('span');
+      value.className = 'calendar-line__time';
+      value.textContent = time;
+      times.appendChild(value);
+    });
+    const label = document.createElement('span');
+    label.className = 'calendar-line__label';
+    label.textContent = snippet.label;
+    line.append(times, label);
+    return line;
+  }
+  line.textContent = snippet_text(snippet);
+  return line;
 }
 
 function month_title(month) {
@@ -374,6 +482,7 @@ function apply_day_data(container, store) {
     cell.classList.toggle('calendar-day--has-location', !!cell_location);
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
+    cell.classList.toggle('calendar-day--has-work', day_has_work_shifts(data));
     cell.classList.remove('calendar-day--has-finance');
 
     if (cell_location) {
@@ -407,23 +516,10 @@ function apply_day_data(container, store) {
       cell.appendChild(finance);
     }
 
-    const snippets = [];
-    (data.entries || []).slice(0, 3).forEach((entry) => snippets.push({ text: entry_snippet(entry), className: `calendar-line calendar-line--${entry.kind}` }));
-    (data.work_shifts || []).slice(0, 3).forEach((shift) => snippets.push({
-      text: work_shift_snippet(shift),
-      className: 'calendar-line calendar-line--work',
-    }));
-    (data.todos || []).slice(0, 3).forEach((todo) => snippets.push({
-      text: todo_snippet(todo),
-      className: `calendar-line calendar-line--todo ${todo.completed ? 'calendar-line--completed' : ''}`,
-    }));
-
+    const snippets = calendar_card_snippets(data);
     const visible_snippets = snippets.slice(0, 5);
     visible_snippets.forEach((snippet) => {
-      const line = document.createElement('span');
-      line.className = snippet.className;
-      line.textContent = snippet.text;
-      body.appendChild(line);
+      body.appendChild(create_calendar_line(snippet));
     });
 
     const hidden_count = (data.entries || []).length + (data.work_shifts || []).length + (data.todos || []).length - visible_snippets.length;
