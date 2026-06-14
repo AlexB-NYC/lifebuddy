@@ -199,6 +199,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .work-card__head h4 { margin: 0; font-size: .98rem; }
 .work-form { display: grid; gap: var(--space-2); }
 .work-form--modal { gap: var(--space-3); }
+.work-form__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.work-form__head strong { color: var(--color-text); }
 .work-employer-list, .work-shift-list { display: grid; gap: .65rem; }
 .work-employer, .work-shift { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .work-shift.finance-recurring-item { display: block; }

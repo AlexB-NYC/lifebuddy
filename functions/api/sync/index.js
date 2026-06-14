@@ -89,7 +89,7 @@ async function bootstrap_payload(db, current_user_id, url) {
   return {
     server_time: new Date().toISOString(),
     ...cursor,
-    cache_schema_version: 2,
+    cache_schema_version: 3,
     snapshots: {
       todos: todos.filter((todo) => todo.status !== 'cancelled'),
       calendar: {

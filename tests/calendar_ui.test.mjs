@@ -180,7 +180,7 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
       { kind: 'activity', title: 'City Kickboxing training', start_time: '5:45 PM' },
     ],
     work_shifts: [
-      { employer_name: 'ACME', title: 'Warehouse', start_time: '9:00 AM', end_time: '5:00 PM' },
+      { employer_name: 'ACME', effective_job_title: 'Warehouse', start_time: '9:00 AM', end_time: '5:00 PM' },
     ],
     todos: [
       { title: 'Call with Adam and Jay', due_time: '8:30 AM' },

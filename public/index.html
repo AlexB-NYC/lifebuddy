@@ -110,12 +110,17 @@
             </div>
             <div id="work-employer-list" class="work-employer-list"></div>
             <form id="work-employer-form" class="work-form" novalidate>
+              <div class="work-form__head">
+                <strong id="work-employer-form-title">Add Employer</strong>
+                <button class="btn-subtle" type="button" id="work-employer-cancel" hidden>Cancel edit</button>
+              </div>
               <div class="todo-form__row">
                 <label>Name <input name="name" required maxlength="160" placeholder="ACME"></label>
+                <label>Job title <input name="job_title" maxlength="160" placeholder="Server"></label>
                 <label>Location <input name="location" maxlength="160" placeholder="Optional"></label>
               </div>
               <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
-              <button class="btn-primary" type="submit">Add Employer</button>
+              <button class="btn-primary" type="submit" id="work-employer-submit">Add Employer</button>
             </form>
           </section>
         </div>
@@ -279,7 +284,7 @@
           <form id="work-shift-form" class="work-form work-form--modal" novalidate>
             <div class="todo-form__row">
               <label>Employer <select name="employer_id" id="work-shift-employer" required></select></label>
-              <label>Title / role <input name="title" maxlength="160" placeholder="Warehouse"></label>
+              <label>Job title <input name="job_title" maxlength="160" placeholder="Uses employer default"></label>
             </div>
             <div class="todo-form__row">
               <label>Start date <input type="date" name="start_date" required></label>
@@ -296,7 +301,7 @@
             <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
             <div class="modal-actions">
               <button class="btn-subtle" type="button" id="cancel-work-shift-modal">Cancel</button>
-              <button class="btn-primary" type="submit">Save Shift</button>
+              <button class="btn-primary" type="submit" id="work-shift-submit">Save Shift</button>
             </div>
             <p class="form-message" id="work-shift-form-message" aria-live="polite"></p>
           </form>

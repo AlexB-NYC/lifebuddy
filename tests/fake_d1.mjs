@@ -72,11 +72,12 @@ function work_employer_from_binds(values) {
     id: values[0],
     user_id: values[1],
     name: values[2],
-    location: values[3],
-    notes: values[4],
-    is_archived: values[5],
-    created_at: values[6],
-    updated_at: values[7],
+    job_title: values[3],
+    location: values[4],
+    notes: values[5],
+    is_archived: values[6],
+    created_at: values[7],
+    updated_at: values[8],
   };
 }
 
@@ -86,15 +87,16 @@ function work_shift_template_from_binds(values) {
     user_id: values[1],
     employer_id: values[2],
     title: values[3],
-    start_date: values[4],
-    end_date: values[5],
-    start_time: values[6],
-    end_time: values[7],
-    weekdays_json: values[8],
-    notes: values[9],
-    is_archived: values[10],
-    created_at: values[11],
-    updated_at: values[12],
+    job_title_override: values[4],
+    start_date: values[5],
+    end_date: values[6],
+    start_time: values[7],
+    end_time: values[8],
+    weekdays_json: values[9],
+    notes: values[10],
+    is_archived: values[11],
+    created_at: values[12],
+    updated_at: values[13],
   };
 }
 
@@ -103,6 +105,7 @@ function join_work_shift(db, template) {
   return {
     ...template,
     employer_name: employer?.name || null,
+    employer_job_title: employer?.job_title || null,
     employer_location: employer?.location || null,
   };
 }
@@ -181,10 +184,10 @@ class FakeStatement {
       return { success: true };
     }
     if (normalized.startsWith('update work_employers set name =')) {
-      const [name, location, notes, updated_at, user_id, employer_id] = this.values;
+      const [name, job_title, location, notes, updated_at, user_id, employer_id] = this.values;
       const employer = this.db.work_employers.get(employer_id);
       if (employer && employer.user_id === user_id) {
-        Object.assign(employer, { name, location, notes, updated_at });
+        Object.assign(employer, { name, job_title, location, notes, updated_at });
       }
       return { success: true };
     }
@@ -202,10 +205,10 @@ class FakeStatement {
       return { success: true };
     }
     if (normalized.startsWith('update work_shift_templates set employer_id =')) {
-      const [employer_id, title, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at, user_id, shift_id] = this.values;
+      const [employer_id, title, job_title_override, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at, user_id, shift_id] = this.values;
       const template = this.db.work_shift_templates.get(shift_id);
       if (template && template.user_id === user_id) {
-        Object.assign(template, { employer_id, title, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at });
+        Object.assign(template, { employer_id, title, job_title_override, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at });
       }
       return { success: true };
     }

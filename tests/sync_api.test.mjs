@@ -132,11 +132,11 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
   const employer = await create_work_employer(db, 'test-user', {
     id: 'employer-1',
     name: 'ACME',
+    job_title: 'Server',
   });
   await create_work_shift_template(db, 'test-user', {
     id: 'shift-1',
     employer_id: employer.id,
-    title: 'Warehouse',
     start_date: '2026-06-01',
     end_date: '2026-06-30',
     start_time: '08:00',
@@ -152,7 +152,7 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
 
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.data.cache_schema_version, 2);
+  assert.equal(body.data.cache_schema_version, 3);
   assert.equal(body.data.latest_change_id > 0, true);
   assert.deepEqual(body.data.snapshots.todos.map((todo) => todo.title), ['Pack gear']);
   assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
@@ -161,6 +161,7 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
   assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
   assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
   assert.equal(body.data.snapshots.work.employers[0].name, 'ACME');
-  assert.equal(body.data.snapshots.work.templates[0].title, 'Warehouse');
+  assert.equal(body.data.snapshots.work.employers[0].job_title, 'Server');
+  assert.equal(body.data.snapshots.work.templates[0].effective_job_title, 'Server');
   assert.equal(body.data.snapshots.work.occurrences.some((occurrence) => occurrence.date === '2026-06-01'), true);
 });
