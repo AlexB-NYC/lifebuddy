@@ -169,6 +169,60 @@ test('protected API requests without a session return JSON 401', async () => {
   assert.deepEqual(body, { success: false, data: null, error: 'Authentication required.' });
 });
 
+test('unauthenticated browser requests redirect to canonical clean login path', async () => {
+  const db = new FakeD1();
+  const response = await authMiddleware({
+    request: new Request('https://example.com/'),
+    env: env(db),
+    data: {},
+    next: () => new Response('should not run'),
+  });
+
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), 'https://example.com/login');
+});
+
+test('clean and html login paths are public for unauthenticated users', async () => {
+  const db = new FakeD1();
+  for (const path of ['/login', '/login.html']) {
+    const response = await authMiddleware({
+      request: new Request(`https://example.com${path}`),
+      env: env(db),
+      data: {},
+      next: () => new Response(`public ${path}`, { status: 200 }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), `public ${path}`);
+  }
+});
+
+test('authenticated users visiting login paths redirect to the app', async () => {
+  const db = new FakeD1();
+  const user = await create_user_with_password(db, {
+    email: 'authed@example.com',
+    password: 'correct secure password',
+    iterations: 1000,
+  });
+  const session = await create_session(db, user.id, {
+    request: new Request('https://example.com/'),
+  });
+
+  for (const path of ['/login', '/login.html']) {
+    const response = await authMiddleware({
+      request: new Request(`https://example.com${path}`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
+      }),
+      env: env(db),
+      data: {},
+      next: () => new Response('should not run'),
+    });
+
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), 'https://example.com/');
+  }
+});
+
 test('todo API scopes list results to the authenticated user', async () => {
   const db = new FakeD1();
   await createTodo({
