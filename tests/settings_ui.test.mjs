@@ -12,6 +12,7 @@ const settings = normalize_user_settings({
   calendar: {
     normal_day_color: '#111827',
     work_shift_color: '#14532D',
+    display_location: false,
     location_colors: [
       { location: 'Healy, AK', color: '#7F1D1D' },
     ],
@@ -68,7 +69,14 @@ test('frontend settings normalization keeps only valid location rules', () => {
 
   assert.equal(normalized.appearance, 'light');
   assert.equal(normalized.calendar.normal_day_color, '#FFFFFF');
+  assert.equal(normalized.calendar.display_location, false);
   assert.equal(normalized.calendar.location_colors.length, 1);
   assert.equal(normalized.calendar.location_colors[0].location_key, 'healy, ak');
   assert.equal(normalize_location_key('  Healy,   AK  '), 'healy, ak');
+});
+
+test('frontend settings normalization preserves display location only when true', () => {
+  assert.equal(normalize_user_settings().calendar.display_location, false);
+  assert.equal(normalize_user_settings({ calendar: { display_location: true } }).calendar.display_location, true);
+  assert.equal(normalize_user_settings({ calendar: { display_location: 'true' } }).calendar.display_location, false);
 });

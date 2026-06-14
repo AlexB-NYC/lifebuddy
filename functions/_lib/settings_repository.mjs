@@ -3,6 +3,7 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
   calendar: Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
+    display_location: false,
     location_colors: Object.freeze([]),
   }),
 });
@@ -11,6 +12,7 @@ const SETTINGS_KEYS = Object.freeze({
   appearance: 'appearance',
   normal_day_color: 'calendar.normal_day_color',
   work_shift_color: 'calendar.work_shift_color',
+  display_location: 'calendar.display_location',
   location_colors: 'calendar.location_colors',
 });
 
@@ -24,6 +26,7 @@ function clone_default_settings() {
     calendar: {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
+      display_location: DEFAULT_USER_SETTINGS.calendar.display_location,
       location_colors: [],
     },
   };
@@ -41,6 +44,13 @@ function normalize_hex_color(value, label) {
   const color = String(value || '').trim();
   if (!is_hex_color(color)) throw new Error(`${label} must be a #RRGGBB color.`);
   return color.toUpperCase();
+}
+
+function normalize_boolean(value, label) {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error(`${label} must be true or false.`);
 }
 
 function normalize_location_color_rule(rule) {
@@ -82,6 +92,10 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
     calendar: {
       normal_day_color: base.calendar?.normal_day_color || DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: base.calendar?.work_shift_color || DEFAULT_USER_SETTINGS.calendar.work_shift_color,
+      display_location: normalize_boolean(
+        base.calendar?.display_location ?? DEFAULT_USER_SETTINGS.calendar.display_location,
+        'Display location',
+      ),
       location_colors: normalize_location_color_rules(base.calendar?.location_colors || []),
     },
   };
@@ -98,6 +112,9 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
   }
   if (Object.prototype.hasOwnProperty.call(calendar, 'work_shift_color')) {
     normalized.calendar.work_shift_color = normalize_hex_color(calendar.work_shift_color, 'Work shift color');
+  }
+  if (Object.prototype.hasOwnProperty.call(calendar, 'display_location')) {
+    normalized.calendar.display_location = normalize_boolean(calendar.display_location, 'Display location');
   }
   if (Object.prototype.hasOwnProperty.call(calendar, 'location_colors')) {
     normalized.calendar.location_colors = normalize_location_color_rules(calendar.location_colors);
@@ -118,6 +135,9 @@ function rows_to_settings(rows = []) {
     if (row.setting_key === SETTINGS_KEYS.work_shift_color) {
       settings.calendar.work_shift_color = row.setting_value;
     }
+    if (row.setting_key === SETTINGS_KEYS.display_location) {
+      settings.calendar.display_location = row.setting_value === 'true';
+    }
     if (row.setting_key === SETTINGS_KEYS.location_colors) {
       settings.calendar.location_colors = parse_location_colors(row.setting_value);
     }
@@ -130,6 +150,7 @@ function settings_rows(settings) {
     [SETTINGS_KEYS.appearance, settings.appearance],
     [SETTINGS_KEYS.normal_day_color, settings.calendar.normal_day_color],
     [SETTINGS_KEYS.work_shift_color, settings.calendar.work_shift_color],
+    [SETTINGS_KEYS.display_location, String(settings.calendar.display_location)],
     [SETTINGS_KEYS.location_colors, JSON.stringify(settings.calendar.location_colors)],
   ];
 }

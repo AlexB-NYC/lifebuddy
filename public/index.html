@@ -210,32 +210,47 @@
             <h3 id="settings-modal-title">Settings</h3>
             <button class="modal-close" type="button" id="close-settings-modal" aria-label="Close settings dialog">x</button>
           </div>
-          <form id="user-settings-form" class="settings-form" novalidate>
-            <label>Appearance
-              <select id="settings-appearance" name="appearance">
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-              </select>
-            </label>
-            <div class="settings-color-row">
-              <label>Normal day
-                <input id="settings-normal-day-color" name="normal_day_color" type="color" value="#101A2B">
+          <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+            <button class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" id="settings-tab-appearance" data-settings-tab="appearance">Appearance</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-calendar" id="settings-tab-calendar" data-settings-tab="calendar" tabindex="-1">Calendar Config</button>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
+            <form id="user-settings-form" class="settings-form" novalidate>
+              <label>Appearance
+                <select id="settings-appearance" name="appearance">
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
               </label>
-              <label>Work shift
-                <input id="settings-work-shift-color" name="work_shift_color" type="color" value="#14532D">
+              <div class="settings-color-row">
+                <label>Normal day
+                  <input id="settings-normal-day-color" name="normal_day_color" type="color" value="#101A2B">
+                </label>
+                <label>Work shift
+                  <input id="settings-work-shift-color" name="work_shift_color" type="color" value="#14532D">
+                </label>
+              </div>
+              <button class="btn-subtle" type="submit">Save settings</button>
+            </form>
+            <div class="settings-location-colors">
+              <div class="settings-location-colors__head">
+                <strong>Location colors</strong>
+              </div>
+              <div id="settings-location-rules" class="settings-location-rules"></div>
+              <form id="settings-location-form" class="settings-location-form" novalidate>
+                <input name="location" maxlength="160" placeholder="Location" aria-label="Location name">
+                <input name="color" type="color" value="#4CC9F0" aria-label="Location color">
+                <button class="btn-subtle" type="submit">Add</button>
+              </form>
+            </div>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-calendar" role="tabpanel" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden>
+            <form id="calendar-settings-form" class="settings-form" novalidate>
+              <label class="todo-toggle settings-checkbox">
+                <input id="settings-display-location" name="display_location" type="checkbox">
+                Display location
               </label>
-            </div>
-            <button class="btn-subtle" type="submit">Save settings</button>
-          </form>
-          <div class="settings-location-colors">
-            <div class="settings-location-colors__head">
-              <strong>Location colors</strong>
-            </div>
-            <div id="settings-location-rules" class="settings-location-rules"></div>
-            <form id="settings-location-form" class="settings-location-form" novalidate>
-              <input name="location" maxlength="160" placeholder="Location" aria-label="Location name">
-              <input name="color" type="color" value="#4CC9F0" aria-label="Location color">
-              <button class="btn-subtle" type="submit">Add</button>
+              <button class="btn-subtle" type="submit">Save calendar settings</button>
             </form>
           </div>
           <p class="settings-status" id="settings-status" aria-live="polite"></p>

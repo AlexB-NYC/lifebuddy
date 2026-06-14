@@ -19,6 +19,7 @@ test('load_user_settings returns defaults when no rows exist', async () => {
     calendar: {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
+      display_location: false,
       location_colors: [],
     },
   });
@@ -31,6 +32,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
     calendar: {
       normal_day_color: '#ffffff',
       work_shift_color: '#14532d',
+      display_location: true,
       location_colors: [
         { location: ' Healy, AK ', color: '#7f1d1d' },
         { location: 'healy, ak', color: '#1d4ed8' },
@@ -41,6 +43,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
   assert.equal(settings.appearance, 'light');
   assert.equal(settings.calendar.normal_day_color, '#FFFFFF');
   assert.equal(settings.calendar.work_shift_color, '#14532D');
+  assert.equal(settings.calendar.display_location, true);
   assert.deepEqual(settings.calendar.location_colors, [
     { location: 'healy, ak', location_key: 'healy, ak', color: '#1D4ED8' },
   ]);
@@ -51,6 +54,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
 test('normalize_user_settings rejects invalid appearance, colors, and locations', () => {
   assert.throws(() => normalize_user_settings({ appearance: 'sepia' }), /Appearance/);
   assert.throws(() => normalize_user_settings({ calendar: { normal_day_color: 'red' } }), /Normal day color/);
+  assert.throws(() => normalize_user_settings({ calendar: { display_location: 'yes' } }), /Display location/);
   assert.throws(() => normalize_user_settings({ calendar: { location_colors: [{ location: '', color: '#FFFFFF' }] } }), /Location name/);
   assert.throws(() => normalize_user_settings({ calendar: { location_colors: [{ location: 'Hanoi', color: 'blue' }] } }), /Location color/);
   assert.equal(is_hex_color('#AABBCC'), true);

@@ -5,6 +5,7 @@ import {
   calendar_daily_finance_badges,
   calendar_day_relation,
   calendar_range_for_months,
+  calendar_card_location,
   calendar_cell_location,
   calendar_card_snippets,
   calendar_item_time_range,
@@ -30,6 +31,7 @@ test('calendar day colors use settings instead of automatic location hashing', (
     calendar: {
       normal_day_color: '#111827',
       work_shift_color: '#14532D',
+      display_location: false,
       location_colors: [{ location: 'Healy, AK', location_key: 'healy, ak', color: '#7F1D1D' }],
     },
   };
@@ -51,6 +53,7 @@ test('calendar day borders derive darker colors in light mode', () => {
     calendar: {
       normal_day_color: '#DCfCE7',
       work_shift_color: '#14532D',
+      display_location: false,
       location_colors: [],
     },
   });
@@ -123,6 +126,34 @@ test('display_location_for_day falls back to default Home location', () => {
   assert.equal(location_source_for_day({ explicit_location: null, effective_location: 'Home' }), 'default');
   assert.equal(calendar_cell_location({ explicit_location: null, effective_location: 'Home', location_source: 'default' }), null);
   assert.equal(calendar_cell_location({ explicit_location: null, effective_location: 'Healy, AK', location_source: 'inherited' }), 'Healy, AK');
+});
+
+test('calendar_card_location respects display location setting without affecting color rules', () => {
+  const day = {
+    explicit_location: null,
+    effective_location: 'Healy, AK',
+    location_source: 'inherited',
+  };
+  const hidden_settings = {
+    appearance: 'dark',
+    calendar: {
+      normal_day_color: '#111827',
+      work_shift_color: '#14532D',
+      display_location: false,
+      location_colors: [{ location: 'Healy, AK', location_key: 'healy, ak', color: '#7F1D1D' }],
+    },
+  };
+  const visible_settings = {
+    ...hidden_settings,
+    calendar: {
+      ...hidden_settings.calendar,
+      display_location: true,
+    },
+  };
+
+  assert.equal(calendar_card_location(day, hidden_settings), null);
+  assert.equal(calendar_card_location(day, visible_settings), 'Healy, AK');
+  assert.equal(calendar_day_colors(day, hidden_settings).background, 'rgba(127, 29, 29, 0.48)');
 });
 
 test('day_detail_sections combines activities and todos and collapses transport and lodging into travel', () => {

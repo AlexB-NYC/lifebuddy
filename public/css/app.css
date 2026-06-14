@@ -102,8 +102,43 @@ body {
 .settings-modal-card {
   width: min(100%, 680px);
 }
+.settings-tabs {
+  display: flex;
+  gap: .45rem;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--space-3);
+  overflow-x: auto;
+}
+.settings-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  padding: .45rem .2rem .6rem;
+  white-space: nowrap;
+}
+.settings-tab:hover,
+.settings-tab:focus-visible,
+.settings-tab.is-active {
+  color: var(--color-text);
+}
+.settings-tab.is-active {
+  border-bottom-color: var(--color-accent);
+}
 .settings-modal-card .settings-form {
   margin-top: 0;
+}
+.settings-tab-panel {
+  display: grid;
+  gap: .75rem;
+}
+.settings-checkbox {
+  width: max-content;
+  max-width: 100%;
+  color: var(--color-text);
 }
 .settings-color-row {
   display: grid;

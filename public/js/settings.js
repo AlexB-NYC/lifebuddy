@@ -6,6 +6,7 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
   calendar: Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
+    display_location: false,
     location_colors: Object.freeze([]),
   }),
 });
@@ -44,6 +45,7 @@ export function normalize_user_settings(settings = {}) {
     calendar: {
       normal_day_color: normalize_hex_color(calendar.normal_day_color, DEFAULT_USER_SETTINGS.calendar.normal_day_color),
       work_shift_color: normalize_hex_color(calendar.work_shift_color, DEFAULT_USER_SETTINGS.calendar.work_shift_color),
+      display_location: calendar.display_location === true,
       location_colors: normalize_location_color_rules(calendar.location_colors || []),
     },
   };
@@ -134,11 +136,15 @@ function settings_elements() {
     open_button: document.getElementById('open-settings-modal'),
     close_button: document.getElementById('close-settings-modal'),
     form: document.getElementById('user-settings-form'),
+    calendar_form: document.getElementById('calendar-settings-form'),
     appearance: document.getElementById('settings-appearance'),
     normal_color: document.getElementById('settings-normal-day-color'),
     work_color: document.getElementById('settings-work-shift-color'),
+    display_location: document.getElementById('settings-display-location'),
     location_form: document.getElementById('settings-location-form'),
     location_rules: document.getElementById('settings-location-rules'),
+    tab_buttons: [...document.querySelectorAll('[data-settings-tab]')],
+    tab_panels: [...document.querySelectorAll('[data-settings-panel]')],
     status: document.getElementById('settings-status'),
   };
 }
@@ -151,23 +157,36 @@ function set_status(message, is_error = false) {
 }
 
 function settings_payload_from_form(store) {
-  const { appearance, normal_color, work_color } = settings_elements();
+  const { appearance, normal_color, work_color, display_location } = settings_elements();
   return normalize_user_settings({
     appearance: appearance?.value || store.settings.appearance,
     calendar: {
       normal_day_color: normal_color?.value || store.settings.calendar.normal_day_color,
       work_shift_color: work_color?.value || store.settings.calendar.work_shift_color,
+      display_location: display_location?.checked ?? store.settings.calendar.display_location,
       location_colors: store.settings.calendar.location_colors,
+    },
+  });
+}
+
+function calendar_payload_from_form(store) {
+  const { display_location } = settings_elements();
+  return normalize_user_settings({
+    ...store.settings,
+    calendar: {
+      ...store.settings.calendar,
+      display_location: display_location?.checked ?? false,
     },
   });
 }
 
 export function render_settings(store) {
   const settings = normalize_user_settings(store.settings);
-  const { appearance, normal_color, work_color, location_rules } = settings_elements();
+  const { appearance, normal_color, work_color, display_location, location_rules } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
+  if (display_location) display_location.checked = settings.calendar.display_location;
 
   if (location_rules) {
     location_rules.innerHTML = '';
@@ -195,14 +214,43 @@ export function render_settings(store) {
   if (store.error) set_status(`Using default settings: ${store.error.message}`, true);
 }
 
+function activate_settings_tab(tab_name = 'appearance') {
+  const { tab_buttons, tab_panels } = settings_elements();
+  tab_buttons.forEach((button) => {
+    const is_active = button.dataset.settingsTab === tab_name;
+    button.classList.toggle('is-active', is_active);
+    button.setAttribute('aria-selected', is_active ? 'true' : 'false');
+    button.tabIndex = is_active ? 0 : -1;
+  });
+  tab_panels.forEach((panel) => {
+    panel.hidden = panel.dataset.settingsPanel !== tab_name;
+  });
+}
+
 export function wire_settings_controls(store, on_change = () => {}) {
-  const { modal, open_button, close_button, form, appearance, location_form, location_rules } = settings_elements();
+  const {
+    modal,
+    open_button,
+    close_button,
+    form,
+    calendar_form,
+    appearance,
+    display_location,
+    location_form,
+    location_rules,
+    tab_buttons,
+  } = settings_elements();
   setup_modal({
     modal,
     open_button,
     close_button,
     focus_on_open: appearance,
     return_focus_to: open_button,
+    on_open: () => activate_settings_tab('appearance'),
+  });
+
+  tab_buttons.forEach((button) => {
+    button.addEventListener('click', () => activate_settings_tab(button.dataset.settingsTab));
   });
 
   if (form) {
@@ -220,6 +268,34 @@ export function wire_settings_controls(store, on_change = () => {}) {
       }
     });
   }
+
+  async function save_calendar_settings() {
+    const next = calendar_payload_from_form(store);
+    store.settings = await save_settings(store, next);
+    apply_user_settings(store.settings);
+    render_settings(store);
+    await on_change(store.settings);
+  }
+
+  calendar_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await save_calendar_settings();
+      set_status('Calendar settings saved.');
+    } catch (error) {
+      set_status(error.message, true);
+    }
+  });
+
+  display_location?.addEventListener('change', async () => {
+    try {
+      await save_calendar_settings();
+      set_status('Calendar settings saved.');
+    } catch (error) {
+      set_status(error.message, true);
+      render_settings(store);
+    }
+  });
 
   if (location_form) {
     location_form.addEventListener('submit', async (event) => {
