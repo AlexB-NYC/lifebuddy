@@ -52,3 +52,18 @@ test('calendar daily finance badges use high-contrast debit and credit treatment
   assert.match(css_block(css, '.calendar-day__finance--debits'), /color:\s*#fca5a5/);
   assert.match(css_block(css, '.calendar-day__finance--credits'), /color:\s*#86efac/);
 });
+
+test('calendar card color styling keeps gutters visible and shift times non-bold', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const grid_block = css_block(css, '.calendar-grid');
+  const day_block = css_block(css, '.calendar-day');
+  const work_block = css_block(css, '.calendar-day--has-work');
+  const time_block = css_block(css, '.calendar-line__times');
+
+  assert.match(grid_block, /gap:\s*\.6rem/);
+  assert.match(day_block, /background-clip:\s*padding-box/);
+  assert.match(work_block, /var\(--calendar-day-shadow/);
+  assert.doesNotMatch(work_block, /0 0 0 \.28rem var\(--calendar-day-bg/);
+  assert.match(time_block, /font-weight:\s*400/);
+  assert.doesNotMatch(time_block, /font-weight:\s*800/);
+});
