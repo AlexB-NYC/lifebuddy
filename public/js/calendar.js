@@ -23,6 +23,18 @@ function date_string(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
+function today_date_string() {
+  return date_string(new Date());
+}
+
+export function calendar_day_relation(date, today = today_date_string()) {
+  const value = String(date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ''))) return 'unknown';
+  if (value < today) return 'past';
+  if (value === today) return 'today';
+  return 'future';
+}
+
 function first_day_of_month(month) {
   return date_string(new Date(month.getFullYear(), month.getMonth(), 1));
 }
@@ -468,7 +480,9 @@ function create_day_cell(day, month) {
   cell.dataset.date = iso;
   cell.dataset.weekdayShort = weekday_short_label(cell_date);
   cell.setAttribute('aria-label', `Open calendar details for ${iso}`);
-  if (iso === date_string(new Date())) cell.classList.add('calendar-day--today');
+  const relation = calendar_day_relation(iso);
+  if (relation === 'today') cell.classList.add('calendar-day--today');
+  if (relation === 'past') cell.classList.add('calendar-day--past');
   cell.innerHTML = `<div class="calendar-day__top"><span class="calendar-day__number">${day}</span></div><div class="calendar-day__body"></div>`;
   return cell;
 }

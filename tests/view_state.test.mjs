@@ -86,4 +86,7 @@ test('index markup defaults to Calendar before JavaScript restoration', async ()
   assert.match(html, /<button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar<\/button>/);
   assert.match(html, /<section class="todo-panel card app-view" id="todos-view"[^>]*hidden>/);
   assert.match(html, /<section class="calendar-panel card app-view" id="calendar-view" aria-labelledby="calendar-panel-title">/);
+  assert.match(html, /<button class="sidebar-settings__button" id="open-settings-modal" type="button" aria-label="Open settings">/);
+  assert.match(html, /<div class="modal-backdrop" id="settings-modal" hidden>/);
+  assert.doesNotMatch(html, /<details class="sidebar-settings"/);
 });

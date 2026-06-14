@@ -64,21 +64,46 @@ body {
 }
 .sidebar-settings {
   margin-top: auto;
+}
+.sidebar-settings__button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: rgba(4, 12, 24, .26);
-  padding: .65rem;
-}
-.sidebar-settings summary {
   color: var(--color-text);
   cursor: pointer;
+  font: inherit;
   font-weight: 800;
-  list-style-position: inside;
+  padding: .65rem .75rem;
+  text-align: left;
+}
+.sidebar-settings__button:hover, .sidebar-settings__button:focus-visible {
+  border-color: rgba(76, 201, 240, .45);
+  background: rgba(76, 201, 240, .1);
+}
+.sidebar-settings__icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
 }
 .settings-form, .settings-location-colors {
   display: grid;
   gap: .65rem;
   margin-top: .75rem;
+}
+.settings-modal-card {
+  width: min(100%, 680px);
+}
+.settings-modal-card .settings-form {
+  margin-top: 0;
 }
 .settings-color-row {
   display: grid;
@@ -197,14 +222,17 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-month__title { margin: 0; color: var(--color-text); font-size: 1rem; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .35rem; }
 .calendar-weekday { color: var(--color-muted); font-size: .74rem; font-weight: 700; text-align: center; text-transform: uppercase; }
-.calendar-day { position: relative; min-height: 9.5rem; display: grid; align-content: start; gap: .35rem; text-align: left; border: 2px solid var(--calendar-day-border, var(--color-border)); border-radius: var(--radius-md); background: var(--calendar-day-bg, var(--calendar-normal-day-bg, rgba(7, 18, 34, .55))); background-clip: padding-box; color: var(--calendar-day-foreground, var(--color-text)); padding: .55rem; cursor: default; overflow: hidden; }
+.calendar-day { position: relative; isolation: isolate; min-height: 9.5rem; display: grid; align-content: start; gap: .35rem; text-align: left; border: 2px solid var(--calendar-day-border, var(--color-border)); border-radius: var(--radius-md); background: var(--calendar-day-bg, var(--calendar-normal-day-bg, rgba(7, 18, 34, .55))); background-clip: padding-box; color: var(--calendar-day-foreground, var(--color-text)); padding: .55rem; cursor: default; overflow: hidden; }
 .calendar-day--empty { min-height: 0; border: 0; background: transparent; }
 .calendar-day--today { outline: 2px solid var(--color-accent); outline-offset: -5px; }
 .calendar-day--has-work { border-color: var(--calendar-day-border, var(--color-border)); }
 .calendar-day--today.calendar-day--has-work { outline: 2px solid var(--color-accent); outline-offset: -5px; }
+.calendar-day--past::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: calc(var(--radius-md) - 2px); background: rgba(3, 8, 18, .44); pointer-events: none; }
+:root[data-theme="light"] .calendar-day--past::after { background: rgba(100, 116, 139, .34); }
 .calendar-day--has-finance { padding-bottom: 2.35rem; }
 .calendar-day__top { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .calendar-day__number { flex: 0 0 auto; color: var(--calendar-day-accent, var(--color-muted)); font-size: .8rem; font-weight: 800; }
+.calendar-day__top, .calendar-day__body { position: relative; z-index: 1; }
 .calendar-day__body { display: grid; gap: .3rem; min-width: 0; }
 .calendar-day__location { flex: 1 1 auto; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
@@ -224,7 +252,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 :root[data-theme="light"] .calendar-line--work { color: #166534; }
 :root[data-theme="light"] .calendar-line--lodging { color: #854d0e; }
 :root[data-theme="light"] .calendar-line--transport { color: #1d4ed8; }
-.calendar-day__finance { position: absolute; left: .55rem; right: .55rem; bottom: .45rem; display: flex; align-items: center; gap: .35rem; pointer-events: none; }
+.calendar-day__finance { position: absolute; z-index: 1; left: .55rem; right: .55rem; bottom: .45rem; display: flex; align-items: center; gap: .35rem; pointer-events: none; }
 .calendar-day__finance-amount { flex: 0 0 auto; max-width: calc(50% - .2rem); border: 1px solid rgba(202, 216, 237, .16); border-radius: 999px; background: rgba(3, 8, 18, .76); box-shadow: 0 1px 6px rgba(0, 0, 0, .2); font-size: .72rem; font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1; padding: .2rem .45rem; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); white-space: nowrap; }
 .calendar-day__finance--debits { color: #fca5a5; border-color: rgba(248, 113, 113, .38); }
 .calendar-day__finance--credits { margin-left: auto; color: #86efac; border-color: rgba(74, 222, 128, .4); }
@@ -389,6 +417,9 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .calendar-grid { grid-template-columns: 1fr; padding-left: 1.45rem; }
   .calendar-day { position: relative; min-height: 7rem; overflow: visible; }
   .calendar-day::before { content: attr(data-weekday-short); position: absolute; left: -1.45rem; top: .65rem; width: 1rem; color: var(--color-muted); font-size: .7rem; font-weight: 800; text-align: right; text-transform: uppercase; }
+  .settings-location-rule { grid-template-columns: minmax(0, 1fr) 2.75rem; }
+  .settings-location-form { grid-template-columns: minmax(0, 1fr) 2.75rem; }
+  .settings-location-form button { grid-column: 1 / -1; }
   .modal-card { max-height: calc(100vh - 2rem); padding: var(--space-3); }
   .modal-actions { justify-content: stretch; }
   .modal-actions button { flex: 1 1 8rem; }

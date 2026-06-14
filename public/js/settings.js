@@ -1,4 +1,5 @@
 import { settings_api } from './api.js';
+import { setup_modal } from './modal.js';
 
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   appearance: 'dark',
@@ -129,6 +130,9 @@ async function save_settings(store, updates) {
 
 function settings_elements() {
   return {
+    modal: document.getElementById('settings-modal'),
+    open_button: document.getElementById('open-settings-modal'),
+    close_button: document.getElementById('close-settings-modal'),
     form: document.getElementById('user-settings-form'),
     appearance: document.getElementById('settings-appearance'),
     normal_color: document.getElementById('settings-normal-day-color'),
@@ -192,7 +196,15 @@ export function render_settings(store) {
 }
 
 export function wire_settings_controls(store, on_change = () => {}) {
-  const { form, location_form, location_rules } = settings_elements();
+  const { modal, open_button, close_button, form, appearance, location_form, location_rules } = settings_elements();
+  setup_modal({
+    modal,
+    open_button,
+    close_button,
+    focus_on_open: appearance,
+    return_focus_to: open_button,
+  });
+
   if (form) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
