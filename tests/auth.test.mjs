@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   hash_password,
   verify_password,
@@ -18,6 +19,7 @@ import {
   verify_login,
 } from '../functions/_lib/auth_repository.mjs';
 import { onRequest as authMiddleware } from '../functions/_middleware.js';
+import { onRequestPost as login } from '../functions/api/auth/login.js';
 import { onRequestPost as signup } from '../functions/api/auth/signup.js';
 import { onRequestGet as listTodos, onRequestPost as createTodo } from '../functions/api/todos/index.js';
 import { FakeD1 } from './fake_d1.mjs';
@@ -138,6 +140,7 @@ test('signup endpoint creates a session and returns Telegram setup instructions'
     request: json_request('https://example.com/api/auth/signup', {
       email: 'signup@example.com',
       password: 'signup secure password',
+      password_confirm: 'signup secure password',
     }),
     env: {
       ...env(db),
@@ -155,6 +158,72 @@ test('signup endpoint creates a session and returns Telegram setup instructions'
   assert.match(response.headers.get('set-cookie'), /__Host-lifebuddy_session=/);
 });
 
+test('signup form includes password confirmation and centered secondary auth buttons', () => {
+  const html = readFileSync(new URL('../public/login.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const auth_js = readFileSync(new URL('../public/js/auth.js', import.meta.url), 'utf8');
+
+  assert.match(html, /Confirm password/);
+  assert.match(html, /name="password_confirm"/);
+  assert.match(html, /autocomplete="new-password"/);
+  assert.match(css, /\.auth-switch\s*{[^}]*justify-self:\s*center/s);
+  assert.match(auth_js, /Passwords do not match\./);
+});
+
+test('signup endpoint rejects missing password confirmation', async () => {
+  const db = new FakeD1();
+  const response = await signup({
+    request: json_request('https://example.com/api/auth/signup', {
+      email: 'signup@example.com',
+      password: 'signup secure password',
+    }),
+    env: { ...env(db), AUTH_PBKDF2_ITERATIONS: '1000' },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.equal(body.error, 'Password confirmation is required.');
+  assert.equal(db.users.size, 0);
+});
+
+test('signup endpoint rejects mismatched password confirmation', async () => {
+  const db = new FakeD1();
+  const response = await signup({
+    request: json_request('https://example.com/api/auth/signup', {
+      email: 'signup@example.com',
+      password: 'signup secure password',
+      password_confirm: 'different secure password',
+    }),
+    env: { ...env(db), AUTH_PBKDF2_ITERATIONS: '1000' },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.equal(body.error, 'Passwords do not match.');
+  assert.equal(db.users.size, 0);
+});
+
+test('login endpoint still creates a session without password confirmation', async () => {
+  const db = new FakeD1();
+  await create_user_with_password(db, {
+    email: 'login@example.com',
+    password: 'login secure password',
+    iterations: 1000,
+  });
+  const response = await login({
+    request: json_request('https://example.com/api/auth/login', {
+      email: 'login@example.com',
+      password: 'login secure password',
+    }),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.match(response.headers.get('set-cookie'), /__Host-lifebuddy_session=/);
+});
+
 test('protected API requests without a session return JSON 401', async () => {
   const db = new FakeD1();
   const response = await authMiddleware({
@@ -167,6 +236,47 @@ test('protected API requests without a session return JSON 401', async () => {
 
   assert.equal(response.status, 401);
   assert.deepEqual(body, { success: false, data: null, error: 'Authentication required.' });
+});
+
+test('telegram webhook remains public while telegram link-code API stays protected', async () => {
+  const db = new FakeD1();
+  const webhook_response = await authMiddleware({
+    request: new Request('https://example.com/api/telegram/webhook', { method: 'POST' }),
+    env: env(db),
+    data: {},
+    next: () => new Response('webhook public', { status: 200 }),
+  });
+  assert.equal(webhook_response.status, 200);
+  assert.equal(await webhook_response.text(), 'webhook public');
+
+  const unauth_link_code = await authMiddleware({
+    request: new Request('https://example.com/api/auth/telegram-link-code', { method: 'POST' }),
+    env: env(db),
+    data: {},
+    next: () => new Response('should not run'),
+  });
+  assert.equal(unauth_link_code.status, 401);
+
+  const user = await create_user_with_password(db, {
+    email: 'link-code@example.com',
+    password: 'correct secure password',
+    iterations: 1000,
+  });
+  const session = await create_session(db, user.id, {
+    request: new Request('https://example.com/'),
+  });
+  const authed_context = {
+    request: new Request('https://example.com/api/auth/telegram-link-code', {
+      method: 'POST',
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
+    }),
+    env: env(db),
+    data: {},
+    next: () => new Response('protected link code ok', { status: 200 }),
+  };
+  const authed_link_code = await authMiddleware(authed_context);
+  assert.equal(authed_link_code.status, 200);
+  assert.equal(authed_context.data.current_user.id, user.id);
 });
 
 test('unauthenticated browser requests redirect to canonical clean login path', async () => {

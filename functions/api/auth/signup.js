@@ -2,11 +2,17 @@ import { auth_payload, create_session, create_telegram_link_code, create_user_wi
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/todo_repository.mjs';
 
+function validate_password_confirmation(body = {}) {
+  if (!Object.hasOwn(body, 'password_confirm')) throw new Error('Password confirmation is required.');
+  if (String(body.password || '') !== String(body.password_confirm || '')) throw new Error('Passwords do not match.');
+}
+
 export async function onRequestPost(context) {
   if (!has_db(context.env)) return error_response('Authentication storage is not configured.', 503);
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
   try {
+    validate_password_confirmation(body);
     const now = new Date();
     const user = await create_user_with_password(context.env.DB, {
       email: body.email,

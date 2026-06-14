@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
+import { create_telegram_link_code, create_user_with_password } from '../functions/_lib/auth_repository.mjs';
 import { handle_incoming_message } from '../functions/_lib/todo_service.mjs';
 import { list_finance_entries } from '../functions/_lib/finance_repository.mjs';
 import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
@@ -33,6 +34,27 @@ function telegram_message(text, external_message_id = crypto.randomUUID(), exter
     received_at: now.toISOString(),
     external_message_id,
   };
+}
+
+async function create_auth_user(db, user_id = 'auth-user') {
+  return create_user_with_password(db, {
+    email: `${user_id}@example.com`,
+    password: 'correct secure password',
+    default_user_id: user_id,
+    iterations: 1000,
+  });
+}
+
+async function link_telegram_sender(db, user, external_user_id = 'telegram-linked') {
+  const link = await create_telegram_link_code(db, user.id, now);
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message(`/link ${link.code}`, `link-${external_user_id}`, external_user_id),
+    now,
+  });
+  assert.match(response.text, /Telegram linked/);
+  return external_user_id;
 }
 
 test('creates todo from natural language', async () => {
@@ -152,6 +174,56 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
+test('unlinked telegram users are prompted to link once auth users exist', async () => {
+  const db = new FakeD1();
+  await create_auth_user(db);
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('buy milk', 'unlinked-message', 'unlinked-user'),
+    now,
+  });
+
+  assert.match(response.text, /Telegram is not linked yet/);
+  assert.equal(db.todos.size, 0);
+});
+
+test('linked telegram users can create, list, and complete todos under their account', async () => {
+  const db = new FakeD1();
+  const user = await create_auth_user(db);
+  const external_user_id = await link_telegram_sender(db, user);
+
+  const created = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('buy milk', 'linked-todo-create', external_user_id),
+    now,
+  });
+  assert.equal(created.text, 'Added: buy milk');
+
+  const todos = await list_todos(db, { user_id: user.id, status: 'open' });
+  assert.equal(todos.length, 1);
+  assert.equal(todos[0].title, 'buy milk');
+  assert.equal((await list_todos(db, { user_id: 'test-user', status: 'open' })).length, 0);
+
+  const list = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('list', 'linked-todo-list', external_user_id),
+    now,
+  });
+  assert.match(list.text, /1\. buy milk/);
+
+  const done = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('done 1', 'linked-todo-done', external_user_id),
+    now,
+  });
+  assert.equal(done.text, 'Done: buy milk');
+  assert.equal((await list_todos(db, { user_id: user.id, status: 'open' })).length, 0);
+});
+
 test('telegram spent message creates one-off expense without stealing todo parsing', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
@@ -173,6 +245,35 @@ test('telegram spent message creates one-off expense without stealing todo parsi
   assert.equal(entries[0].amount_cents, 500);
   assert.equal(entries[0].source, 'telegram');
   assert.equal(entries[0].raw_input, 'spent $5 on pizza');
+});
+
+test('linked telegram finance entries use the linked account and do not create todos', async () => {
+  const db = new FakeD1();
+  const user = await create_auth_user(db);
+  const external_user_id = await link_telegram_sender(db, user, 'telegram-finance-linked');
+
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $5 on pizza', 'linked-finance-expense', external_user_id),
+    now,
+  });
+
+  assert.equal(response.text, 'Added expense: $5.00 pizza (2026-06-07) Balance: -$5.00');
+  assert.equal(db.todos.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: user.id,
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'expense');
+  assert.equal(entries[0].source, 'telegram');
+  assert.equal((await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  })).length, 0);
 });
 
 test('telegram received message creates one-off income', async () => {
