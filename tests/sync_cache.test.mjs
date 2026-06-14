@@ -6,6 +6,7 @@ import {
   CACHE_SCHEMA_VERSION,
   apply_sync_changes,
   cache_from_bootstrap,
+  cache_from_stores,
   clear_lifebuddy_cache,
   read_lifebuddy_cache,
   write_lifebuddy_cache,
@@ -35,8 +36,8 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 7 },
     todos: { items: [{ id: 'todo-1', title: 'Pack gear' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: ['2026-06'] },
-    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
-    work: { range: null, employers: [], templates: [], occurrences: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
 
   assert.equal(write_lifebuddy_cache(cache, storage), true);
@@ -105,8 +106,91 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
     balance_cents: 50000,
   });
   assert.deepEqual(cache.calendar.loaded_months, ['2026-06']);
+  assert.equal(cache.finances.initialized, true);
+  assert.equal(cache.finances.range.start_date, '2026-06-01');
+  assert.equal(cache.work.initialized, true);
+  assert.equal(cache.work.range.start_date, '2026-06-01');
   assert.equal(cache.work.employers[0].name, 'ACME');
   assert.equal(cache.work.occurrences[0].date, '2026-06-12');
+});
+
+test('cache_from_stores keeps unloaded finance and work snapshots uninitialized', () => {
+  const cache = cache_from_stores({
+    todo_store: { items: [] },
+    calendar_store: {
+      day_data_by_date: new Map(),
+      finance_balances_by_date: new Map(),
+      loaded_months: new Set(),
+    },
+    finance_store: {
+      initialized: false,
+      start_date: '2026-06-01',
+      end_date: '2026-08-12',
+      accounts: [{ id: 'checking' }],
+      entries: [{ id: 'entry-1' }],
+      recurring: [{ id: 'recurring-1' }],
+      balances: [{ date: '2026-06-01', balance: '$500.00' }],
+    },
+    work_store: {
+      initialized: false,
+      start_date: '2026-06-01',
+      end_date: '2026-08-12',
+      employers: [{ id: 'employer-1' }],
+      templates: [{ id: 'shift-1' }],
+      occurrences: [{ id: 'shift-1:2026-06-01' }],
+    },
+  });
+
+  assert.deepEqual(cache.finances, {
+    initialized: false,
+    range: null,
+    accounts: [],
+    entries: [],
+    recurring: [],
+    balances: [],
+  });
+  assert.deepEqual(cache.work, {
+    initialized: false,
+    range: null,
+    employers: [],
+    templates: [],
+    occurrences: [],
+  });
+});
+
+test('cache_from_stores preserves initialized finance and work snapshots', () => {
+  const cache = cache_from_stores({
+    todo_store: { items: [] },
+    calendar_store: {
+      day_data_by_date: new Map(),
+      finance_balances_by_date: new Map(),
+      loaded_months: new Set(),
+    },
+    finance_store: {
+      initialized: true,
+      start_date: '2026-06-01',
+      end_date: '2026-08-12',
+      accounts: [{ id: 'checking' }],
+      entries: [{ id: 'entry-1' }],
+      recurring: [{ id: 'recurring-1' }],
+      balances: [{ date: '2026-06-01', balance: '$500.00' }],
+    },
+    work_store: {
+      initialized: true,
+      start_date: '2026-06-01',
+      end_date: '2026-08-12',
+      employers: [{ id: 'employer-1' }],
+      templates: [{ id: 'shift-1' }],
+      occurrences: [{ id: 'shift-1:2026-06-01' }],
+    },
+  });
+
+  assert.equal(cache.finances.initialized, true);
+  assert.deepEqual(cache.finances.range, { start_date: '2026-06-01', end_date: '2026-08-12' });
+  assert.deepEqual(cache.finances.entries, [{ id: 'entry-1' }]);
+  assert.equal(cache.work.initialized, true);
+  assert.deepEqual(cache.work.range, { start_date: '2026-06-01', end_date: '2026-08-12' });
+  assert.deepEqual(cache.work.occurrences, [{ id: 'shift-1:2026-06-01' }]);
 });
 
 test('apply_sync_changes applies todo snapshots and tombstones', () => {
@@ -114,8 +198,8 @@ test('apply_sync_changes applies todo snapshots and tombstones', () => {
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
     todos: { items: [{ id: 'todo-1', title: 'Old title' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
-    work: { range: null, employers: [], templates: [], occurrences: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
 
   const updated = apply_sync_changes(initial, [{
@@ -152,8 +236,8 @@ test('apply_sync_changes applies work snapshots and marks calendar dirty', () =>
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
     todos: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
-    work: { range: null, employers: [], templates: [], occurrences: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   }, [
     {
       id: 2,
