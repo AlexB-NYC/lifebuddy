@@ -71,9 +71,10 @@ export function normalize_work_weekdays_input(value) {
 }
 
 export function work_shift_label(shift = {}) {
-  const time = [shift.start_time, shift.end_time].filter(Boolean).join('-');
-  const employer = shift.employer_name || shift.employer?.name || 'Work';
-  const job_title = shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title;
+  const shift_data = shift || {};
+  const time = [shift_data.start_time, shift_data.end_time].filter(Boolean).join('-');
+  const employer = shift_data.employer_name || shift_data.employer?.name || 'Work';
+  const job_title = effective_shift_job_title(shift_data);
   return [time, [employer, job_title].filter(Boolean).join(' - ')].filter(Boolean).join(' ');
 }
 
@@ -133,12 +134,18 @@ function employer_job_title(store, employer_id) {
   return store.employers.find((employer) => employer.id === employer_id)?.job_title || '';
 }
 
-function effective_shift_job_title(template = {}) {
-  return template.effective_job_title || template.job_title || template.job_title_override || template.title || '';
+export function effective_shift_job_title(template = {}) {
+  const template_data = template || {};
+  return template_data.effective_job_title
+    || template_data.job_title
+    || template_data.job_title_override
+    || template_data.title
+    || '';
 }
 
-function has_shift_job_title_override(template = {}) {
-  return !!(template.job_title_override || template.title);
+export function has_shift_job_title_override(template = {}) {
+  const template_data = template || {};
+  return !!(template_data.job_title_override || template_data.title);
 }
 
 function render_employers(store) {
