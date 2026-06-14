@@ -62,6 +62,10 @@ function darken_channel(value, amount = 0.58) {
   return Math.max(0, Math.round(value * amount));
 }
 
+function lighten_channel(value, amount = 0.38) {
+  return Math.min(255, Math.round(value + ((255 - value) * amount)));
+}
+
 function rgba({ r, g, b }, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
@@ -74,8 +78,17 @@ function darken_rgb(rgb, amount = 0.58) {
   };
 }
 
+function lighten_rgb(rgb, amount = 0.38) {
+  return {
+    r: lighten_channel(rgb.r, amount),
+    g: lighten_channel(rgb.g, amount),
+    b: lighten_channel(rgb.b, amount),
+  };
+}
+
 export function calendar_day_colors(day = {}, settings = null) {
-  const background = calendar_background_for_day(day, settings || normalize_user_settings()).color;
+  const normalized_settings = normalize_user_settings(settings || {});
+  const background = calendar_background_for_day(day, normalized_settings).color;
   const rgb = hex_to_rgb(background);
   if (!rgb) {
     return {
@@ -85,14 +98,13 @@ export function calendar_day_colors(day = {}, settings = null) {
       foreground: 'var(--color-text)',
     };
   }
-  const dark = darken_rgb(rgb);
+  const border = normalized_settings.appearance === 'light' ? darken_rgb(rgb) : lighten_rgb(rgb);
   const is_light = color_luminance(rgb) > 0.48;
   return {
     background: rgba(rgb, is_light ? 0.34 : 0.48),
-    border: rgba(dark, 0.86),
+    border: rgba(border, 0.92),
     accent: 'var(--color-text)',
     foreground: 'var(--color-text)',
-    shadow: rgba(dark, 0.32),
   };
 }
 
@@ -516,7 +528,6 @@ function apply_day_data(container, store) {
     cell.style.setProperty('--calendar-day-border', colors.border);
     cell.style.setProperty('--calendar-day-accent', colors.accent);
     cell.style.setProperty('--calendar-day-foreground', colors.foreground);
-    cell.style.setProperty('--calendar-day-shadow', colors.shadow || 'transparent');
     cell.classList.toggle('calendar-day--has-location', !!cell_location);
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
