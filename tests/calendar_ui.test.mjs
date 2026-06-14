@@ -5,7 +5,10 @@ import {
   calendar_daily_finance_badges,
   calendar_range_for_months,
   calendar_cell_location,
+  calendar_card_snippets,
+  calendar_item_time_range,
   calendar_item_time,
+  day_has_work_shifts,
   day_detail_sections,
   display_location_for_day,
   finance_balance_for_day,
@@ -171,6 +174,60 @@ test('calendar_item_time prefers todo due_time then due_at and do_at', () => {
   assert.equal(calendar_item_time({ title: 'Do at', do_at: '2026-06-10T06:00:00' }), '06:00');
   assert.equal(calendar_item_time({ title: 'Label only', due_time: 'morning' }), null);
   assert.equal(calendar_item_time({ kind: 'activity', title: 'Training', start_time: '5:45 PM' }), '17:45');
+});
+
+test('calendar item time ranges expose stacked start and end times for range items', () => {
+  assert.deepEqual(calendar_item_time_range({
+    kind: 'work',
+    start_time: '1:30 PM',
+    end_time: '9:30 PM',
+  }), {
+    start_time: '13:30',
+    end_time: '21:30',
+  });
+  assert.deepEqual(calendar_item_time_range({
+    kind: 'activity',
+    start_time: '8:00',
+    end_time: '10:15',
+  }), {
+    start_time: '08:00',
+    end_time: '10:15',
+  });
+  assert.deepEqual(calendar_item_time_range({
+    title: 'Todo',
+    due_time: '8:30 AM',
+  }), {
+    start_time: '08:30',
+    end_time: null,
+  });
+});
+
+test('calendar card snippets structure timed ranges and single-time items separately', () => {
+  const snippets = calendar_card_snippets({
+    entries: [
+      { kind: 'activity', title: 'Single time training', start_time: '5:45 PM' },
+      { kind: 'transport', mode: 'car', origin: 'Healy', destination: 'Anchorage', start_time: '13:30', end_time: '21:30' },
+    ],
+    work_shifts: [
+      { employer_name: 'Denali Park Adventures', effective_job_title: 'HQ Manager', start_time: '13:30', end_time: '21:30' },
+    ],
+    todos: [
+      { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
+    ],
+  });
+  const labels = snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]);
+  assert.deepEqual(labels, [
+    ['todo', '08:30', null, 'Call with Adam and Jay', 'calendar-line calendar-line--todo'],
+    ['work', '13:30', '21:30', 'Denali Park Adventures - HQ Manager', 'calendar-line calendar-line--work calendar-line--timed-range'],
+    ['transport', '13:30', '21:30', 'Drive Healy -> Anchorage', 'calendar-line calendar-line--transport calendar-line--timed-range'],
+    ['activity', '17:45', null, 'Single time training', 'calendar-line calendar-line--activity'],
+  ]);
+});
+
+test('day_has_work_shifts identifies days that should get work styling', () => {
+  assert.equal(day_has_work_shifts({ work_shifts: [{}] }), true);
+  assert.equal(day_has_work_shifts({ work_shifts: [] }), false);
+  assert.equal(day_has_work_shifts(null), false);
 });
 
 test('whats_going_on_items prefixes timed items in 24-hour format and leaves untimed items clean', () => {
