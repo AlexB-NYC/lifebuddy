@@ -143,6 +143,19 @@ class FakeStatement {
       });
       return { success: true };
     }
+    if (normalized.startsWith('insert into user_settings')) {
+      const [user_id, setting_key, setting_value, created_at, updated_at] = this.values;
+      const key = `${user_id}:${setting_key}`;
+      const current = this.db.user_settings.get(key);
+      this.db.user_settings.set(key, {
+        user_id,
+        setting_key,
+        setting_value,
+        created_at: current?.created_at || created_at,
+        updated_at,
+      });
+      return { success: true };
+    }
     if (normalized.startsWith('insert into calendar_days')) {
       const key = `${this.values[1]}:${this.values[2]}`;
       const current = [...this.db.calendar_days.values()].find((day) => `${day.user_id}:${day.date}` === key);
@@ -689,6 +702,14 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from user_settings')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.user_settings.values()]
+        .filter((setting) => setting.user_id === user_id)
+        .sort((left, right) => String(left.setting_key).localeCompare(String(right.setting_key)));
+      return { results: rows };
+    }
+
     if (normalized.includes('from taggings') && normalized.includes('join tags')) {
       const user_id = this.values[0];
       const entity_type = this.values[1];
@@ -770,6 +791,7 @@ export class FakeD1 {
     this.processed_messages = new Map();
     this.pending_messages = new Map();
     this.sync_changes = new Map();
+    this.user_settings = new Map();
     this.next_sync_change_id = 1;
     this.prepared_sql = [];
   }

@@ -9,6 +9,7 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 - `migrations/0004_calendar.sql`
 - `migrations/0005_remove_calendar_seed_data.sql`
 - `migrations/0006_finances.sql` if you want projected finance balances on calendar days.
+- `migrations/0011_user_settings.sql` if you want persisted appearance and calendar color settings.
 
 `0004_calendar.sql` creates:
 
@@ -16,6 +17,8 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 - `calendar_entries`
 
 `0005_remove_calendar_seed_data.sql` removes the temporary seed rows that shipped with the first calendar patch. The calendar now starts empty except for todos and user-created calendar data.
+
+`0011_user_settings.sql` creates a small key/value settings table used by the sidebar Settings menu.
 
 For existing databases where the first calendar seed data was applied, the manual cleanup SQL is:
 
@@ -48,7 +51,7 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 
 - D1-backed calendar days and entries.
 - Infinite month scrolling in the web UI.
-- Deterministic location-based day coloring.
+- User-configured calendar day background colors.
 - Todos shown on calendar dates by `due_date`, `due_at`, or `do_at`.
 - Cancelled todos are excluded.
 - Clicking a day opens a detail modal.
@@ -58,6 +61,25 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - Day cards can show projected default-bank-account finance balances from the Finances journal.
 - Day cards also show daily finance totals from the default bank account: debit/spend totals in the bottom-left and credit/income totals in the bottom-right. Empty daily totals are hidden.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
+
+## Calendar Colors
+
+Calendar day-card backgrounds are controlled from the sidebar Settings menu:
+
+- `Normal day` sets the default background for ordinary calendar days.
+- `Work shift` sets the background for days with scheduled Work shifts.
+- Location color rules apply only when the user explicitly adds a rule for a location name.
+
+Location matching is intentionally simple: LifeBuddy trims the location name, collapses extra spaces, and compares it case-insensitively. Location display text is unchanged. There is no automatic hashing, geocoding, or fuzzy matching.
+
+Day-card background priority is:
+
+1. Work shift color when the day has a scheduled work shift.
+2. Explicit location color rule when the displayed explicit/inherited location matches a saved rule.
+3. Normal day color.
+4. Theme fallback.
+
+Default `Home` remains quiet and does not color every empty calendar cell unless a future settings/default-location system explicitly changes that behavior.
 
 ## Finance Totals
 
@@ -80,7 +102,7 @@ If a day has no explicit stored location, LifeBuddy looks backward to the most r
 
 This `Home` fallback is temporary and should become configurable later.
 
-The calendar grid shows and colors explicit locations and inherited user-set locations. Default `Home` stays quiet and does not color every empty calendar cell before the user has set a real location.
+The calendar grid shows explicit locations and inherited user-set locations. Those locations only affect day-card background color when a matching location color rule has been configured in Settings. Default `Home` stays quiet and does not color every empty calendar cell before the user has set a real location.
 
 Click the location text in the day-detail modal to set or clear the explicit location for that date.
 
@@ -90,5 +112,6 @@ Click the location text in the day-detail modal to set or clear the explicit loc
 - No recurring calendar entries.
 - No external calendar sync.
 - No advanced location normalization.
+- No automatic location color assignment.
 - No finance/budget logic ported from `adventure-calendar`; LifeBuddy finances use the D1 journal model documented in `docs/finances.md`.
 - No JSON itinerary loading from `adventure-calendar`.

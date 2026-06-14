@@ -72,6 +72,11 @@ export const work_api = {
   },
 };
 
+export const settings_api = {
+  get: () => request_json('/api/settings'),
+  update: (settings) => request_json('/api/settings', { method: 'PATCH', body: JSON.stringify(settings) }),
+};
+
 export const sync_api = {
   changes: (since_id = 0) => request_json(`/api/sync?since_id=${encodeURIComponent(since_id || 0)}`),
   bootstrap: ({

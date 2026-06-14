@@ -32,6 +32,38 @@
         <button class="nav__item" type="button" disabled>Nutrition</button>
         <button class="nav__item" type="button" disabled>Project Manager</button>
       </nav>
+      <details class="sidebar-settings" id="user-settings-menu">
+        <summary>Settings</summary>
+        <form id="user-settings-form" class="settings-form" novalidate>
+          <label>Appearance
+            <select id="settings-appearance" name="appearance">
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <div class="settings-color-row">
+            <label>Normal day
+              <input id="settings-normal-day-color" name="normal_day_color" type="color" value="#101A2B">
+            </label>
+            <label>Work shift
+              <input id="settings-work-shift-color" name="work_shift_color" type="color" value="#14532D">
+            </label>
+          </div>
+          <button class="btn-subtle" type="submit">Save settings</button>
+        </form>
+        <div class="settings-location-colors">
+          <div class="settings-location-colors__head">
+            <strong>Location colors</strong>
+          </div>
+          <div id="settings-location-rules" class="settings-location-rules"></div>
+          <form id="settings-location-form" class="settings-location-form" novalidate>
+            <input name="location" maxlength="160" placeholder="Location" aria-label="Location name">
+            <input name="color" type="color" value="#4CC9F0" aria-label="Location color">
+            <button class="btn-subtle" type="submit">Add</button>
+          </form>
+        </div>
+        <p class="settings-status" id="settings-status" aria-live="polite"></p>
+      </details>
       <p class="sidebar__meta">MVP phase · Auth coming next milestone</p>
     </aside>
 
