@@ -1,10 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 3;
+export const CACHE_SCHEMA_VERSION = 4;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v3.meta',
-  todos: 'lifebuddy.cache.v3.todos',
-  calendar: 'lifebuddy.cache.v3.calendar',
-  finances: 'lifebuddy.cache.v3.finances',
-  work: 'lifebuddy.cache.v3.work',
+  meta: 'lifebuddy.cache.v4.meta',
+  todos: 'lifebuddy.cache.v4.todos',
+  calendar: 'lifebuddy.cache.v4.calendar',
+  finances: 'lifebuddy.cache.v4.finances',
+  work: 'lifebuddy.cache.v4.work',
 };
 
 function safe_parse(value) {
@@ -51,9 +51,13 @@ function empty_cache(meta = {}) {
     },
     todos: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { range: null, accounts: [], entries: [], recurring: [], balances: [] },
-    work: { range: null, employers: [], templates: [], occurrences: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
+}
+
+function valid_range(range) {
+  return !!(range?.start_date && range?.end_date);
 }
 
 export function read_lifebuddy_cache(storage = globalThis.localStorage) {
@@ -75,14 +79,19 @@ export function read_lifebuddy_cache(storage = globalThis.localStorage) {
 
 export function write_lifebuddy_cache(cache, storage = globalThis.localStorage) {
   if (!cache) return false;
+  const defaults = empty_cache(cache.meta);
   const normalized = {
-    ...empty_cache(cache.meta),
+    ...defaults,
     ...cache,
     meta: {
-      ...empty_cache(cache.meta).meta,
+      ...defaults.meta,
       ...(cache.meta || {}),
       cache_schema_version: CACHE_SCHEMA_VERSION,
     },
+    todos: { ...defaults.todos, ...(cache.todos || {}) },
+    calendar: { ...defaults.calendar, ...(cache.calendar || {}) },
+    finances: { ...defaults.finances, ...(cache.finances || {}) },
+    work: { ...defaults.work, ...(cache.work || {}) },
   };
   const writes = [
     safe_set(storage, CACHE_KEYS.meta, JSON.stringify(normalized.meta)),
@@ -110,6 +119,7 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
   cache.calendar.finance_balances_by_date = {};
   cache.calendar.loaded_months = calendar_loaded_months;
   cache.finances = {
+    initialized: valid_range(snapshots.finances?.range),
     range: snapshots.finances?.range || null,
     accounts: snapshots.finances?.accounts || [],
     entries: snapshots.finances?.entries || [],
@@ -117,6 +127,7 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
     balances: snapshots.finances?.balances || [],
   };
   cache.work = {
+    initialized: valid_range(snapshots.work?.range),
     range: snapshots.work?.range || null,
     employers: snapshots.work?.employers || [],
     templates: snapshots.work?.templates || [],
@@ -132,24 +143,34 @@ export function cache_from_stores({ todo_store, calendar_store, finance_store, w
   cache.calendar.days_by_date = Object.fromEntries(calendar_store?.day_data_by_date || []);
   cache.calendar.finance_balances_by_date = Object.fromEntries(calendar_store?.finance_balances_by_date || []);
   cache.calendar.loaded_months = [...(calendar_store?.loaded_months || [])];
+  const finance_initialized = !!finance_store?.initialized && valid_range({
+    start_date: finance_store?.start_date,
+    end_date: finance_store?.end_date,
+  });
+  const work_initialized = !!work_store?.initialized && valid_range({
+    start_date: work_store?.start_date,
+    end_date: work_store?.end_date,
+  });
   cache.finances = {
-    range: {
+    initialized: finance_initialized,
+    range: finance_initialized ? {
       start_date: finance_store?.start_date || null,
       end_date: finance_store?.end_date || null,
-    },
-    accounts: finance_store?.accounts || [],
-    entries: finance_store?.entries || [],
-    recurring: finance_store?.recurring || [],
-    balances: finance_store?.balances || [],
+    } : null,
+    accounts: finance_initialized ? finance_store?.accounts || [] : [],
+    entries: finance_initialized ? finance_store?.entries || [] : [],
+    recurring: finance_initialized ? finance_store?.recurring || [] : [],
+    balances: finance_initialized ? finance_store?.balances || [] : [],
   };
   cache.work = {
-    range: {
+    initialized: work_initialized,
+    range: work_initialized ? {
       start_date: work_store?.start_date || null,
       end_date: work_store?.end_date || null,
-    },
-    employers: work_store?.employers || [],
-    templates: work_store?.templates || [],
-    occurrences: work_store?.occurrences || [],
+    } : null,
+    employers: work_initialized ? work_store?.employers || [] : [],
+    templates: work_initialized ? work_store?.templates || [] : [],
+    occurrences: work_initialized ? work_store?.occurrences || [] : [],
   };
   return cache;
 }

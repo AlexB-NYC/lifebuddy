@@ -22,6 +22,39 @@ const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 let cache_storage = null;
 let cache_meta = null;
 
+function finance_debug_enabled() {
+  try {
+    if (new URLSearchParams(window.location.search).get('debug_finances') === '1') return true;
+  } catch {
+    // Ignore URL parsing errors.
+  }
+  try {
+    return window.localStorage?.getItem('lifebuddy.debug.finances') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function debug_finances(message, facts = {}) {
+  if (!finance_debug_enabled()) return;
+  console.info('[lifebuddy:finances]', message, facts);
+}
+
+function valid_cache_range(range) {
+  return !!(range?.start_date && range?.end_date);
+}
+
+function finance_cache_counts(finances = {}) {
+  return {
+    initialized: finances.initialized === true,
+    range: finances.range || null,
+    account_count: finances.accounts?.length || 0,
+    entry_count: finances.entries?.length || 0,
+    recurring_count: finances.recurring?.length || 0,
+    balance_count: finances.balances?.length || 0,
+  };
+}
+
 function render_current() {
   render_todos(todo_store, refresh);
   render_settings(settings_store);
@@ -116,20 +149,30 @@ function hydrate_stores_from_cache(cache) {
   calendar_store.finance_balances_by_date = new Map(Object.entries(cache.calendar?.finance_balances_by_date || {}));
   calendar_store.loaded_months = new Set(cache.calendar?.loaded_months || []);
   const finances = cache.finances || {};
-  finance_store.accounts = finances.accounts || [];
-  finance_store.entries = finances.entries || [];
-  finance_store.recurring = finances.recurring || [];
-  finance_store.balances = finances.balances || [];
-  finance_store.start_date = finances.range?.start_date || finance_store.start_date;
-  finance_store.end_date = finances.range?.end_date || finance_store.end_date;
-  finance_store.initialized = !!finances.range;
+  const finances_initialized = finances.initialized === true && valid_cache_range(finances.range);
+  finance_store.accounts = finances_initialized ? finances.accounts || [] : [];
+  finance_store.entries = finances_initialized ? finances.entries || [] : [];
+  finance_store.recurring = finances_initialized ? finances.recurring || [] : [];
+  finance_store.balances = finances_initialized ? finances.balances || [] : [];
+  if (finances_initialized) {
+    finance_store.start_date = finances.range.start_date;
+    finance_store.end_date = finances.range.end_date;
+  }
+  finance_store.initialized = finances_initialized;
+  debug_finances('cache hydrate', {
+    ...finance_cache_counts(finances),
+    hydrated_initialized: finances_initialized,
+  });
   const work = cache.work || {};
-  work_store.employers = work.employers || [];
-  work_store.templates = work.templates || [];
-  work_store.occurrences = work.occurrences || [];
-  work_store.start_date = work.range?.start_date || work_store.start_date;
-  work_store.end_date = work.range?.end_date || work_store.end_date;
-  work_store.initialized = !!work.range;
+  const work_initialized = work.initialized === true && valid_cache_range(work.range);
+  work_store.employers = work_initialized ? work.employers || [] : [];
+  work_store.templates = work_initialized ? work.templates || [] : [];
+  work_store.occurrences = work_initialized ? work.occurrences || [] : [];
+  if (work_initialized) {
+    work_store.start_date = work.range.start_date;
+    work_store.end_date = work.range.end_date;
+  }
+  work_store.initialized = work_initialized;
 }
 
 function current_cache() {
@@ -193,9 +236,18 @@ async function sync_incremental_cache() {
       calendar_store.finance_balances_by_date.clear();
     }
     if (dirty.finances && finance_store.initialized && is_view_visible('finances-view')) {
+      debug_finances('sync dirty handling', {
+        action: 'refresh-visible',
+        range: { start_date: finance_store.start_date, end_date: finance_store.end_date },
+      });
       await load_finance_data(finance_store);
       render_finances(finance_store);
     } else if (dirty.finances) {
+      debug_finances('sync dirty handling', {
+        action: 'invalidate',
+        was_initialized: finance_store.initialized,
+        view_visible: is_view_visible('finances-view'),
+      });
       finance_store.initialized = false;
     }
     if (dirty.work && work_store.initialized && is_view_visible('work-view')) {
@@ -248,8 +300,13 @@ async function show_view(view_id, { persist = true } = {}) {
     await initialize_calendar_view(calendar_store);
     refresh_calendar_view(calendar_store);
   }
-  if (resolved_view_id === 'finances-view' && !finance_store.initialized) {
-    await refresh_finances();
+  if (resolved_view_id === 'finances-view') {
+    debug_finances('finance view open', {
+      initialized: finance_store.initialized,
+      range: { start_date: finance_store.start_date, end_date: finance_store.end_date },
+      action: finance_store.initialized ? 'skip-refresh' : 'refresh',
+    });
+    if (!finance_store.initialized) await refresh_finances();
   }
   if (resolved_view_id === 'work-view' && !work_store.initialized) {
     await refresh_work();

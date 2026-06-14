@@ -21,6 +21,24 @@ function today_string() {
   return date_string(new Date());
 }
 
+function finance_debug_enabled() {
+  try {
+    if (new URLSearchParams(window.location.search).get('debug_finances') === '1') return true;
+  } catch {
+    // Ignore URL parsing errors.
+  }
+  try {
+    return window.localStorage?.getItem('lifebuddy.debug.finances') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function debug_finances(message, facts = {}) {
+  if (!finance_debug_enabled()) return;
+  console.info('[lifebuddy:finances]', message, facts);
+}
+
 function add_days(date, days) {
   const [year, month, day] = date.split('-').map(Number);
   return date_string(new Date(year, month - 1, day + days));
@@ -199,6 +217,9 @@ export async function load_finance_data(store) {
   if (!store.start_date || !store.end_date) set_default_ranges(store);
   store.is_loading = true;
   set_status('Loading finances...');
+  debug_finances('load_finance_data request', {
+    range: { start_date: store.start_date, end_date: store.end_date },
+  });
   const [accounts, entries, recurring, balances] = await Promise.all([
     finance_api.accounts.list(),
     finance_api.entries.list(store.start_date, store.end_date),
@@ -211,6 +232,13 @@ export async function load_finance_data(store) {
   store.balances = balances?.balances || [];
   store.is_loading = false;
   store.initialized = true;
+  debug_finances('load_finance_data response', {
+    range: { start_date: store.start_date, end_date: store.end_date },
+    account_count: store.accounts.length,
+    entry_count: store.entries.length,
+    recurring_count: store.recurring.length,
+    balance_count: store.balances.length,
+  });
   set_status('');
 }
 
