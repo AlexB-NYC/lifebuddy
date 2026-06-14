@@ -26,7 +26,7 @@ async function json(response) {
 
 async function make_employer(db) {
   const response = await create_employer({
-    request: request('/api/work/employers', { id: 'employer-1', name: 'ACME' }),
+    request: request('/api/work/employers', { id: 'employer-1', name: 'ACME', job_title: 'Server' }),
     env: env(db),
   });
   return (await json(response)).data;
@@ -46,6 +46,7 @@ test('work employer API validates names and lists employers', async () => {
 
   assert.equal(response.status, 200);
   assert.equal(body.data[0].name, 'ACME');
+  assert.equal(body.data[0].job_title, 'Server');
 });
 
 test('work shift API validates dates, times, and weekday selections', async () => {
@@ -72,7 +73,6 @@ test('work shift API creates schedules, lists occurrences, and skips one occurre
     request: request('/api/work/shifts', {
       id: 'shift-1',
       employer_id: employer.id,
-      title: 'Warehouse',
       start_date: '2026-06-01',
       end_date: '2026-06-30',
       start_time: '08:00',
@@ -88,7 +88,8 @@ test('work shift API creates schedules, lists occurrences, and skips one occurre
     env: env(db),
   });
   const initial_body = await json(initial);
-  assert.equal(initial_body.data.templates[0].title, 'Warehouse');
+  assert.equal(initial_body.data.templates[0].effective_job_title, 'Server');
+  assert.equal(initial_body.data.templates[0].job_title_override, null);
   assert.equal(initial_body.data.occurrences.length, 5);
 
   const skipped = await set_shift_skip({
@@ -112,6 +113,7 @@ test('work PATCH APIs update employers and shifts in place', async () => {
   const updated_employer = await patch_employer({
     request: request('/api/work/employers/employer-1', {
       name: 'New ACME',
+      job_title: 'Lead Server',
       location: 'Healy',
       notes: 'updated',
     }, 'PATCH'),
@@ -122,13 +124,13 @@ test('work PATCH APIs update employers and shifts in place', async () => {
 
   assert.equal(updated_employer.status, 200);
   assert.equal(employer_body.data.name, 'New ACME');
+  assert.equal(employer_body.data.job_title, 'Lead Server');
   assert.equal(db.work_employers.size, 1);
 
   await create_shift({
     request: request('/api/work/shifts', {
       id: 'shift-1',
       employer_id: employer.id,
-      title: 'Warehouse',
       start_date: '2026-06-01',
       end_date: '2026-06-30',
       start_time: '08:00',
@@ -139,7 +141,7 @@ test('work PATCH APIs update employers and shifts in place', async () => {
   });
   const updated_shift = await patch_shift({
     request: request('/api/work/shifts/shift-1', {
-      title: 'Evening',
+      job_title_override: 'Evening',
       start_time: '12:30',
       end_time: '20:45',
       weekdays: [2, 4],
@@ -150,10 +152,23 @@ test('work PATCH APIs update employers and shifts in place', async () => {
   const shift_body = await json(updated_shift);
 
   assert.equal(updated_shift.status, 200);
-  assert.equal(shift_body.data.title, 'Evening');
+  assert.equal(shift_body.data.job_title_override, 'Evening');
+  assert.equal(shift_body.data.effective_job_title, 'Evening');
   assert.equal(shift_body.data.start_time, '12:30');
   assert.deepEqual(shift_body.data.weekdays, [2, 4]);
   assert.equal(db.work_shift_templates.size, 1);
+
+  const cleared_shift = await patch_shift({
+    request: request('/api/work/shifts/shift-1', {
+      job_title_override: '',
+    }, 'PATCH'),
+    params: { id: 'shift-1' },
+    env: env(db),
+  });
+  const cleared_body = await json(cleared_shift);
+  assert.equal(cleared_shift.status, 200);
+  assert.equal(cleared_body.data.job_title_override, null);
+  assert.equal(cleared_body.data.effective_job_title, 'Lead Server');
 });
 
 test('work PATCH APIs reject invalid edit payloads', async () => {
@@ -178,6 +193,13 @@ test('work PATCH APIs reject invalid edit payloads', async () => {
     env: env(db),
   });
   assert.equal(bad_name.status, 400);
+
+  const bad_job_title = await patch_employer({
+    request: request('/api/work/employers/employer-1', { job_title: 'x'.repeat(161) }, 'PATCH'),
+    params: { id: employer.id },
+    env: env(db),
+  });
+  assert.equal(bad_job_title.status, 400);
 
   for (const payload of [
     { start_date: 'bad' },

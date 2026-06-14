@@ -73,7 +73,8 @@ export function normalize_work_weekdays_input(value) {
 export function work_shift_label(shift = {}) {
   const time = [shift.start_time, shift.end_time].filter(Boolean).join('-');
   const employer = shift.employer_name || shift.employer?.name || 'Work';
-  return [time, [employer, shift.title].filter(Boolean).join(' - ')].filter(Boolean).join(' ');
+  const job_title = shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title;
+  return [time, [employer, job_title].filter(Boolean).join(' - ')].filter(Boolean).join(' ');
 }
 
 export function expand_work_template_for_ui(template, start_date, end_date, limit = 24) {
@@ -102,6 +103,7 @@ export function create_work_store() {
     end_date: null,
     editing_employer_id: null,
     editing_shift_id: null,
+    shift_job_title_is_manual: false,
   };
   set_default_ranges(store);
   return store;
@@ -127,6 +129,18 @@ function employer_name(store, employer_id) {
   return store.employers.find((employer) => employer.id === employer_id)?.name || 'Employer';
 }
 
+function employer_job_title(store, employer_id) {
+  return store.employers.find((employer) => employer.id === employer_id)?.job_title || '';
+}
+
+function effective_shift_job_title(template = {}) {
+  return template.effective_job_title || template.job_title || template.job_title_override || template.title || '';
+}
+
+function has_shift_job_title_override(template = {}) {
+  return !!(template.job_title_override || template.title);
+}
+
 function render_employers(store) {
   const list = document.getElementById('work-employer-list');
   if (!list) return;
@@ -141,6 +155,7 @@ function render_employers(store) {
     item.innerHTML = `
       <div>
         <strong>${escape_html(employer.name)}</strong>
+        ${employer.job_title ? `<span>${escape_html(employer.job_title)}</span>` : ''}
         <span>${escape_html(employer.location || 'No location')}</span>
         ${employer.notes ? `<span>${escape_html(employer.notes)}</span>` : ''}
       </div>
@@ -182,11 +197,13 @@ function render_shifts(store) {
   list.innerHTML = '';
   store.templates.forEach((template) => {
     const occurrences = expand_work_template_for_ui(template, store.start_date, window_end);
+    const job_title = effective_shift_job_title(template);
+    const override_note = has_shift_job_title_override(template) ? '<span class="work-shift__meta">override</span>' : '';
     const item = document.createElement('details');
     item.className = 'work-shift finance-recurring-item';
     item.innerHTML = `
       <summary>
-        <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(template.title || '')}</span>
+        <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(job_title)} ${override_note}</span>
         <span>${escape_html(template.start_time)}-${escape_html(template.end_time)} ${escape_html(weekday_text(template))}</span>
       </summary>
       <div class="work-occurrences finance-occurrences"></div>
@@ -282,9 +299,18 @@ function set_employer_form_mode(store, employer = null) {
   form.reset();
   if (!employer) return;
   set_form_value(form, 'name', employer.name);
+  set_form_value(form, 'job_title', employer.job_title);
   set_form_value(form, 'location', employer.location);
   set_form_value(form, 'notes', employer.notes);
   form.querySelector('[name="name"]')?.focus();
+}
+
+function set_shift_job_title_from_employer(store, { force = false } = {}) {
+  const form = document.getElementById('work-shift-form');
+  const field = form?.elements?.job_title;
+  if (!field) return;
+  if (!force && store.shift_job_title_is_manual) return;
+  field.value = employer_job_title(store, form.elements.employer_id?.value) || '';
 }
 
 function prepare_shift_form() {
@@ -309,13 +335,15 @@ function set_shift_form_mode(store, template = null) {
   if (submit) submit.textContent = template ? 'Save Changes' : 'Save Shift';
   form.dataset.mode = template ? 'edit' : 'add';
   form.reset();
+  store.shift_job_title_is_manual = has_shift_job_title_override(template);
   if (!template) {
     set_weekday_selection(form, []);
     prepare_shift_form();
+    set_shift_job_title_from_employer(store, { force: true });
     return;
   }
   set_form_value(form, 'employer_id', template.employer_id);
-  set_form_value(form, 'title', template.title);
+  set_form_value(form, 'job_title', effective_shift_job_title(template));
   set_form_value(form, 'start_date', template.start_date);
   set_form_value(form, 'end_date', template.end_date);
   set_form_value(form, 'start_time', template.start_time);
@@ -324,10 +352,13 @@ function set_shift_form_mode(store, template = null) {
   set_weekday_selection(form, template.weekdays);
 }
 
-function work_shift_payload(form) {
+function work_shift_payload(form, store) {
+  const employer_id = clean_form_value(form, 'employer_id');
+  const job_title = clean_form_value(form, 'job_title');
+  const default_job_title = employer_job_title(store, employer_id);
   return {
-    employer_id: clean_form_value(form, 'employer_id'),
-    title: clean_form_value(form, 'title') || null,
+    employer_id,
+    job_title_override: job_title && job_title !== default_job_title ? job_title : null,
     start_date: clean_form_value(form, 'start_date'),
     end_date: clean_form_value(form, 'end_date') || null,
     start_time: clean_form_value(form, 'start_time'),
@@ -385,6 +416,7 @@ export function wire_work_controls(store, refresh) {
     try {
       const payload = {
         name: clean_form_value(employer_form, 'name'),
+        job_title: clean_form_value(employer_form, 'job_title') || null,
         location: clean_form_value(employer_form, 'location') || null,
         notes: clean_form_value(employer_form, 'notes') || null,
       };
@@ -408,7 +440,7 @@ export function wire_work_controls(store, refresh) {
     event.preventDefault();
     set_shift_message('Saving work shift...');
     try {
-      const payload = work_shift_payload(shift_form);
+      const payload = work_shift_payload(shift_form, store);
       const was_edit = !!store.editing_shift_id;
       if (store.editing_shift_id) await work_api.shifts.update(store.editing_shift_id, payload);
       else await work_api.shifts.create(payload);
@@ -454,6 +486,10 @@ export function wire_work_controls(store, refresh) {
       return;
     }
     const checkbox = event.target.closest('[data-work-skip]');
+    if (event.target.closest('#work-shift-employer')) {
+      set_shift_job_title_from_employer(store);
+      return;
+    }
     if (!checkbox) return;
     try {
       await work_api.shifts.set_skip(
@@ -465,5 +501,9 @@ export function wire_work_controls(store, refresh) {
     } catch (error) {
       set_status(error.message);
     }
+  });
+
+  shift_form?.elements?.job_title?.addEventListener('input', () => {
+    store.shift_job_title_is_manual = true;
   });
 }

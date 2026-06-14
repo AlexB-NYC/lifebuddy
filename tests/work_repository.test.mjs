@@ -17,6 +17,7 @@ async function seed_employer(db) {
   return create_work_employer(db, 'test-user', {
     id: 'employer-1',
     name: 'ACME',
+    job_title: 'Server',
     location: 'Anchorage',
   });
 }
@@ -111,7 +112,6 @@ test('calendar range includes work shift occurrences as separate work_shifts pay
   await create_work_shift_template(db, 'test-user', {
     id: 'shift-calendar',
     employer_id: employer.id,
-    title: 'Warehouse',
     start_date: '2026-06-01',
     end_date: '2026-06-30',
     start_time: '08:00',
@@ -128,17 +128,18 @@ test('calendar range includes work shift occurrences as separate work_shifts pay
   assert.equal(days.length, 1);
   assert.equal(days[0].work_shifts.length, 1);
   assert.equal(days[0].work_shifts[0].employer_name, 'ACME');
+  assert.equal(days[0].work_shifts[0].effective_job_title, 'Server');
+  assert.equal(days[0].work_shifts[0].job_title_override, null);
   assert.equal(days[0].entries.length, 0);
   assert.equal(db.calendar_entries.size, 0);
 });
 
-test('editing an employer updates calendar-visible work shift labels', async () => {
+test('editing an employer job title updates calendar-visible labels for inherited shifts', async () => {
   const db = new FakeD1();
   const employer = await seed_employer(db);
   await create_work_shift_template(db, 'test-user', {
     id: 'shift-employer-edit',
     employer_id: employer.id,
-    title: 'Warehouse',
     start_date: '2026-06-01',
     end_date: '2026-06-30',
     start_time: '08:00',
@@ -148,6 +149,7 @@ test('editing an employer updates calendar-visible work shift labels', async () 
 
   await update_work_employer(db, 'test-user', employer.id, {
     name: 'Updated ACME',
+    job_title: 'Lead Server',
     location: 'Healy',
     notes: 'new notes',
   });
@@ -159,7 +161,8 @@ test('editing an employer updates calendar-visible work shift labels', async () 
   });
 
   assert.equal(days[0].work_shifts[0].employer_name, 'Updated ACME');
-  assert.equal(days[0].work_shifts[0].title, 'Warehouse');
+  assert.equal(days[0].work_shifts[0].effective_job_title, 'Lead Server');
+  assert.equal(days[0].work_shifts[0].job_title_override, null);
   const last_change = [...db.sync_changes.values()].at(-1);
   assert.equal(last_change.entity_type, 'work_employer');
   assert.equal(last_change.operation, 'update');
@@ -172,7 +175,7 @@ test('editing a work shift updates times and does not create duplicate templates
   const template = await create_work_shift_template(db, 'test-user', {
     id: 'shift-time-edit',
     employer_id: employer.id,
-    title: 'Warehouse',
+    job_title_override: 'Warehouse',
     start_date: '2026-06-01',
     end_date: '2026-06-30',
     start_time: '08:00',
@@ -181,7 +184,7 @@ test('editing a work shift updates times and does not create duplicate templates
   });
 
   const updated = await update_work_shift_template(db, 'test-user', template.id, {
-    title: 'Evening',
+    job_title_override: 'Evening',
     start_time: '12:30',
     end_time: '20:45',
   });
@@ -193,13 +196,39 @@ test('editing a work shift updates times and does not create duplicate templates
 
   assert.equal(updated.id, template.id);
   assert.equal(db.work_shift_templates.size, 1);
-  assert.equal(occurrences[0].title, 'Evening');
+  assert.equal(occurrences[0].job_title_override, 'Evening');
+  assert.equal(occurrences[0].effective_job_title, 'Evening');
   assert.equal(occurrences[0].start_time, '12:30');
   assert.equal(occurrences[0].end_time, '20:45');
   const last_change = [...db.sync_changes.values()].at(-1);
   assert.equal(last_change.entity_type, 'work_shift_template');
   assert.equal(last_change.operation, 'update');
   assert.deepEqual(JSON.parse(last_change.scope_json).modules, ['work', 'calendar']);
+});
+
+test('clearing a shift job title override falls back to employer job title', async () => {
+  const db = new FakeD1();
+  const employer = await seed_employer(db);
+  const template = await create_work_shift_template(db, 'test-user', {
+    id: 'shift-title-clear',
+    employer_id: employer.id,
+    job_title_override: 'Warehouse',
+    start_date: '2026-06-01',
+    end_date: '2026-06-30',
+    start_time: '08:00',
+    end_time: '16:00',
+    weekdays: [1],
+  });
+
+  await update_work_shift_template(db, 'test-user', template.id, { job_title_override: '' });
+  const occurrences = await list_work_shift_occurrences(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-01',
+    end_date: '2026-06-01',
+  });
+
+  assert.equal(occurrences[0].job_title_override, null);
+  assert.equal(occurrences[0].effective_job_title, 'Server');
 });
 
 test('editing weekdays and date boundaries changes generated occurrence dates', async () => {
@@ -248,7 +277,7 @@ test('skips remain effective for unchanged dates and stale skips do not suppress
   });
   await set_work_shift_skip(db, 'test-user', template.id, '2026-06-15', true);
 
-  await update_work_shift_template(db, 'test-user', template.id, { title: 'Updated server shift' });
+  await update_work_shift_template(db, 'test-user', template.id, { job_title_override: 'Updated server shift' });
   const after_title_edit = await list_work_shift_occurrences(db, {
     user_id: 'test-user',
     start_date: '2026-06-01',

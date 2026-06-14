@@ -272,7 +272,8 @@ function work_shift_snippet(shift) {
   const end = normalize_calendar_time(shift.end_time);
   const time_range = [start, end].filter(Boolean).join('-');
   const employer = shift.employer_name || shift.employer?.name || 'Work';
-  const label = [employer, shift.title].filter(Boolean).join(' - ');
+  const job_title = shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title;
+  const label = [employer, job_title].filter(Boolean).join(' - ');
   return [time_range, label].filter(Boolean).join(' ');
 }
 

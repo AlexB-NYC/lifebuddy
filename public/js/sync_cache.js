@@ -1,10 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 2;
+export const CACHE_SCHEMA_VERSION = 3;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v2.meta',
-  todos: 'lifebuddy.cache.v2.todos',
-  calendar: 'lifebuddy.cache.v2.calendar',
-  finances: 'lifebuddy.cache.v2.finances',
-  work: 'lifebuddy.cache.v2.work',
+  meta: 'lifebuddy.cache.v3.meta',
+  todos: 'lifebuddy.cache.v3.todos',
+  calendar: 'lifebuddy.cache.v3.calendar',
+  finances: 'lifebuddy.cache.v3.finances',
+  work: 'lifebuddy.cache.v3.work',
 };
 
 function safe_parse(value) {

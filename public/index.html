@@ -116,6 +116,7 @@
               </div>
               <div class="todo-form__row">
                 <label>Name <input name="name" required maxlength="160" placeholder="ACME"></label>
+                <label>Job title <input name="job_title" maxlength="160" placeholder="Server"></label>
                 <label>Location <input name="location" maxlength="160" placeholder="Optional"></label>
               </div>
               <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
@@ -283,7 +284,7 @@
           <form id="work-shift-form" class="work-form work-form--modal" novalidate>
             <div class="todo-form__row">
               <label>Employer <select name="employer_id" id="work-shift-employer" required></select></label>
-              <label>Title / role <input name="title" maxlength="160" placeholder="Warehouse"></label>
+              <label>Job title <input name="job_title" maxlength="160" placeholder="Uses employer default"></label>
             </div>
             <div class="todo-form__row">
               <label>Start date <input type="date" name="start_date" required></label>

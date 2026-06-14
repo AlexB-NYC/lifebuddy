@@ -1,15 +1,15 @@
 import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 
-const EMPLOYER_FIELDS = 'id, user_id, name, location, notes, is_archived, created_at, updated_at';
+const EMPLOYER_FIELDS = 'id, user_id, name, job_title, location, notes, is_archived, created_at, updated_at';
 const SHIFT_FIELDS = `
   id, user_id, employer_id, title, start_date, end_date, start_time, end_time,
-  weekdays_json, notes, is_archived, created_at, updated_at
+  weekdays_json, notes, is_archived, created_at, updated_at, job_title_override
 `;
 const SHIFT_SELECT = `
   t.id, t.user_id, t.employer_id, t.title, t.start_date, t.end_date, t.start_time, t.end_time,
-  t.weekdays_json, t.notes, t.is_archived, t.created_at, t.updated_at,
-  e.name AS employer_name, e.location AS employer_location
+  t.weekdays_json, t.notes, t.is_archived, t.created_at, t.updated_at, t.job_title_override,
+  e.name AS employer_name, e.job_title AS employer_job_title, e.location AS employer_location
 `;
 const MAX_OCCURRENCES = 2000;
 
@@ -36,6 +36,12 @@ const WEEKDAY_NAMES = new Map([
 function clean_text(value) {
   const text = String(value ?? '').trim().replace(/\s+/g, ' ');
   return text || null;
+}
+
+function clean_limited_text(value, label, max_length = 160) {
+  const text = clean_text(value);
+  if (text && text.length > max_length) throw new Error(`${label} must be ${max_length} characters or fewer.`);
+  return text;
 }
 
 function now_iso(now = new Date()) {
@@ -128,6 +134,7 @@ export function normalize_work_employer(row) {
   return {
     ...row,
     user_id: row.user_id || 'default',
+    job_title: row.job_title || null,
     location: row.location || null,
     notes: row.notes || null,
     is_archived: Number(row.is_archived || 0) ? 1 : 0,
@@ -139,12 +146,20 @@ export function normalize_work_shift_template(row) {
   const employer = row.employer_id ? {
     id: row.employer_id,
     name: row.employer_name || null,
+    job_title: row.employer_job_title || null,
     location: row.employer_location || null,
   } : null;
+  const job_title_override = row.job_title_override || row.title || null;
+  const employer_job_title = row.employer_job_title || null;
+  const effective_job_title = job_title_override || employer_job_title || null;
   return {
     ...row,
     user_id: row.user_id || 'default',
-    title: row.title || null,
+    title: row.title || job_title_override || null,
+    job_title: effective_job_title,
+    job_title_override,
+    employer_job_title,
+    effective_job_title,
     end_date: row.end_date || null,
     start_time: row.start_time || null,
     end_time: row.end_time || null,
@@ -183,6 +198,7 @@ export async function create_work_employer(db, user_id, input, now = new Date())
     id: input.id || crypto.randomUUID(),
     user_id,
     name,
+    job_title: clean_limited_text(input.job_title, 'job_title'),
     location: clean_text(input.location),
     notes: clean_text(input.notes),
     is_archived: 0,
@@ -191,12 +207,13 @@ export async function create_work_employer(db, user_id, input, now = new Date())
   };
 
   await db.prepare(`
-    INSERT INTO work_employers (id, user_id, name, location, notes, is_archived, created_at, updated_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+    INSERT INTO work_employers (id, user_id, name, job_title, location, notes, is_archived, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
   `).bind(
     employer.id,
     employer.user_id,
     employer.name,
+    employer.job_title,
     employer.location,
     employer.notes,
     employer.is_archived,
@@ -223,6 +240,7 @@ export async function update_work_employer(db, user_id, employer_id, updates, no
   const next = {
     ...current,
     name: Object.prototype.hasOwnProperty.call(updates, 'name') ? clean_text(updates.name) : current.name,
+    job_title: Object.prototype.hasOwnProperty.call(updates, 'job_title') ? clean_limited_text(updates.job_title, 'job_title') : current.job_title,
     location: Object.prototype.hasOwnProperty.call(updates, 'location') ? clean_text(updates.location) : current.location,
     notes: Object.prototype.hasOwnProperty.call(updates, 'notes') ? clean_text(updates.notes) : current.notes,
     updated_at: now_iso(now),
@@ -231,9 +249,9 @@ export async function update_work_employer(db, user_id, employer_id, updates, no
 
   await db.prepare(`
     UPDATE work_employers
-    SET name = ?1, location = ?2, notes = ?3, updated_at = ?4
-    WHERE user_id = ?5 AND id = ?6
-  `).bind(next.name, next.location, next.notes, next.updated_at, user_id, employer_id).run();
+    SET name = ?1, job_title = ?2, location = ?3, notes = ?4, updated_at = ?5
+    WHERE user_id = ?6 AND id = ?7
+  `).bind(next.name, next.job_title, next.location, next.notes, next.updated_at, user_id, employer_id).run();
 
   const updated = await get_work_employer(db, user_id, employer_id);
   await record_sync_change(db, {
@@ -300,7 +318,20 @@ async function require_active_employer(db, user_id, employer_id) {
   return employer;
 }
 
-function normalize_shift_input(input, current = null, now = new Date()) {
+function shift_job_title_override(input, current, employer) {
+  let value;
+  if (Object.prototype.hasOwnProperty.call(input, 'job_title_override')) value = input.job_title_override;
+  else if (Object.prototype.hasOwnProperty.call(input, 'job_title')) value = input.job_title;
+  else if (Object.prototype.hasOwnProperty.call(input, 'title')) value = input.title;
+  else value = current?.job_title_override || current?.title || null;
+
+  const override = clean_limited_text(value, 'job_title');
+  const employer_default = clean_limited_text(employer?.job_title, 'job_title');
+  if (!override || override === employer_default) return null;
+  return override;
+}
+
+function normalize_shift_input(input, current = null, now = new Date(), employer = null) {
   const start_date = Object.prototype.hasOwnProperty.call(input, 'start_date') ? require_date(input.start_date, 'start_date') : current?.start_date;
   const end_date = Object.prototype.hasOwnProperty.call(input, 'end_date')
     ? input.end_date ? require_date(input.end_date, 'end_date') : null
@@ -319,7 +350,8 @@ function normalize_shift_input(input, current = null, now = new Date()) {
     start_time,
     end_time,
     weekdays,
-    title: Object.prototype.hasOwnProperty.call(input, 'title') ? clean_text(input.title) : current?.title || null,
+    title: null,
+    job_title_override: shift_job_title_override(input, current, employer),
     notes: Object.prototype.hasOwnProperty.call(input, 'notes') ? clean_text(input.notes) : current?.notes || null,
     updated_at: now_iso(now),
   };
@@ -327,13 +359,14 @@ function normalize_shift_input(input, current = null, now = new Date()) {
 
 export async function create_work_shift_template(db, user_id, input, now = new Date()) {
   const employer = await require_active_employer(db, user_id, input.employer_id);
-  const normalized = normalize_shift_input(input, null, now);
+  const normalized = normalize_shift_input(input, null, now, employer);
   const timestamp = normalized.updated_at;
   const template = {
     id: input.id || crypto.randomUUID(),
     user_id,
     employer_id: employer.id,
     title: normalized.title,
+    job_title_override: normalized.job_title_override,
     start_date: normalized.start_date,
     end_date: normalized.end_date,
     start_time: normalized.start_time,
@@ -347,15 +380,16 @@ export async function create_work_shift_template(db, user_id, input, now = new D
 
   await db.prepare(`
     INSERT INTO work_shift_templates (
-      id, user_id, employer_id, title, start_date, end_date, start_time, end_time,
+      id, user_id, employer_id, title, job_title_override, start_date, end_date, start_time, end_time,
       weekdays_json, notes, is_archived, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
   `).bind(
     template.id,
     template.user_id,
     template.employer_id,
     template.title,
+    template.job_title_override,
     template.start_date,
     template.end_date,
     template.start_time,
@@ -385,16 +419,17 @@ export async function update_work_shift_template(db, user_id, shift_id, updates,
   if (!current) throw new Error('Work shift not found.');
   const employer_id = Object.prototype.hasOwnProperty.call(updates, 'employer_id') ? updates.employer_id : current.employer_id;
   const employer = await require_active_employer(db, user_id, employer_id);
-  const next = normalize_shift_input(updates, current, now);
+  const next = normalize_shift_input(updates, current, now, employer);
 
   await db.prepare(`
     UPDATE work_shift_templates
-    SET employer_id = ?1, title = ?2, start_date = ?3, end_date = ?4, start_time = ?5,
-      end_time = ?6, weekdays_json = ?7, notes = ?8, updated_at = ?9
-    WHERE user_id = ?10 AND id = ?11
+    SET employer_id = ?1, title = ?2, job_title_override = ?3, start_date = ?4, end_date = ?5, start_time = ?6,
+      end_time = ?7, weekdays_json = ?8, notes = ?9, updated_at = ?10
+    WHERE user_id = ?11 AND id = ?12
   `).bind(
     employer.id,
     next.title,
+    next.job_title_override,
     next.start_date,
     next.end_date,
     next.start_time,
@@ -465,6 +500,9 @@ export function expand_work_shift_template(template, { start_date, end_date, ski
 
 function work_shift_occurrence(template, occurrence_date, skipped = false) {
   const employer_name = template.employer?.name || template.employer_name || 'Work';
+  const employer_job_title = template.employer?.job_title || template.employer_job_title || null;
+  const job_title_override = template.job_title_override || template.title || null;
+  const effective_job_title = job_title_override || employer_job_title || null;
   return {
     id: `${template.id}:${occurrence_date}`,
     user_id: template.user_id,
@@ -475,8 +513,12 @@ function work_shift_occurrence(template, occurrence_date, skipped = false) {
     shift_template_id: template.id,
     employer_id: template.employer_id,
     employer_name,
-    employer: template.employer || { id: template.employer_id, name: employer_name },
-    title: template.title || null,
+    employer_job_title,
+    employer: template.employer || { id: template.employer_id, name: employer_name, job_title: employer_job_title },
+    title: job_title_override,
+    job_title: effective_job_title,
+    job_title_override,
+    effective_job_title,
     start_time: template.start_time,
     end_time: template.end_time,
     notes: template.notes || null,
