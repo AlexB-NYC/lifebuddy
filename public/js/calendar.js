@@ -146,6 +146,11 @@ export function calendar_cell_location(day) {
   return source === 'explicit' || source === 'inherited' ? display_location_for_day(day) : null;
 }
 
+export function calendar_card_location(day, settings = {}) {
+  const normalized_settings = normalize_user_settings(settings || {});
+  return normalized_settings.calendar.display_location ? calendar_cell_location(day) : null;
+}
+
 export function finance_balance_for_day(store, date) {
   return store?.finance_balances_by_date?.get(date) || null;
 }
@@ -536,7 +541,7 @@ function apply_day_data(container, store) {
     top.querySelector('.day-card-finance-balance')?.remove();
     cell.querySelector('.calendar-day__finance')?.remove();
     body.innerHTML = '';
-    const cell_location = calendar_cell_location(data);
+    const cell_location = calendar_card_location(data, store.settings);
     const colors = calendar_day_colors(data || {}, store.settings);
     cell.style.setProperty('--calendar-day-bg', colors.background);
     cell.style.setProperty('--calendar-day-border', colors.border);
