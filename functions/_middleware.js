@@ -12,11 +12,14 @@ const PUBLIC_PATHS = new Set([
   '/api/auth/logout',
   '/api/auth/me',
   '/api/auth/signup',
+  '/login',
   '/login.html',
   '/js/api.js',
   '/js/auth.js',
   '/favicon.ico',
 ]);
+
+const LOGIN_PATHS = new Set(['/login', '/login.html']);
 
 function is_public_path(pathname) {
   return PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
@@ -30,7 +33,7 @@ export async function onRequest(context) {
   const url = new URL(context.request.url);
   const pathname = url.pathname;
   if (is_public_path(pathname)) {
-    if (pathname === '/login.html' && has_db(context.env)) {
+    if (LOGIN_PATHS.has(pathname) && has_db(context.env)) {
       const auth = await authenticate_request(context.env.DB, context.request).catch(() => null);
       if (auth?.user) return Response.redirect(new URL('/', context.request.url), 302);
     }
@@ -51,5 +54,5 @@ export async function onRequest(context) {
   }
 
   if (is_api_path(pathname)) return error_response('Authentication required.', 401);
-  return Response.redirect(new URL('/login.html', context.request.url), 302);
+  return Response.redirect(new URL('/login', context.request.url), 302);
 }
