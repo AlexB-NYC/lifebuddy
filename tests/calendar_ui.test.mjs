@@ -40,8 +40,22 @@ test('calendar day colors use settings instead of automatic location hashing', (
   assert.equal(normal.background, 'rgba(17, 24, 39, 0.48)');
   assert.equal(location.background, 'rgba(127, 29, 29, 0.48)');
   assert.equal(work.background, 'rgba(20, 83, 45, 0.48)');
-  assert.equal(location.border, 'rgba(74, 17, 17, 0.86)');
-  assert.equal(work.shadow, 'rgba(12, 48, 26, 0.32)');
+  assert.equal(location.border, 'rgba(176, 115, 115, 0.92)');
+  assert.equal(work.border, 'rgba(109, 148, 125, 0.92)');
+});
+
+test('calendar day borders derive darker colors in light mode', () => {
+  const light = calendar_day_colors({}, {
+    appearance: 'light',
+    calendar: {
+      normal_day_color: '#DCfCE7',
+      work_shift_color: '#14532D',
+      location_colors: [],
+    },
+  });
+
+  assert.equal(light.background, 'rgba(220, 252, 231, 0.34)');
+  assert.equal(light.border, 'rgba(128, 146, 134, 0.92)');
 });
 
 test('calendar_range_for_months returns inclusive month start and end dates', () => {

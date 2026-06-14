@@ -53,17 +53,23 @@ test('calendar daily finance badges use high-contrast debit and credit treatment
   assert.match(css_block(css, '.calendar-day__finance--credits'), /color:\s*#86efac/);
 });
 
-test('calendar card color styling keeps gutters visible and shift times non-bold', async () => {
+test('calendar card color styling uses border-only separation and non-bold shift times', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
   const grid_block = css_block(css, '.calendar-grid');
   const day_block = css_block(css, '.calendar-day');
+  const today_block = css_block(css, '.calendar-day--today');
   const work_block = css_block(css, '.calendar-day--has-work');
+  const today_work_block = css_block(css, '.calendar-day--today.calendar-day--has-work');
   const time_block = css_block(css, '.calendar-line__times');
 
   assert.match(grid_block, /gap:\s*\.6rem/);
+  assert.match(day_block, /border:\s*2px solid var\(--calendar-day-border/);
   assert.match(day_block, /background-clip:\s*padding-box/);
-  assert.match(work_block, /var\(--calendar-day-shadow/);
-  assert.doesNotMatch(work_block, /0 0 0 \.28rem var\(--calendar-day-bg/);
+  assert.doesNotMatch(day_block, /box-shadow/);
+  assert.doesNotMatch(today_block, /box-shadow/);
+  assert.doesNotMatch(work_block, /box-shadow/);
+  assert.doesNotMatch(today_work_block, /box-shadow/);
+  assert.match(today_block, /outline:\s*2px solid var\(--color-accent\)/);
   assert.match(time_block, /font-weight:\s*400/);
   assert.doesNotMatch(time_block, /font-weight:\s*800/);
 });
