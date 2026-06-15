@@ -14,6 +14,16 @@ const DAY_TIMELINE_ITEM_GAP = 4;
 const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
 const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
 const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
+const CALENDAR_TIME_ABSTRACTION_STARTS = {
+  morning: '08:00',
+  afternoon: '12:00',
+  evening: '17:00',
+  night: '21:00',
+  tonight: '21:00',
+  lunch: '12:00',
+  lunchtime: '12:00',
+  'lunch time': '12:00',
+};
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -229,10 +239,15 @@ function datetime_time(value) {
 }
 
 function minute_of_day(time) {
-  const normalized = normalize_calendar_time(time);
+  const normalized = normalize_calendar_time(time) || calendar_time_abstraction_start_time(time);
   if (!normalized) return null;
   const [hour, minute] = normalized.split(':').map(Number);
   return (hour * 60) + minute;
+}
+
+function calendar_time_abstraction_start_time(value) {
+  const key = String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return CALENDAR_TIME_ABSTRACTION_STARTS[key] || null;
 }
 
 function current_minute_of_day(now = new Date()) {
@@ -373,7 +388,9 @@ function todo_display_time(todo = {}) {
 }
 
 function todo_sort_time(todo = {}) {
-  return normalize_calendar_time(todo.due_start_time) || calendar_item_time(todo);
+  return normalize_calendar_time(todo.due_start_time)
+    || calendar_item_time(todo)
+    || calendar_time_abstraction_start_time(todo.time_abstraction_name || todo.due_time);
 }
 
 function work_shift_label(shift) {
@@ -408,15 +425,15 @@ function timeline_item_height(item = {}, options = {}) {
 export function layoutDayTimelineItems(items = [], options = {}) {
   const visible_height = Math.max(1, Number(options.visible_height || DAY_TIMELINE_VISIBLE_HEIGHT));
   const item_gap = Math.max(0, Number(options.item_gap ?? DAY_TIMELINE_ITEM_GAP));
-  const scale_height = Math.max(visible_height, Number(options.scale_height || visible_height));
+  const time_scale_height = Math.max(1, Number(options.time_scale_height || visible_height));
   const anchor_ratio = clamp_number(Number(options.anchor_ratio ?? DAY_TIMELINE_ANCHOR_RATIO), 0, 0.5);
   const current_minute = clamp_number(Number(options.current_minute ?? current_minute_of_day()), 0, 1439);
 
   const normalized = (items || []).map((item, index) => ({
     ...item,
     order: Number.isFinite(Number(item.order)) ? Number(item.order) : index,
-    start_minute: Number.isFinite(Number(item.start_minute)) ? Number(item.start_minute) : null,
-    end_minute: Number.isFinite(Number(item.end_minute)) ? Number(item.end_minute) : null,
+    start_minute: Number.isFinite(Number(item.start_minute)) ? clamp_number(Number(item.start_minute), 0, 1439) : minute_of_day(item.start_time || item.sort_time || item.display_time),
+    end_minute: Number.isFinite(Number(item.end_minute)) ? clamp_number(Number(item.end_minute), 0, 1439) : minute_of_day(item.end_time),
   }));
   const timed = normalized
     .filter((item) => Number.isFinite(item.start_minute))
@@ -433,8 +450,7 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   let cursor = 0;
   const laid_out_items = timed.map((item) => {
     const height = timeline_item_height(item, options);
-    const max_scaled_top = Math.max(0, scale_height - height);
-    const natural_top = Math.round((item.start_minute / 1439) * max_scaled_top);
+    const natural_top = Math.round((item.start_minute / 1439) * time_scale_height);
     const top = Math.max(natural_top, cursor);
     cursor = top + height + item_gap;
     return {
@@ -446,10 +462,10 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   });
 
   const content_bottom = laid_out_items.reduce((max, item) => Math.max(max, item.bottom), 0);
-  const virtual_height = Math.max(visible_height, scale_height, content_bottom);
+  const virtual_height = Math.max(visible_height, time_scale_height, content_bottom);
   const content_fits = laid_out_items.every((item) => item.bottom <= visible_height) && virtual_height <= visible_height;
   const max_offset = Math.max(0, virtual_height - visible_height);
-  const current_y = Math.round((current_minute / 1439) * virtual_height);
+  const current_y = Math.round((current_minute / 1439) * (content_fits ? time_scale_height : virtual_height));
   const viewport_offset = content_fits
     ? 0
     : Math.round(clamp_number(current_y - (visible_height * anchor_ratio), 0, max_offset));
