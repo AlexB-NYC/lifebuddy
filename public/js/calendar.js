@@ -1,4 +1,5 @@
 import { calendar_api, finance_api } from './api.js';
+import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 
 const MONTH_NAMES = [
@@ -451,6 +452,13 @@ function month_title(month) {
 function set_status(message) {
   const status = document.getElementById('calendar-status');
   if (status) status.textContent = message || '';
+}
+
+function set_calendar_section_loading(is_loading, text = 'Loading calendar...') {
+  const container = document.getElementById('calendar-container');
+  if (is_loading) show_section_loading('calendar-view', { text });
+  else hide_section_loading('calendar-view');
+  if (container) container.hidden = !!is_loading;
 }
 
 export function create_calendar_store() {
@@ -1097,11 +1105,19 @@ export async function initialize_calendar_view(store = create_calendar_store()) 
   if (!container || store.initialized) return store;
   const scroll_container = get_scroll_container();
 
-  set_status('Loading calendar...');
-  render_months(container, store);
-  await fetch_month_range(store, store.first_month, store.last_month);
-  apply_day_data(container, store);
   set_status('');
+  set_calendar_section_loading(true, 'Loading calendar...');
+  try {
+    render_months(container, store);
+    await fetch_month_range(store, store.first_month, store.last_month);
+    apply_day_data(container, store);
+    set_status('');
+  } catch (error) {
+    set_status(`Unable to load calendar: ${error.message}`);
+    return store;
+  } finally {
+    set_calendar_section_loading(false);
+  }
   store.initialized = true;
   window.setTimeout(() => scroll_to_today(container, scroll_container, store), 0);
   wire_day_modal(store);
@@ -1135,9 +1151,17 @@ export async function reload_calendar_data(store) {
   store.loaded_months.clear();
   store.day_data_by_date.clear();
   store.finance_balances_by_date.clear();
-  set_status('Refreshing calendar...');
-  await fetch_month_range(store, store.first_month, store.last_month);
-  apply_day_data(container, store);
-  update_current_month(container);
   set_status('');
+  set_calendar_section_loading(true, 'Refreshing calendar...');
+  try {
+    await fetch_month_range(store, store.first_month, store.last_month);
+    apply_day_data(container, store);
+    update_current_month(container);
+    set_status('');
+  } catch (error) {
+    set_status(`Unable to refresh calendar: ${error.message}`);
+    throw error;
+  } finally {
+    set_calendar_section_loading(false);
+  }
 }
