@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { pbkdf2Sync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   hash_password,
@@ -40,26 +42,82 @@ function env(db) {
   };
 }
 
-test('password hashing stores metadata and verifies correct password only', async () => {
-  const hashed = await hash_password('correct horse battery staple', { iterations: 1000 });
+function base64url(bytes) {
+  return Buffer.from(bytes).toString('base64url');
+}
+
+class FailingUserInsertD1 extends FakeD1 {
+  prepare(sql) {
+    if (sql.replace(/\s+/g, ' ').trim().toLowerCase().startsWith('insert into users')) {
+      return {
+        bind() {
+          return this;
+        },
+        async run() {
+          throw new Error('Pbkdf2 failed: iteration counts above 100000 are not supported (requested 600000).');
+        },
+      };
+    }
+    return super.prepare(sql);
+  }
+}
+
+test('password hashing stores scrypt metadata and verifies correct password only', async () => {
+  const hashed = await hash_password('correct horse battery staple');
   const user = { ...hashed };
   const params = JSON.parse(hashed.password_params_json);
 
-  assert.equal(hashed.password_algorithm, 'PBKDF2-HMAC-SHA-256');
-  assert.equal(params.iterations, 1000);
-  assert.equal(params.hash_bytes, 32);
+  assert.equal(hashed.password_algorithm, 'scrypt');
+  assert.equal(params.version, 1);
+  assert.equal(params.cost, 2 ** 14);
+  assert.equal(params.block_size, 8);
+  assert.equal(params.parallelization, 5);
+  assert.equal(params.key_length, 64);
+  assert.equal(params.encoding, 'base64url');
   assert.ok(params.salt);
   assert.equal(await verify_password('correct horse battery staple', user), true);
   assert.equal(await verify_password('wrong horse battery staple', user), false);
 });
 
 test('password validation accepts eight characters and rejects shorter values', async () => {
-  const hashed = await hash_password('12345678', { iterations: 1000 });
+  const hashed = await hash_password('12345678');
   assert.equal(await verify_password('12345678', hashed), true);
   await assert.rejects(
-    () => hash_password('1234567', { iterations: 1000 }),
+    () => hash_password('1234567'),
     /Password must be at least 8 characters\./,
   );
+});
+
+test('legacy PBKDF2 hashes still verify when stored iterations are compatible', async () => {
+  const salt = Buffer.from('legacy salt value');
+  const password_hash = pbkdf2Sync('legacy password', salt, 1000, 32, 'sha256');
+  const user = {
+    password_algorithm: 'PBKDF2-HMAC-SHA-256',
+    password_hash: base64url(password_hash),
+    password_params_json: JSON.stringify({
+      iterations: 1000,
+      salt: base64url(salt),
+      hash_bytes: 32,
+    }),
+  };
+
+  assert.equal(await verify_password('legacy password', user), true);
+  assert.equal(await verify_password('wrong password', user), false);
+});
+
+test('legacy PBKDF2 hashes above the compatibility iteration cap fail closed', async () => {
+  const salt = Buffer.from('legacy salt value');
+  const user = {
+    password_algorithm: 'PBKDF2-HMAC-SHA-256',
+    password_hash: base64url(Buffer.alloc(32)),
+    password_params_json: JSON.stringify({
+      iterations: 600000,
+      salt: base64url(salt),
+      hash_bytes: 32,
+    }),
+  };
+
+  assert.equal(await verify_password('legacy password', user), false);
 });
 
 test('first signup uses default user id and later signup uses a random id', async () => {
@@ -68,13 +126,11 @@ test('first signup uses default user id and later signup uses a random id', asyn
     email: 'First@Example.com',
     password: 'first secure password',
     default_user_id: 'default',
-    iterations: 1000,
   });
   const second = await create_user_with_password(db, {
     email: 'second@example.com',
     password: 'second secure password',
     default_user_id: 'default',
-    iterations: 1000,
   });
 
   assert.equal(first.id, 'default');
@@ -87,7 +143,6 @@ test('login rejects wrong password with a generic failure', async () => {
   await create_user_with_password(db, {
     email: 'user@example.com',
     password: 'correct secure password',
-    iterations: 1000,
   });
 
   await assert.rejects(
@@ -101,7 +156,6 @@ test('session tokens are hashed, cookie helpers parse, and lookup returns the us
   const user = await create_user_with_password(db, {
     email: 'user@example.com',
     password: 'correct secure password',
-    iterations: 1000,
   });
   const request = new Request('https://example.com/');
   const session = await create_session(db, user.id, { request });
@@ -130,7 +184,6 @@ test('telegram link codes can be consumed once and resolve linked identity', asy
   const user = await create_user_with_password(db, {
     email: 'telegram@example.com',
     password: 'correct secure password',
-    iterations: 1000,
   });
   const link = await create_telegram_link_code(db, user.id);
   const linked = await use_telegram_link_code(db, link.code, {
@@ -153,15 +206,17 @@ test('signup endpoint creates a session and returns Telegram setup instructions'
     }),
     env: {
       ...env(db),
-      AUTH_PBKDF2_ITERATIONS: '1000',
+      AUTH_PBKDF2_ITERATIONS: '600000',
       TELEGRAM_BOT_USERNAME: 'lifebuddy_test_bot',
     },
   });
   const body = await response.json();
+  const created_user = [...db.users.values()][0];
 
   assert.equal(response.status, 201);
   assert.equal(body.success, true);
   assert.equal(body.data.user.id, 'default');
+  assert.equal(created_user.password_algorithm, 'scrypt');
   assert.ok(body.data.telegram_setup.code);
   assert.match(body.data.telegram_setup.instructions.join('\n'), /@lifebuddy_test_bot/);
   assert.match(response.headers.get('set-cookie'), /__Host-lifebuddy_session=/);
@@ -188,7 +243,7 @@ test('signup endpoint rejects missing password confirmation', async () => {
       email: 'signup@example.com',
       password: 'signup secure password',
     }),
-    env: { ...env(db), AUTH_PBKDF2_ITERATIONS: '1000' },
+    env: env(db),
   });
   const body = await response.json();
 
@@ -205,7 +260,7 @@ test('signup endpoint rejects mismatched password confirmation', async () => {
       password: 'signup secure password',
       password_confirm: 'different secure password',
     }),
-    env: { ...env(db), AUTH_PBKDF2_ITERATIONS: '1000' },
+    env: env(db),
   });
   const body = await response.json();
 
@@ -219,7 +274,6 @@ test('login endpoint still creates a session without password confirmation', asy
   await create_user_with_password(db, {
     email: 'login@example.com',
     password: 'login secure password',
-    iterations: 1000,
   });
   const response = await login({
     request: json_request('https://example.com/api/auth/login', {
@@ -233,6 +287,29 @@ test('login endpoint still creates a session without password confirmation', asy
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
   assert.match(response.headers.get('set-cookie'), /__Host-lifebuddy_session=/);
+});
+
+test('signup endpoint does not leak unexpected crypto or storage errors', async () => {
+  const db = new FailingUserInsertD1();
+  const original_error = console.error;
+  console.error = () => {};
+  try {
+    const response = await signup({
+      request: json_request('https://example.com/api/auth/signup', {
+        email: 'signup@example.com',
+        password: 'signup secure password',
+        password_confirm: 'signup secure password',
+      }),
+      env: env(db),
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 500);
+    assert.equal(body.error, 'Unable to create account right now.');
+    assert.doesNotMatch(JSON.stringify(body), /Pbkdf2 failed|600000/);
+  } finally {
+    console.error = original_error;
+  }
 });
 
 test('protected API requests without a session return JSON 401', async () => {
@@ -271,7 +348,6 @@ test('telegram webhook remains public while telegram link-code API stays protect
   const user = await create_user_with_password(db, {
     email: 'link-code@example.com',
     password: 'correct secure password',
-    iterations: 1000,
   });
   const session = await create_session(db, user.id, {
     request: new Request('https://example.com/'),
@@ -323,7 +399,6 @@ test('authenticated users visiting login paths redirect to the app', async () =>
   const user = await create_user_with_password(db, {
     email: 'authed@example.com',
     password: 'correct secure password',
-    iterations: 1000,
   });
   const session = await create_session(db, user.id, {
     request: new Request('https://example.com/'),

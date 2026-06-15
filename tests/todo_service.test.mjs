@@ -41,7 +41,6 @@ async function create_auth_user(db, user_id = 'auth-user') {
     email: `${user_id}@example.com`,
     password: 'correct secure password',
     default_user_id: user_id,
-    iterations: 1000,
   });
 }
 
