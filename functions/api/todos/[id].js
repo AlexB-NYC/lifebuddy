@@ -26,10 +26,15 @@ function normalize_updates(body) {
     due_at: 'due_at',
     do_at: 'do_at',
     project: 'project',
+    time_abstraction_id: 'time_abstraction_id',
+    time_abstraction_name: 'time_abstraction_name',
+    due_start_time: 'due_start_time',
+    due_duration_minutes: 'due_duration_minutes',
   };
 
   for (const [source, target] of Object.entries(field_map)) {
-    if (Object.prototype.hasOwnProperty.call(body, source)) updates[target] = clean_optional_text(body[source]);
+    if (!Object.prototype.hasOwnProperty.call(body, source)) continue;
+    updates[target] = source === 'due_duration_minutes' ? body[source] : clean_optional_text(body[source]);
   }
 
   if (Object.prototype.hasOwnProperty.call(body, 'completed')) {

@@ -106,6 +106,13 @@ export const settings_api = {
   update: (settings) => request_json('/api/settings', { method: 'PATCH', body: JSON.stringify(settings) }),
 };
 
+export const time_abstractions_api = {
+  list: () => request_json('/api/time-abstractions'),
+  create: (abstraction) => request_json('/api/time-abstractions', { method: 'POST', body: JSON.stringify(abstraction) }),
+  update: (id, updates) => request_json(`/api/time-abstractions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  delete: (id) => request_json(`/api/time-abstractions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
 export const sync_api = {
   changes: (since_id = 0) => request_json(`/api/sync?since_id=${encodeURIComponent(since_id || 0)}`),
   bootstrap: ({

@@ -287,6 +287,26 @@ test('calendar card snippets structure timed ranges and single-time items separa
   ]);
 });
 
+test('calendar card snippets display semantic todo labels and sort by configured start time', () => {
+  const snippets = calendar_card_snippets({
+    todos: [
+      {
+        title: 'Respond to Datamoon email',
+        due_time: 'morning',
+        time_abstraction_name: 'morning',
+        due_start_time: '09:00',
+        due_duration_minutes: 180,
+      },
+      { title: 'Pack gear', due_time: '8:30 AM' },
+    ],
+  });
+
+  assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.start_time, snippet.sort_time]), [
+    ['Pack gear', '08:30 Pack gear', '08:30', '08:30'],
+    ['Respond to Datamoon email', 'morning Respond to Datamoon email', null, '09:00'],
+  ]);
+});
+
 test('day_has_work_shifts identifies days that should get work styling', () => {
   assert.equal(day_has_work_shifts({ work_shifts: [{}] }), true);
   assert.equal(day_has_work_shifts({ work_shifts: [] }), false);
@@ -303,6 +323,13 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
       { employer_name: 'ACME', effective_job_title: 'Warehouse', start_time: '9:00 AM', end_time: '5:00 PM' },
     ],
     todos: [
+      {
+        title: 'Respond to Datamoon email',
+        due_time: 'morning',
+        time_abstraction_name: 'morning',
+        due_start_time: '09:00',
+        due_duration_minutes: 180,
+      },
       { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
       { title: 'White water rafting', due_at: '2026-06-10T18:00:00' },
       { title: 'Untimed todo' },
@@ -312,6 +339,7 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
   assert.deepEqual(items.map((item) => item.label), [
     '08:30 Call with Adam and Jay',
     '09:00-17:00 ACME - Warehouse',
+    'morning Respond to Datamoon email',
     '17:45 City Kickboxing training',
     '18:00 White water rafting',
     'Untimed training',

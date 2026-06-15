@@ -310,6 +310,19 @@
               </label>
               <button class="btn-subtle" type="submit">Save calendar settings</button>
             </form>
+            <section class="settings-time-abstractions" aria-labelledby="settings-time-abstractions-title">
+              <div class="settings-location-colors__head">
+                <strong id="settings-time-abstractions-title">Time abstractions</strong>
+              </div>
+              <div id="settings-time-abstractions" class="settings-time-abstractions__list"></div>
+              <form id="settings-time-abstraction-form" class="settings-time-abstraction-form" novalidate>
+                <input name="name" maxlength="80" placeholder="Name" aria-label="Time abstraction name">
+                <input name="aliases" maxlength="500" placeholder="Aliases, comma-separated" aria-label="Time abstraction aliases">
+                <input name="start_time" type="time" value="08:00" aria-label="Start time">
+                <input name="duration_minutes" type="number" min="1" max="1440" step="1" value="60" aria-label="Duration minutes">
+                <button class="btn-subtle" type="submit">Add</button>
+              </form>
+            </section>
           </div>
           <div class="settings-tab-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
             <section class="settings-account">

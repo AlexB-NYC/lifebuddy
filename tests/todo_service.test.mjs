@@ -528,6 +528,28 @@ test('telegram natural morning phrase does not trigger AM/PM prompt', async () =
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
+test('telegram semantic morning creates abstraction todo with matching local date', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Need to respond to Datamoon email tomorrow morning for GOAT', 'semantic-morning'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: respond to Datamoon email (2026-06-09 morning)');
+  assert.equal(db.pending_messages.size, 0);
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos[0].title, 'respond to Datamoon email');
+  assert.equal(todos[0].due_date, '2026-06-09');
+  assert.equal(todos[0].due_time, 'morning');
+  assert.equal(todos[0].due_at, null);
+  assert.equal(todos[0].time_abstraction_name, 'morning');
+  assert.equal(todos[0].due_start_time, '09:00');
+  assert.equal(todos[0].due_duration_minutes, 180);
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
 async function create_pending_ambiguous_todo(db, reply_text) {
   await handle_incoming_message({
     db,

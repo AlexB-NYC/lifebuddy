@@ -29,6 +29,7 @@ import {
   format_time_zone_clarification,
   select_time_zone_option_reply,
 } from './timezone_lookup.mjs';
+import { list_time_abstractions } from './time_abstractions_repository.mjs';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
@@ -315,6 +316,10 @@ async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, 
     updated_at: created_at,
     completed_at: null,
     due_at: parsed.due_at,
+    time_abstraction_id: parsed.time_abstraction_id || null,
+    time_abstraction_name: parsed.time_abstraction_name || null,
+    due_start_time: parsed.due_start_time || null,
+    due_duration_minutes: parsed.due_duration_minutes || null,
     tags: parsed.tags,
   });
 }
@@ -389,10 +394,12 @@ async function handle_pending_timezone_reply(db, user_id, pending, message, text
 
   await delete_pending_message(db, pending_lookup_for_message(message, PENDING_AMBIGUOUS_TIMEZONE_KIND));
 
+  const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
   const parsed = parse_todo_input(payload.raw_input, {
     timezone: payload.timezone || timezone,
     now: payload.now ? new Date(payload.now) : now,
     resolved_time_zone: selected.timezone,
+    time_abstractions,
   });
 
   if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
@@ -682,7 +689,8 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     } else if (!outgoing && looks_like_finance_message(text)) {
       outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
     } else if (!outgoing) {
-      const parsed = parse_todo_input(text, { timezone, now });
+      const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
+      const parsed = parse_todo_input(text, { timezone, now, time_abstractions });
       if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
 
       if (parsed.needs_timezone && message.channel === 'telegram') {

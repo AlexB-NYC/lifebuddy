@@ -3,7 +3,8 @@ import { record_sync_change } from './sync_repository.mjs';
 
 const TODO_FIELDS = `
   id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
-  created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed
+  created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed,
+  time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes
 `;
 
 export function has_db(env = {}) {
@@ -31,6 +32,10 @@ export function normalize_todo(row) {
     name: row.name || title,
     description: row.description ?? row.notes ?? null,
     completed: row.completed ?? (status === 'done' ? 1 : 0),
+    time_abstraction_id: row.time_abstraction_id || null,
+    time_abstraction_name: row.time_abstraction_name || null,
+    due_start_time: row.due_start_time || null,
+    due_duration_minutes: row.due_duration_minutes == null ? null : Number(row.due_duration_minutes),
     tags: row.tags || [],
   };
 }
@@ -51,15 +56,16 @@ export async function create_todo(db, todo) {
   const completed = todo.status === 'done' ? 1 : 0;
   const name = todo.name || todo.title;
   const description = todo.description ?? todo.notes ?? null;
-  const due_at = todo.due_at ?? todo.due_date ?? null;
+  const due_at = todo.due_at ?? null;
   const do_at = todo.do_at ?? null;
 
   await db.prepare(`
     INSERT INTO todos (
       id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
-      created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed
+      created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed,
+      time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
   `).bind(
     todo.id,
     todo.user_id,
@@ -81,6 +87,10 @@ export async function create_todo(db, todo) {
     do_at,
     todo.project ?? null,
     completed,
+    todo.time_abstraction_id ?? null,
+    todo.time_abstraction_name ?? null,
+    todo.due_start_time ?? null,
+    todo.due_duration_minutes ?? null,
   ).run();
 
   const created = normalize_todo(todo);
@@ -158,8 +168,8 @@ export async function list_todos(db, filters = {}) {
     ORDER BY
       due_date IS NULL ASC,
       due_date ASC,
-      due_time IS NULL ASC,
-      due_time ASC,
+      COALESCE(due_start_time, due_time) IS NULL ASC,
+      COALESCE(due_start_time, due_time) ASC,
       created_at ASC
     LIMIT 100
   `).bind(...binds).all();
@@ -187,8 +197,8 @@ export async function list_todos_for_calendar(db, { user_id, start_date, end_dat
       )
     ORDER BY
       COALESCE(due_date, substr(due_at, 1, 10), substr(do_at, 1, 10)) ASC,
-      due_time IS NULL ASC,
-      due_time ASC,
+      COALESCE(due_start_time, due_time) IS NULL ASC,
+      COALESCE(due_start_time, due_time) ASC,
       created_at ASC
   `).bind(user_id, start_date, end_date).all();
 
@@ -214,7 +224,8 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     UPDATE todos
     SET title = ?2, notes = ?3, status = ?4, priority = ?5, due_date = ?6, due_time = ?7,
         timezone = ?8, source = ?9, raw_input = ?10, updated_at = ?11, completed_at = ?12,
-        name = ?13, description = ?14, due_at = ?15, do_at = ?16, project = ?17, completed = ?18
+        name = ?13, description = ?14, due_at = ?15, do_at = ?16, project = ?17, completed = ?18,
+        time_abstraction_id = ?19, time_abstraction_name = ?20, due_start_time = ?21, due_duration_minutes = ?22
     WHERE id = ?1
   `).bind(
     todo_id,
@@ -231,10 +242,14 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     next.completed_at ?? null,
     next.name || next.title,
     next.description ?? next.notes ?? null,
-    next.due_at ?? next.due_date ?? null,
+    next.due_at ?? null,
     next.do_at ?? null,
     next.project ?? null,
     next.completed ? 1 : 0,
+    next.time_abstraction_id ?? null,
+    next.time_abstraction_name ?? null,
+    next.due_start_time ?? null,
+    next.due_duration_minutes ?? null,
   ).run();
 
   if (updates.tags !== undefined || updates.tag_names !== undefined) {

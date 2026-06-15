@@ -1,6 +1,8 @@
+import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { get_app_timezone } from '../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { parse_todo_input } from '../../_lib/todo_parser.mjs';
+import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
 
 export async function onRequestPost(context) {
   const body = await read_json(context.request);
@@ -11,8 +13,12 @@ export async function onRequestPost(context) {
   const now = body?.now ? new Date(body.now) : undefined;
   if (body?.now && Number.isNaN(now.getTime())) return error_response('Invalid now value.', 400);
 
+  const time_abstractions = context.env.DB
+    ? await list_time_abstractions(context.env.DB, current_user_id(context), { include_disabled: false })
+    : undefined;
   const parsed = parse_todo_input(text, {
     timezone: get_app_timezone(context.env),
+    time_abstractions,
     now,
   });
   return json_response({ success: true, data: parsed, error: null });

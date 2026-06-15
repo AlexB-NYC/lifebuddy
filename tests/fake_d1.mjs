@@ -22,6 +22,10 @@ function todo_from_binds(values) {
     do_at: values[17],
     project: values[18],
     completed: values[19],
+    time_abstraction_id: values[20],
+    time_abstraction_name: values[21],
+    due_start_time: values[22],
+    due_duration_minutes: values[23],
   };
 }
 
@@ -30,8 +34,27 @@ function sort_todos(todos) {
     const due_a = a.due_date || '9999-99-99';
     const due_b = b.due_date || '9999-99-99';
     if (due_a !== due_b) return due_a.localeCompare(due_b);
+    const time_a = a.due_start_time || a.due_time || '';
+    const time_b = b.due_start_time || b.due_time || '';
+    if (time_a !== time_b) return time_a.localeCompare(time_b);
     return String(a.created_at).localeCompare(String(b.created_at));
   });
+}
+
+function time_abstraction_from_binds(values, is_builtin = false) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    name: values[2],
+    aliases: values[3],
+    start_time: values[4],
+    duration_minutes: values[5],
+    sort_order: values[6],
+    is_builtin: is_builtin ? 1 : 0,
+    is_enabled: is_builtin ? 1 : values[7],
+    created_at: is_builtin ? values[7] : values[8],
+    updated_at: is_builtin ? values[8] : values[9],
+  };
 }
 
 function finance_account_from_binds(values) {
@@ -158,6 +181,32 @@ class FakeStatement {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.startsWith('insert into todos')) {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into calendar_time_abstractions')) {
+      const is_builtin = this.values.length === 9;
+      const abstraction = time_abstraction_from_binds(this.values, is_builtin);
+      if (![...this.db.calendar_time_abstractions.values()]
+        .some((existing) => existing.user_id === abstraction.user_id && existing.name === abstraction.name)) {
+        this.db.calendar_time_abstractions.set(abstraction.id, abstraction);
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update calendar_time_abstractions set name =')) {
+      const [user_id, id, name, aliases, start_time, duration_minutes, sort_order, is_enabled, updated_at] = this.values;
+      const abstraction = this.db.calendar_time_abstractions.get(id);
+      if (abstraction && abstraction.user_id === user_id) {
+        Object.assign(abstraction, { name, aliases, start_time, duration_minutes, sort_order, is_enabled, updated_at });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update calendar_time_abstractions set is_enabled = 0')) {
+      const [user_id, id, updated_at] = this.values;
+      const abstraction = this.db.calendar_time_abstractions.get(id);
+      if (abstraction && abstraction.user_id === user_id) {
+        abstraction.is_enabled = 0;
+        abstraction.updated_at = updated_at;
+      }
       return { success: true };
     }
     if (normalized.startsWith('insert into users')) {
@@ -534,6 +583,10 @@ class FakeStatement {
         do_at: this.values[15],
         project: this.values[16],
         completed: this.values[17],
+        time_abstraction_id: this.values[18],
+        time_abstraction_name: this.values[19],
+        due_start_time: this.values[20],
+        due_duration_minutes: this.values[21],
       });
       return { success: true };
     }
@@ -698,6 +751,16 @@ class FakeStatement {
     if (normalized.includes('from todos where id = ?1')) {
       return this.db.todos.get(this.values[0]) || null;
     }
+    if (normalized.includes('from calendar_time_abstractions') && normalized.includes('where user_id = ?1 and name = ?2')) {
+      const [user_id, name] = this.values;
+      return [...this.db.calendar_time_abstractions.values()]
+        .find((abstraction) => abstraction.user_id === user_id && abstraction.name === name) || null;
+    }
+    if (normalized.includes('from calendar_time_abstractions') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, id] = this.values;
+      const abstraction = this.db.calendar_time_abstractions.get(id);
+      return abstraction?.user_id === user_id ? abstraction : null;
+    }
     if (normalized.includes('from processed_messages')) {
       return this.db.processed_messages.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
@@ -792,6 +855,15 @@ class FakeStatement {
           || Number(left.sort_order || 0) - Number(right.sort_order || 0)
           || String(left.start_time || '').localeCompare(String(right.start_time || ''))
         ));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from calendar_time_abstractions')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.calendar_time_abstractions.values()]
+        .filter((abstraction) => abstraction.user_id === user_id)
+        .filter((abstraction) => !normalized.includes('is_enabled = 1') || Number(abstraction.is_enabled || 0) === 1)
+        .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name).localeCompare(String(right.name)));
       return { results: rows };
     }
 
@@ -963,6 +1035,7 @@ export class FakeD1 {
     this.todos = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
+    this.calendar_time_abstractions = new Map();
     this.work_employers = new Map();
     this.work_shift_templates = new Map();
     this.work_shift_skips = new Map();

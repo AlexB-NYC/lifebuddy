@@ -9,6 +9,7 @@ import {
 } from './date_utils.mjs';
 import { parse_tag_names } from './tag_repository.mjs';
 import { find_time_zone_suffix } from './timezone_lookup.mjs';
+import { BUILTIN_TIME_ABSTRACTIONS, normalize_time_abstraction_alias } from './time_abstractions_repository.mjs';
 
 const PREFIX_PATTERNS = [
   /^remind me to\s+/i,
@@ -219,6 +220,51 @@ function detect_relative_date(input, options) {
 function detect_time_label(input) {
   for (const label of TIME_LABELS) {
     if (new RegExp(`\\b${label}\\b`, 'i').test(input)) return label;
+  }
+  return null;
+}
+
+function parser_time_abstractions(abstractions = BUILTIN_TIME_ABSTRACTIONS) {
+  return (abstractions || [])
+    .filter((item) => item?.is_enabled !== false)
+    .map((item) => {
+      const name = normalize_time_abstraction_alias(item.name);
+      const aliases = Array.isArray(item.aliases) ? item.aliases : String(item.aliases || '').split(',');
+      return {
+        id: item.id || null,
+        name,
+        aliases: [...new Set([name, ...aliases.map(normalize_time_abstraction_alias)].filter(Boolean))],
+        start_time: item.start_time,
+        duration_minutes: Number(item.duration_minutes),
+      };
+    })
+    .filter((item) => item.name && /^\d{2}:\d{2}$/.test(item.start_time) && Number.isInteger(item.duration_minutes) && item.duration_minutes > 0);
+}
+
+function alias_match_pattern(alias) {
+  const escaped = escape_regex(alias).replace(/\\ /g, '\\s+');
+  const prefixed = alias.includes(' ') ? escaped : `(?:(?:this|tomorrow)\\s+)?${escaped}`;
+  return new RegExp(`(^|[^A-Za-z0-9])(${prefixed})(?=$|[^A-Za-z0-9])`, 'i');
+}
+
+function detect_time_abstraction(input, abstractions = BUILTIN_TIME_ABSTRACTIONS) {
+  const candidates = [];
+  for (const abstraction of parser_time_abstractions(abstractions)) {
+    for (const alias of abstraction.aliases) {
+      candidates.push({ abstraction, alias });
+    }
+  }
+  candidates.sort((left, right) => right.alias.length - left.alias.length);
+
+  for (const candidate of candidates) {
+    const match = input.match(alias_match_pattern(candidate.alias));
+    if (!match) continue;
+    const before = input.slice(0, match.index + match[1].length).toLowerCase();
+    if (/\b(?:before|after)\s+$/.test(before)) continue;
+    return {
+      ...candidate.abstraction,
+      fragment: match[2],
+    };
   }
   return null;
 }
@@ -534,6 +580,42 @@ function resolve_time_candidates(candidates, date_info, options, parser_warnings
   };
 }
 
+function abstraction_due_date(abstraction, date_info, options = {}) {
+  if (date_info.due_date) return date_info.due_date;
+  const app_timezone = options.timezone || 'America/Los_Angeles';
+  const now = options.now || new Date();
+  const today = to_local_date_string(now, app_timezone);
+  const start = convert_zoned_datetime_to_app_timezone({
+    date: today,
+    time: abstraction.start_time,
+    source_timezone: app_timezone,
+    app_timezone,
+  });
+  const end = new Date(new Date(start.due_at_utc).getTime() + (abstraction.duration_minutes * 60000));
+  return now.getTime() < end.getTime() ? today : add_days_to_date_string(today, 1);
+}
+
+function abstraction_time_info(abstraction, date_info, options = {}) {
+  if (!abstraction) return null;
+  return {
+    due_date: abstraction_due_date(abstraction, date_info, options),
+    due_time: abstraction.name,
+    due_at: null,
+    due_at_utc: null,
+    source_timezone: options.timezone || 'America/Los_Angeles',
+    source_due_time: abstraction.name,
+    time_was_converted: false,
+    needs_timezone: false,
+    ambiguous_timezone: null,
+    needs_meridiem: false,
+    ambiguous_time: null,
+    time_abstraction_id: abstraction.id || null,
+    time_abstraction_name: abstraction.name,
+    due_start_time: abstraction.start_time,
+    due_duration_minutes: abstraction.duration_minutes,
+  };
+}
+
 export function apply_meridiem_to_parsed_todo(parsed, meridiem, options = {}) {
   const app_timezone = options.timezone || parsed?.timezone || 'America/Los_Angeles';
   const ambiguous_time = parsed?.ambiguous_time;
@@ -584,11 +666,11 @@ function cleanup_title(input) {
     .trim();
 }
 
-function clean_title(input, date_info, time_candidates, due_time_label) {
+function clean_title(input, date_info, time_candidates, due_time_label_fragment) {
   let title = input;
   for (const candidate of time_candidates) title = remove_literal_fragment(title, candidate.fragment);
+  if (due_time_label_fragment) title = remove_date_fragment(title, due_time_label_fragment);
   title = remove_date_fragment(title, date_info.fragment);
-  if (due_time_label) title = remove_date_fragment(title, due_time_label);
   title = cleanup_title(title);
   title = strip_prefix(title);
   return cleanup_title(title);
@@ -611,27 +693,32 @@ export function parse_todo_input(input, options = {}) {
   const time_candidates = extract_time_candidates(todo_text, timezone, options);
   const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
   const date_info = detect_relative_date(todo_text, { timezone: date_timezone, now: options.now });
-  const due_time_label = detect_time_label(todo_text);
+  const detected_abstraction = detect_time_abstraction(todo_text, options.time_abstractions || BUILTIN_TIME_ABSTRACTIONS);
   const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now: options.now }, parser_warnings);
+  const abstraction_info = !time_info?.due_time && !time_info?.needs_meridiem && !time_info?.needs_timezone
+    ? abstraction_time_info(detected_abstraction, date_info, { timezone, now: options.now })
+    : null;
+  const due_time_label = abstraction_info?.time_abstraction_name || detect_time_label(todo_text);
+  const due_time_label_fragment = abstraction_info ? detected_abstraction?.fragment : due_time_label;
 
   if (time_candidates.some((candidate) => candidate.interpreted_do_at)) {
     parser_warnings.push('"do at" was interpreted as "due at".');
   }
 
-  const title = clean_title(todo_text, date_info, time_candidates, due_time_label);
+  const title = clean_title(todo_text, date_info, time_candidates, due_time_label_fragment);
   if (!title) parser_warnings.push('No todo title found.');
 
   return {
     title,
     notes: null,
-    due_date: time_info?.due_date || date_info.due_date,
-    due_time: time_info?.due_time || null,
+    due_date: time_info?.due_date || abstraction_info?.due_date || date_info.due_date,
+    due_time: time_info?.due_time || abstraction_info?.due_time || null,
     due_time_label,
     priority: detect_priority(original),
     confidence: title ? 0.88 : 0,
     parser_warnings,
-    source_timezone: time_info?.source_timezone || null,
-    source_due_time: time_info?.source_due_time || null,
+    source_timezone: time_info?.source_timezone || abstraction_info?.source_timezone || null,
+    source_due_time: time_info?.source_due_time || abstraction_info?.source_due_time || null,
     due_at: time_info?.due_at || null,
     due_at_utc: time_info?.due_at_utc || null,
     time_was_converted: time_info?.time_was_converted || false,
@@ -639,6 +726,10 @@ export function parse_todo_input(input, options = {}) {
     ambiguous_timezone: time_info?.ambiguous_timezone || null,
     needs_meridiem: time_info?.needs_meridiem || false,
     ambiguous_time: time_info?.ambiguous_time || null,
+    time_abstraction_id: abstraction_info?.time_abstraction_id || null,
+    time_abstraction_name: abstraction_info?.time_abstraction_name || null,
+    due_start_time: abstraction_info?.due_start_time || null,
+    due_duration_minutes: abstraction_info?.due_duration_minutes || null,
     tags: tag_info.tags,
   };
 }

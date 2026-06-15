@@ -1,4 +1,4 @@
-import { auth_api, settings_api } from './api.js';
+import { auth_api, settings_api, time_abstractions_api } from './api.js';
 import { setup_modal } from './modal.js';
 
 export const DEFAULT_USER_SETTINGS = Object.freeze({
@@ -54,8 +54,10 @@ export function normalize_user_settings(settings = {}) {
 export function create_settings_store() {
   return {
     settings: normalize_user_settings(),
+    time_abstractions: [],
     is_loading: false,
     error: null,
+    time_abstractions_error: null,
   };
 }
 
@@ -106,8 +108,17 @@ export function apply_user_settings(settings = DEFAULT_USER_SETTINGS) {
 export async function load_settings(store) {
   store.is_loading = true;
   store.error = null;
+  store.time_abstractions_error = null;
   try {
-    store.settings = normalize_user_settings(await settings_api.get());
+    const [settings, time_abstractions] = await Promise.all([
+      settings_api.get(),
+      time_abstractions_api.list().catch((error) => {
+        store.time_abstractions_error = error;
+        return [];
+      }),
+    ]);
+    store.settings = normalize_user_settings(settings);
+    store.time_abstractions = Array.isArray(time_abstractions) ? time_abstractions : [];
   } catch (error) {
     store.error = error;
     store.settings = normalize_user_settings(store.settings);
@@ -141,6 +152,8 @@ function settings_elements() {
     normal_color: document.getElementById('settings-normal-day-color'),
     work_color: document.getElementById('settings-work-shift-color'),
     display_location: document.getElementById('settings-display-location'),
+    time_abstraction_list: document.getElementById('settings-time-abstractions'),
+    time_abstraction_form: document.getElementById('settings-time-abstraction-form'),
     location_form: document.getElementById('settings-location-form'),
     location_rules: document.getElementById('settings-location-rules'),
     tab_buttons: [...document.querySelectorAll('[data-settings-tab]')],
@@ -149,6 +162,22 @@ function settings_elements() {
     telegram_code: document.getElementById('settings-telegram-code'),
     logout_button: document.getElementById('settings-logout'),
     status: document.getElementById('settings-status'),
+  };
+}
+
+function aliases_text(aliases = []) {
+  return (Array.isArray(aliases) ? aliases : []).join(', ');
+}
+
+function time_abstraction_payload_from_form(form, base = {}) {
+  const data = new FormData(form);
+  return {
+    name: String(data.get('name') || base.name || '').trim(),
+    aliases: String(data.get('aliases') || '').split(',').map((alias) => alias.trim()).filter(Boolean),
+    start_time: String(data.get('start_time') || base.start_time || '').trim(),
+    duration_minutes: Number(data.get('duration_minutes') || base.duration_minutes || 0),
+    sort_order: base.sort_order ?? 100,
+    is_enabled: form.elements.is_enabled ? form.elements.is_enabled.checked : base.is_enabled !== false,
   };
 }
 
@@ -195,7 +224,7 @@ function calendar_payload_from_form(store) {
 
 export function render_settings(store) {
   const settings = normalize_user_settings(store.settings);
-  const { appearance, normal_color, work_color, display_location, location_rules } = settings_elements();
+  const { appearance, normal_color, work_color, display_location, location_rules, time_abstraction_list } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
@@ -221,6 +250,54 @@ export function render_settings(store) {
       `;
       row.elements.location.value = rule.location;
       location_rules.appendChild(row);
+    });
+  }
+
+  if (time_abstraction_list) {
+    time_abstraction_list.innerHTML = '';
+    if (store.time_abstractions_error) {
+      const error = document.createElement('p');
+      error.className = 'settings-empty settings-status--error';
+      error.textContent = `Unable to load time abstractions: ${store.time_abstractions_error.message}`;
+      time_abstraction_list.appendChild(error);
+    } else if (!store.time_abstractions.length) {
+      const empty = document.createElement('p');
+      empty.className = 'settings-empty';
+      empty.textContent = 'No time abstractions yet.';
+      time_abstraction_list.appendChild(empty);
+    }
+
+    store.time_abstractions.forEach((abstraction) => {
+      const row = document.createElement('form');
+      row.className = 'settings-time-abstraction';
+      row.dataset.timeAbstractionId = abstraction.id;
+      row.innerHTML = `
+        <div class="settings-time-abstraction__head">
+          <strong data-time-abstraction-name></strong>
+          <span data-time-abstraction-kind></span>
+        </div>
+        <div class="settings-time-abstraction__grid">
+          <label>Name <input name="name" maxlength="80" value=""></label>
+          <label>Aliases <input name="aliases" maxlength="500" value=""></label>
+          <label>Start <input name="start_time" type="time" value=""></label>
+          <label>Duration <input name="duration_minutes" type="number" min="1" max="1440" step="1" value=""></label>
+          <label>Enabled <input name="is_enabled" type="checkbox"></label>
+        </div>
+        <div class="settings-time-abstraction__actions">
+          <button class="btn-subtle" type="submit">Save</button>
+          <button class="btn-subtle btn-danger" type="button" data-disable-time-abstraction>${abstraction.is_builtin ? 'Disable' : 'Delete'}</button>
+        </div>
+      `;
+      row.querySelector('[data-time-abstraction-name]').textContent = abstraction.name || '';
+      row.querySelector('[data-time-abstraction-kind]').textContent = abstraction.is_builtin ? 'Built-in' : 'Custom';
+      row.elements.name.value = abstraction.name || '';
+      row.elements.name.readOnly = !!abstraction.is_builtin;
+      row.elements.aliases.value = aliases_text(abstraction.aliases);
+      row.elements.start_time.value = abstraction.start_time || '';
+      row.elements.duration_minutes.value = abstraction.duration_minutes || '';
+      row.elements.is_enabled.checked = abstraction.is_enabled !== false;
+      if (abstraction.is_enabled === false) row.classList.add('is-disabled');
+      time_abstraction_list.appendChild(row);
     });
   }
 
@@ -251,6 +328,8 @@ export function wire_settings_controls(store, on_change = () => {}) {
     display_location,
     location_form,
     location_rules,
+    time_abstraction_list,
+    time_abstraction_form,
     tab_buttons,
     telegram_code_button,
     telegram_code,
@@ -310,6 +389,58 @@ export function wire_settings_controls(store, on_change = () => {}) {
     } catch (error) {
       set_status(error.message, true);
       render_settings(store);
+    }
+  });
+
+  async function reload_time_abstractions() {
+    store.time_abstractions_error = null;
+    try {
+      store.time_abstractions = await time_abstractions_api.list();
+    } catch (error) {
+      store.time_abstractions_error = error;
+    }
+    render_settings(store);
+  }
+
+  time_abstraction_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await time_abstractions_api.create(time_abstraction_payload_from_form(time_abstraction_form));
+      time_abstraction_form.reset();
+      time_abstraction_form.elements.start_time.value = '08:00';
+      time_abstraction_form.elements.duration_minutes.value = '60';
+      await reload_time_abstractions();
+      set_status('Time abstraction added.');
+    } catch (error) {
+      set_status(error.message, true);
+    }
+  });
+
+  time_abstraction_list?.addEventListener('submit', async (event) => {
+    const row = event.target.closest('.settings-time-abstraction');
+    if (!row) return;
+    event.preventDefault();
+    const current = store.time_abstractions.find((item) => item.id === row.dataset.timeAbstractionId) || {};
+    try {
+      await time_abstractions_api.update(row.dataset.timeAbstractionId, time_abstraction_payload_from_form(row, current));
+      await reload_time_abstractions();
+      set_status('Time abstraction saved.');
+    } catch (error) {
+      set_status(error.message, true);
+    }
+  });
+
+  time_abstraction_list?.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-disable-time-abstraction]');
+    if (!button) return;
+    const row = button.closest('.settings-time-abstraction');
+    if (!row) return;
+    try {
+      await time_abstractions_api.delete(row.dataset.timeAbstractionId);
+      await reload_time_abstractions();
+      set_status('Time abstraction disabled.');
+    } catch (error) {
+      set_status(error.message, true);
     }
   });
 

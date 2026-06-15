@@ -159,10 +159,15 @@ body {
   stroke-linejoin: round;
   stroke-width: 1.7;
 }
-.settings-form, .settings-location-colors {
+.settings-form, .settings-location-colors, .settings-time-abstractions {
   display: grid;
   gap: .65rem;
   margin-top: .75rem;
+}
+.settings-time-abstractions {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
 }
 .settings-modal-card {
   width: min(100%, 680px);
@@ -245,6 +250,10 @@ body {
   display: grid;
   gap: .5rem;
 }
+.settings-time-abstractions__list {
+  display: grid;
+  gap: .65rem;
+}
 .settings-location-rule, .settings-location-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 2.75rem auto;
@@ -253,6 +262,39 @@ body {
 }
 .settings-location-rule {
   grid-template-columns: minmax(0, 1fr) 2.75rem auto auto;
+}
+.settings-time-abstraction {
+  display: grid;
+  gap: .55rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: rgba(4, 12, 24, .3);
+  padding: .7rem;
+}
+.settings-time-abstraction.is-disabled {
+  opacity: .64;
+}
+.settings-time-abstraction__head,
+.settings-time-abstraction__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.settings-time-abstraction__head span {
+  color: var(--color-muted);
+  font-size: .78rem;
+}
+.settings-time-abstraction__grid,
+.settings-time-abstraction-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(6rem, .65fr) minmax(6rem, .65fr);
+  gap: .5rem;
+  align-items: end;
+}
+.settings-time-abstraction-form {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(6rem, .65fr) minmax(6rem, .65fr) auto;
 }
 .settings-empty, .settings-status {
   margin: 0;
@@ -609,6 +651,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .settings-location-rule { grid-template-columns: minmax(0, 1fr) 2.75rem; }
   .settings-location-form { grid-template-columns: minmax(0, 1fr) 2.75rem; }
   .settings-location-form button { grid-column: 1 / -1; }
+  .settings-time-abstraction__grid, .settings-time-abstraction-form { grid-template-columns: 1fr; }
   .modal-card { max-height: calc(100vh - 2rem); padding: var(--space-3); }
   .modal-actions { justify-content: stretch; }
   .modal-actions button { flex: 1 1 8rem; }
