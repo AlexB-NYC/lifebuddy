@@ -53,6 +53,15 @@ test('password hashing stores metadata and verifies correct password only', asyn
   assert.equal(await verify_password('wrong horse battery staple', user), false);
 });
 
+test('password validation accepts eight characters and rejects shorter values', async () => {
+  const hashed = await hash_password('12345678', { iterations: 1000 });
+  assert.equal(await verify_password('12345678', hashed), true);
+  await assert.rejects(
+    () => hash_password('1234567', { iterations: 1000 }),
+    /Password must be at least 8 characters\./,
+  );
+});
+
 test('first signup uses default user id and later signup uses a random id', async () => {
   const db = new FakeD1();
   const first = await create_user_with_password(db, {
@@ -166,6 +175,8 @@ test('signup form includes password confirmation and centered secondary auth but
   assert.match(html, /Confirm password/);
   assert.match(html, /name="password_confirm"/);
   assert.match(html, /autocomplete="new-password"/);
+  assert.doesNotMatch(html, /minlength="12"/);
+  assert.match(html, /minlength="8"/);
   assert.match(css, /\.auth-switch\s*{[^}]*justify-self:\s*center/s);
   assert.match(auth_js, /Passwords do not match\./);
 });
