@@ -15,6 +15,7 @@ import {
   display_location_for_day,
   finance_balance_for_day,
   get_scroll_container,
+  layoutDayTimelineItems,
   lodging_items_for_day,
   location_source_for_day,
   calendar_day_colors,
@@ -305,6 +306,128 @@ test('calendar card snippets display semantic todo labels and sort by configured
     ['Pack gear', '08:30 Pack gear', '08:30', '08:30'],
     ['Respond to Datamoon email', 'morning Respond to Datamoon email', null, '09:00'],
   ]);
+});
+
+test('day timeline layout positions sparse items relative to time of day', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'morning', title: 'Morning task', start_minute: 8 * 60 },
+    { id: 'evening', title: 'Evening task', start_minute: 18 * 60 },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(layout.overflow, false);
+  assert.equal(layout.items.length, 2);
+  assert.equal(layout.items[0].id, 'morning');
+  assert.equal(layout.items[1].id, 'evening');
+  assert.ok(layout.items[0].top < layout.items[1].top);
+  assert.ok(layout.items[0].top > 20 && layout.items[0].top < 35);
+  assert.ok(layout.items[1].top > 55 && layout.items[1].top < 70);
+});
+
+test('day timeline layout stacks dense morning items without overlap', () => {
+  const layout = layoutDayTimelineItems(
+    Array.from({ length: 8 }, (_, index) => ({
+      id: `morning-${index}`,
+      start_minute: (8 * 60) + (index * 5),
+    })),
+    {
+      visible_height: 80,
+      current_minute: 8 * 60,
+    },
+  );
+
+  assert.equal(layout.items.length, 8);
+  for (let index = 1; index < layout.items.length; index += 1) {
+    assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
+  }
+  assert.equal(layout.overflow_below, true);
+});
+
+test('day timeline layout stacks dense afternoon items without overlap', () => {
+  const layout = layoutDayTimelineItems(
+    Array.from({ length: 8 }, (_, index) => ({
+      id: `afternoon-${index}`,
+      start_minute: (14 * 60) + (index * 5),
+    })),
+    {
+      visible_height: 80,
+      current_minute: 14 * 60,
+    },
+  );
+
+  assert.equal(layout.items.length, 8);
+  for (let index = 1; index < layout.items.length; index += 1) {
+    assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
+  }
+  assert.equal(layout.overflow, true);
+});
+
+test('day timeline layout preserves chronological order for mixed dense and sparse items', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'late', start_minute: 19 * 60, order: 3 },
+    { id: 'cluster-2', start_minute: (8 * 60) + 10, order: 2 },
+    { id: 'cluster-1', start_minute: 8 * 60, order: 1 },
+    { id: 'midday', start_minute: 12 * 60, order: 4 },
+  ], {
+    visible_height: 96,
+    current_minute: 12 * 60,
+  });
+
+  assert.deepEqual(layout.items.map((item) => item.id), ['cluster-1', 'cluster-2', 'midday', 'late']);
+  for (let index = 1; index < layout.items.length; index += 1) {
+    assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
+  }
+});
+
+test('day timeline layout reports overflow above, below, and both directions', () => {
+  const items = Array.from({ length: 8 }, (_, index) => ({
+    id: String(index),
+    start_minute: (8 * 60) + (index * 5),
+  }));
+
+  const top_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 0 });
+  assert.equal(top_view.overflow_above, false);
+  assert.equal(top_view.overflow_below, true);
+
+  const bottom_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 1439 });
+  assert.equal(bottom_view.overflow_above, true);
+  assert.equal(bottom_view.overflow_below, false);
+
+  const middle_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 12 * 60 });
+  assert.equal(middle_view.overflow_above, true);
+  assert.equal(middle_view.overflow_below, true);
+});
+
+test('day timeline layout anchors current time near top when overflowed', () => {
+  const layout = layoutDayTimelineItems(
+    Array.from({ length: 8 }, (_, index) => ({
+      id: String(index),
+      start_minute: (8 * 60) + (index * 5),
+    })),
+    {
+      visible_height: 80,
+      current_minute: 12 * 60,
+    },
+  );
+
+  assert.ok(layout.overflow);
+  assert.ok(layout.current_marker_y >= 8);
+  assert.ok(layout.current_marker_y <= 12);
+});
+
+test('day timeline layout separates untimed items from timed track', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'timed', start_minute: 9 * 60 },
+    { id: 'untimed', title: 'All day note' },
+  ], {
+    visible_height: 80,
+    current_minute: 9 * 60,
+  });
+
+  assert.deepEqual(layout.items.map((item) => item.id), ['timed']);
+  assert.deepEqual(layout.untimed_items.map((item) => item.id), ['untimed']);
 });
 
 test('day_has_work_shifts identifies days that should get work styling', () => {
