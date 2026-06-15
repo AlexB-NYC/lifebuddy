@@ -7,6 +7,18 @@ function validate_password_confirmation(body = {}) {
   if (String(body.password || '') !== String(body.password_confirm || '')) throw new Error('Passwords do not match.');
 }
 
+function is_expected_signup_error(error) {
+  return [
+    'Valid email is required.',
+    'Email must be 254 characters or fewer.',
+    'Password must be at least 8 characters.',
+    'Password must be 256 characters or fewer.',
+    'Password confirmation is required.',
+    'Passwords do not match.',
+    'An account with that email already exists.',
+  ].includes(error?.message);
+}
+
 export async function onRequestPost(context) {
   if (!has_db(context.env)) return error_response('Authentication storage is not configured.', 503);
   const body = await read_json(context.request);
@@ -18,7 +30,6 @@ export async function onRequestPost(context) {
       email: body.email,
       password: body.password,
       default_user_id: context.env.DEFAULT_USER_ID || 'default',
-      iterations: context.env.AUTH_PBKDF2_ITERATIONS ? Number(context.env.AUTH_PBKDF2_ITERATIONS) : undefined,
       now,
     });
     const session = await create_session(context.env.DB, user.id, { request: context.request, now });
@@ -35,6 +46,8 @@ export async function onRequestPost(context) {
       headers: { 'Set-Cookie': session_cookie_header(session.token, context.request, session.expires_at) },
     });
   } catch (error) {
-    return error_response(error.message, 400);
+    if (is_expected_signup_error(error)) return error_response(error.message, 400);
+    console.error('Auth signup failed.', { name: error?.name, message: error?.message });
+    return error_response('Unable to create account right now.', 500);
   }
 }

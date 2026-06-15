@@ -115,13 +115,13 @@ export async function get_user_by_id(db, user_id) {
   `).bind(user_id).first();
 }
 
-export async function create_user_with_password(db, { email, password, default_user_id = 'default', now = new Date(), iterations } = {}) {
+export async function create_user_with_password(db, { email, password, default_user_id = 'default', now = new Date(), scrypt_params } = {}) {
   const normalized = normalize_email(email);
   validate_password(password);
   if (await get_user_by_email(db, normalized.email_normalized)) throw new Error('An account with that email already exists.');
   const first_user = await count_auth_users(db) === 0;
   const timestamp = now_iso(now);
-  const password_data = await hash_password(password, { iterations });
+  const password_data = await hash_password(password, { scrypt_params });
   const user = {
     id: first_user ? default_user_id : crypto.randomUUID(),
     email: normalized.email,
