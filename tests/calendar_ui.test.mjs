@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DEFAULT_CALENDAR_LOCATION,
   calendar_daily_finance_badges,
@@ -343,8 +344,25 @@ test('day timeline layout positions sparse items relative to time of day', () =>
   assert.equal(layout.items[0].id, 'morning');
   assert.equal(layout.items[1].id, 'evening');
   assert.ok(layout.items[0].top < layout.items[1].top);
-  assert.ok(layout.items[0].top >= 8 && layout.items[0].top <= 10);
-  assert.ok(layout.items[1].top >= 52 && layout.items[1].top <= 54);
+  assert.ok(layout.items[0].top >= 11 && layout.items[0].top <= 13);
+  assert.ok(layout.items[1].top >= 69 && layout.items[1].top <= 71);
+});
+
+test('day timeline layout maps 06:00 12:00 and 18:00 to calibrated anchors', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'start', start_time: '06:00' },
+    { id: 'midpoint', start_time: '12:00' },
+    { id: 'end', start_time: '18:00' },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+
+  const by_id = new Map(layout.items.map((item) => [item.id, item]));
+  assert.equal(layout.overflow, false);
+  assert.equal(by_id.get('start').top, 0);
+  assert.ok(by_id.get('midpoint').top >= 34 && by_id.get('midpoint').top <= 36);
+  assert.ok(by_id.get('end').top >= 69 && by_id.get('end').top <= 71);
 });
 
 test('day timeline layout places early morning entries near the top of the timeline area', () => {
@@ -359,6 +377,28 @@ test('day timeline layout places early morning entries near the top of the timel
   assert.equal(layout.items[0].start_minute, (6 * 60) + 30);
   assert.ok(layout.items[0].top >= 1);
   assert.ok(layout.items[0].top <= 4);
+});
+
+test('day timeline layout clamps out-of-range times to preview anchors', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'before', start_time: '05:30' },
+    { id: 'after', start_time: '21:30' },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+  const anchors = layoutDayTimelineItems([
+    { id: 'start', start_time: '06:00' },
+    { id: 'end', start_time: '18:00' },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(layout.items.find((item) => item.id === 'before').top, anchors.items.find((item) => item.id === 'start').top);
+  assert.equal(layout.items.find((item) => item.id === 'after').top, anchors.items.find((item) => item.id === 'end').top);
+  assert.equal(layout.items.find((item) => item.id === 'before').start_minute, (5 * 60) + 30);
+  assert.equal(layout.items.find((item) => item.id === 'after').start_minute, (21 * 60) + 30);
 });
 
 test('day timeline layout uses consistent anchors for the same time across sparse days', () => {
@@ -387,6 +427,25 @@ test('day timeline layout uses consistent anchors for the same time across spars
   assert.equal(mixed.overflow, false);
   assert.equal(solo.items[0].top, mixed.items.find((item) => item.id === 'mixed-shift').top);
   assert.equal(solo.items[0].top, single_time_same_anchor.items[0].top);
+});
+
+test('day timeline layout positions time ranges by start time', () => {
+  const range = layoutDayTimelineItems([
+    { id: 'range', start_time: '13:30', end_time: '21:30' },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const start_only = layoutDayTimelineItems([
+    { id: 'start', start_time: '13:30' },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(range.items[0].top, start_only.items[0].top);
+  assert.equal(range.items[0].start_minute, (13 * 60) + 30);
+  assert.equal(range.items[0].end_minute, (21 * 60) + 30);
 });
 
 test('day timeline layout aligns semantic morning with 08:00', () => {
@@ -419,6 +478,15 @@ test('day timeline layout places semantic morning above 13:30 items', () => {
 
   assert.equal(layout.overflow, false);
   assert.ok(layout.items.find((item) => item.id === 'morning').top < layout.items.find((item) => item.id === 'shift').top);
+  assert.ok(layout.items.find((item) => item.id === 'shift').top > 35);
+});
+
+test('calendar day-card previews do not render a current-time marker', () => {
+  const calendar_js = readFileSync(new URL('../public/js/calendar.js', import.meta.url), 'utf8');
+  const app_css = readFileSync(new URL('../public/css/app.css', import.meta.url), 'utf8');
+
+  assert.equal(calendar_js.includes('calendar-day__now-marker'), false);
+  assert.equal(app_css.includes('calendar-day__now-marker'), false);
 });
 
 test('day timeline layout stacks dense morning items without overlap', () => {

@@ -13,7 +13,7 @@ const DAY_TIMELINE_RANGE_HEIGHT = 30;
 const DAY_TIMELINE_ITEM_GAP = 4;
 const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
 const DAY_TIMELINE_PREVIEW_START_MINUTE = 6 * 60;
-const DAY_TIMELINE_PREVIEW_END_MINUTE = 22 * 60;
+const DAY_TIMELINE_PREVIEW_END_MINUTE = 18 * 60;
 const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
 const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
 const CALENDAR_TIME_ABSTRACTION_STARTS = {
@@ -816,13 +816,6 @@ function apply_day_data(container, store) {
         track.appendChild(line);
       });
       timeline.appendChild(track);
-
-      if (calendar_day_relation(cell.dataset.date) === 'today' && layout.current_marker_y !== null) {
-        const now = document.createElement('span');
-        now.className = 'calendar-day__now-marker';
-        now.style.top = `${layout.current_marker_y}px`;
-        timeline.appendChild(now);
-      }
 
       body.appendChild(timeline);
     }

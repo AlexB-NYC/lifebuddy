@@ -455,7 +455,6 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__timeline-track { position: absolute; z-index: 1; top: 0; left: 0; right: 0; min-height: 100%; will-change: transform; }
 .calendar-line--timeline { position: absolute; left: 0; right: 0; display: flex; align-items: center; border-left: 2px solid color-mix(in srgb, currentColor 52%, transparent); border-radius: var(--radius-sm); background: rgba(3, 8, 18, .18); padding: .08rem .25rem .08rem .35rem; }
 .calendar-line--timeline.calendar-line--timed-range { display: grid; }
-.calendar-day__now-marker { position: absolute; z-index: 4; left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--color-accent) 88%, transparent); pointer-events: none; }
 .calendar-line--timed-range { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: .42rem; white-space: normal; }
 .calendar-line__times { display: grid; gap: .03rem; font-variant-numeric: tabular-nums; font-weight: 400; line-height: 1; opacity: .92; }
 .calendar-line__time { display: block; white-space: nowrap; }
