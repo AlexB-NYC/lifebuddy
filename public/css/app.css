@@ -436,11 +436,26 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__top { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .calendar-day__number { flex: 0 0 auto; color: var(--calendar-day-accent, var(--color-muted)); font-size: .8rem; font-weight: 800; }
 .calendar-day__top, .calendar-day__body { position: relative; z-index: 1; }
-.calendar-day__body { display: grid; gap: .3rem; min-width: 0; }
+.calendar-day__body { display: grid; gap: .28rem; min-width: 0; }
 .calendar-day__location { flex: 1 1 auto; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .day-card-finance-balance { flex: 0 0 auto; margin-left: auto; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .calendar-line { display: block; color: var(--calendar-day-foreground, rgba(243, 247, 253, .9)); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-day__untimed { display: grid; gap: .18rem; min-width: 0; }
+.calendar-day__untimed .calendar-line { opacity: .86; }
+.calendar-day__timeline { position: relative; height: var(--calendar-day-timeline-height, 104px); min-height: 0; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; pointer-events: none; border-radius: calc(var(--radius-sm) + 1px); }
+.calendar-day__timeline::before,
+.calendar-day__timeline::after { content: ""; position: absolute; z-index: 3; left: 0; right: 0; height: 1.1rem; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.calendar-day__timeline::before { top: 0; background: linear-gradient(180deg, rgba(3, 8, 18, .7), rgba(3, 8, 18, 0)); }
+.calendar-day__timeline::after { bottom: 0; background: linear-gradient(0deg, rgba(3, 8, 18, .7), rgba(3, 8, 18, 0)); }
+:root[data-theme="light"] .calendar-day__timeline::before { background: linear-gradient(180deg, rgba(241, 245, 249, .88), rgba(241, 245, 249, 0)); }
+:root[data-theme="light"] .calendar-day__timeline::after { background: linear-gradient(0deg, rgba(241, 245, 249, .88), rgba(241, 245, 249, 0)); }
+.calendar-day__timeline--overflow-above::before,
+.calendar-day__timeline--overflow-below::after { opacity: 1; }
+.calendar-day__timeline-track { position: absolute; z-index: 1; top: 0; left: 0; right: 0; min-height: 100%; will-change: transform; }
+.calendar-line--timeline { position: absolute; left: 0; right: 0; display: flex; align-items: center; border-left: 2px solid color-mix(in srgb, currentColor 52%, transparent); border-radius: var(--radius-sm); background: rgba(3, 8, 18, .18); padding: .08rem .25rem .08rem .35rem; }
+.calendar-line--timeline.calendar-line--timed-range { display: grid; }
+.calendar-day__now-marker { position: absolute; z-index: 4; left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--color-accent) 88%, transparent); pointer-events: none; }
 .calendar-line--timed-range { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: .42rem; white-space: normal; }
 .calendar-line__times { display: grid; gap: .03rem; font-variant-numeric: tabular-nums; font-weight: 400; line-height: 1; opacity: .92; }
 .calendar-line__time { display: block; white-space: nowrap; }
@@ -648,6 +663,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .calendar-grid { grid-template-columns: 1fr; padding-left: 1.45rem; }
   .calendar-day { position: relative; min-height: 7rem; overflow: visible; }
   .calendar-day::before { content: attr(data-weekday-short); position: absolute; left: -1.45rem; top: .65rem; width: 1rem; color: var(--color-muted); font-size: .7rem; font-weight: 800; text-align: right; text-transform: uppercase; }
+  .calendar-day__timeline { overflow: hidden; }
   .settings-location-rule { grid-template-columns: minmax(0, 1fr) 2.75rem; }
   .settings-location-form { grid-template-columns: minmax(0, 1fr) 2.75rem; }
   .settings-location-form button { grid-column: 1 / -1; }
