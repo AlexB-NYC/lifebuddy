@@ -5,11 +5,18 @@ import {
   use_telegram_link_code,
 } from './auth_repository.mjs';
 import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
-import { create_simple_finance_entry, projected_balances } from './finance_repository.mjs';
+import {
+  create_simple_finance_entry,
+  format_cents_usd,
+  list_finance_entries,
+  list_journal_entries,
+  projected_balances,
+} from './finance_repository.mjs';
 import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
 import {
   create_todo,
   delete_pending_message,
+  get_todo,
   get_pending_message,
   has_processed_message,
   list_todos,
@@ -25,8 +32,12 @@ import {
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
+const LIST_CHOICE_PROMPT = 'What would you like to list?\n1 - Todos\n2 - Expenses';
 const PENDING_AMBIGUOUS_MERIDIEM_KIND = 'ambiguous_meridiem';
 const PENDING_AMBIGUOUS_TIMEZONE_KIND = 'ambiguous_timezone';
+const PENDING_LIST_CHOICE_KIND = 'list_choice';
+const PENDING_LAST_TODO_LIST_KIND = 'last_todo_list';
+const MAX_TELEGRAM_LIST_ITEMS = 25;
 
 function default_user_id(env = {}) {
   return env.DEFAULT_USER_ID || 'default';
@@ -52,7 +63,10 @@ function help_text() {
     'Examples:',
     '- remind me to pay rent Friday',
     '- call the dentist tomorrow morning',
-    '- list',
+    '- /list todos',
+    '- /list expenses for 6/14 through 6/21',
+    '- /finances',
+    '- spent $5 on pizza',
     '- list today',
     '- done 1',
     '- delete 1',
@@ -62,6 +76,76 @@ function help_text() {
 function format_due(todo) {
   if (!todo.due_date && !todo.due_time) return '';
   return ` (${[todo.due_date, todo.due_time].filter(Boolean).join(' ')})`;
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function parse_date_token(value, { timezone, now }) {
+  const match = String(value || '').trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
+  if (!match) return null;
+  const current_year = Number(to_local_date_string(now, timezone).slice(0, 4));
+  let year = match[3] ? Number(match[3]) : current_year;
+  if (year < 100) year += 2000;
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+function date_pattern() {
+  return '(\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2}|\\/\\d{4})?)';
+}
+
+export function parse_telegram_date_range(text, { timezone = 'America/Los_Angeles', now = new Date() } = {}) {
+  const phrase = String(text || '').trim();
+  if (!phrase) return null;
+  const date = date_pattern();
+  const patterns = [
+    new RegExp(`^(?:for|on)\\s+${date}\\s+(?:through|to)\\s+${date}$`, 'i'),
+    new RegExp(`^from\\s+${date}\\s+to\\s+${date}$`, 'i'),
+    new RegExp(`^${date}\\s*-\\s*${date}$`, 'i'),
+    new RegExp(`^(?:for|on)\\s+${date}$`, 'i'),
+    new RegExp(`^${date}$`, 'i'),
+  ];
+
+  for (const pattern of patterns) {
+    const match = phrase.match(pattern);
+    if (!match) continue;
+    const start_date = parse_date_token(match[1], { timezone, now });
+    const end_date = parse_date_token(match[2] || match[1], { timezone, now });
+    if (!start_date || !end_date) throw new Error('Use dates like 6/14 or from 6/14 to 6/21.');
+    if (end_date < start_date) throw new Error('End date must be on or after start date.');
+    return { start_date, end_date };
+  }
+
+  throw new Error('Use dates like 6/14 or from 6/14 to 6/21.');
+}
+
+function format_short_date(date_string, { include_year = false } = {}) {
+  const [year, month, day] = String(date_string || '').split('-').map(Number);
+  if (!year || !month || !day) return String(date_string || '');
+  return include_year ? `${month}/${day}/${year}` : `${month}/${day}`;
+}
+
+function format_title_date(date_string) {
+  const [year, month, day] = String(date_string || '').split('-').map(Number);
+  if (!year || !month || !day) return String(date_string || '');
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+}
+
+function format_range_label(range, fallback = 'Recent') {
+  if (!range) return fallback;
+  if (range.start_date === range.end_date) return format_title_date(range.start_date);
+  return `${format_title_date(range.start_date)}-${format_title_date(range.end_date)}`;
 }
 
 function parse_meridiem_reply(text) {
@@ -76,6 +160,16 @@ function format_todo_list(todos, empty_text = 'No open todos.') {
   return todos.map((todo, index) => `${index + 1}. ${todo.title}${format_due(todo)}`).join('\n');
 }
 
+function todo_date_values(todo = {}) {
+  return [todo.due_date, todo.due_at && String(todo.due_at).slice(0, 10), todo.do_at && String(todo.do_at).slice(0, 10)]
+    .filter(Boolean);
+}
+
+function todo_matches_range(todo, range) {
+  if (!range) return true;
+  return todo_date_values(todo).some((date) => date >= range.start_date && date <= range.end_date);
+}
+
 function parse_number_arg(text) {
   const match = text.match(/^(?:\/?done|\/?delete)\s+(\d+)\s*$/i);
   return match ? Number(match[1]) : null;
@@ -85,12 +179,43 @@ function command_kind(text) {
   const normalized = text.trim().toLowerCase();
   if (normalized === '/start') return 'start';
   if (normalized === '/help' || normalized === 'help') return 'help';
-  if (normalized === 'list' || normalized === '/list') return 'list';
   if (normalized === 'list today' || normalized === '/today') return 'today';
   if (normalized === 'list tomorrow' || normalized === '/tomorrow') return 'tomorrow';
   if (/^\/?done(?:\s+\d+)?$/i.test(normalized)) return 'done';
   if (/^\/?delete(?:\s+\d+)?$/i.test(normalized)) return 'delete';
   return null;
+}
+
+function is_bare_list_command(text) {
+  return /^\/?list\s*$/i.test(String(text || '').trim());
+}
+
+function parse_list_choice_reply(text) {
+  const normalized = String(text || '').trim().toLowerCase().replace(/^\//, '');
+  if (['1', 't', 'todo', 'todos'].includes(normalized)) return 'todos';
+  if (['2', 'e', 'expense', 'expenses', 'finance', 'finances'].includes(normalized)) return 'expenses';
+  return null;
+}
+
+function parse_list_command(text, { timezone, now }) {
+  const match = String(text || '').trim().match(/^\/?list\s+(\S+)(.*)$/i);
+  if (!match) return null;
+  const type = match[1].toLowerCase();
+  const suffix = String(match[2] || '').trim();
+  if (type === 'today' || type === 'tomorrow') return null;
+  if (['todo', 'todos'].includes(type)) {
+    return { kind: 'list_todos', range: parse_telegram_date_range(suffix, { timezone, now }) };
+  }
+  if (['expense', 'expenses', 'finance', 'finances'].includes(type)) {
+    return { kind: 'list_expenses', range: parse_telegram_date_range(suffix, { timezone, now }) };
+  }
+  return { kind: 'invalid_list_type' };
+}
+
+function parse_finances_command(text, { timezone, now }) {
+  const match = String(text || '').trim().match(/^\/?finances(?:\s+(.*))?$/i);
+  if (!match) return null;
+  return { kind: 'finances', range: parse_telegram_date_range(match[1] || '', { timezone, now }) };
 }
 
 function telegram_link_code(text) {
@@ -106,21 +231,59 @@ async function resolve_message_user_id(db, env, message) {
   return null;
 }
 
-async function run_list_command(db, user_id, filter, timezone, now) {
+async function remember_last_todo_list(db, user_id, message, todos, now) {
+  if (message.channel !== 'telegram') return;
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_LAST_TODO_LIST_KIND,
+    payload: JSON.stringify({ todo_ids: todos.map((todo) => todo.id) }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+}
+
+async function run_list_command(db, user_id, filter, timezone, now, message = null) {
   const filters = { user_id, status: 'open' };
   const today = to_local_date_string(now, timezone);
   if (filter === 'today') filters.due_date = today;
   if (filter === 'tomorrow') filters.due_date = add_days_to_date_string(today, 1);
   const todos = await list_todos(db, filters);
+  if (message) await remember_last_todo_list(db, user_id, message, todos, now);
   if (filter === 'today') return { text: format_todo_list(todos, 'No open todos due today.') };
   if (filter === 'tomorrow') return { text: format_todo_list(todos, 'No open todos due tomorrow.') };
   return { text: format_todo_list(todos) };
 }
 
-async function run_numbered_update(db, user_id, text, status) {
+async function run_todo_list_command(db, user_id, range, timezone, now, message = null) {
+  const todos = (await list_todos(db, { user_id, status: 'open' })).filter((todo) => todo_matches_range(todo, range));
+  if (message) await remember_last_todo_list(db, user_id, message, todos, now);
+  const title = range ? `Todos ${format_range_label(range)}` : null;
+  const body = format_todo_list(todos, range ? 'No open todos in that range.' : 'No open todos.');
+  return { text: title ? `${title}\n${body}` : body };
+}
+
+async function todos_from_last_list(db, user_id, message) {
+  if (message?.channel !== 'telegram') return [];
+  const pending = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LAST_TODO_LIST_KIND));
+  if (!pending) return [];
+  const payload = JSON.parse(pending.payload || '{}');
+  const todo_ids = Array.isArray(payload.todo_ids) ? payload.todo_ids : [];
+  const todos = [];
+  for (const todo_id of todo_ids) {
+    const todo = await get_todo(db, todo_id, user_id);
+    if (todo?.status === 'open') todos.push(todo);
+  }
+  return todos;
+}
+
+async function run_numbered_update(db, user_id, text, status, message = null) {
   const index = parse_number_arg(text);
   if (!index) return { text: status === 'done' ? 'Use done 1 to complete a todo.' : 'Use delete 1 to cancel a todo.' };
-  const todos = await list_todos(db, { user_id, status: 'open' });
+  const last_list = await todos_from_last_list(db, user_id, message);
+  const todos = last_list.length ? last_list : await list_todos(db, { user_id, status: 'open' });
   const todo = todos[index - 1];
   if (!todo) return { text: `Todo ${index} was not found in the open list.` };
 
@@ -167,16 +330,29 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
     source,
     raw_input,
   }, now);
-  const balances = await projected_balances(db, {
-    user_id,
-    start_date: entry_date,
-    end_date: entry_date,
-  });
-  const balance = balances.balances[0]?.balance;
-  const amount = entry.amount;
+  let balances = null;
+  try {
+    balances = await projected_balances(db, {
+      user_id,
+      start_date: entry_date,
+      end_date: entry_date,
+    });
+  } catch {
+    balances = null;
+  }
+  const balance = balances?.balances?.[0]?.balance || null;
+  const bank_line = (entry.lines || []).find((line) => line.account?.is_bank_account);
+  const account_name = bank_line?.account?.name || balances.account?.name || 'Account';
+  const kind_label = entry.entry_kind === 'income' ? 'income' : 'expense';
   return {
     entry,
-    text: `Added ${entry.entry_kind}: ${amount} ${entry.description} (${entry.entry_date})${balance ? ` Balance: ${balance}` : ''}`,
+    text: [
+      `Recorded ${kind_label}:`,
+      `${entry.amount} - ${entry.description}`,
+      `Date: ${format_short_date(entry.entry_date, { include_year: true })}`,
+      `Account: ${account_name}`,
+      balance ? `Balance: ${balance}` : null,
+    ].filter(Boolean).join('\n'),
   };
 }
 
@@ -245,6 +421,111 @@ async function handle_pending_timezone_reply(db, user_id, pending, message, text
   });
 
   return { text: `Added: ${todo.title}${format_due(todo)}` };
+}
+
+async function prompt_for_list_choice(db, user_id, message, now) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_LIST_CHOICE_KIND,
+    payload: JSON.stringify({}),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: LIST_CHOICE_PROMPT };
+}
+
+async function handle_pending_list_choice_reply(db, user_id, pending, message, text, timezone, now) {
+  const choice = parse_list_choice_reply(text);
+  if (!choice) return { text: LIST_CHOICE_PROMPT };
+  await delete_pending_message(db, pending_lookup_for_message(message, PENDING_LIST_CHOICE_KIND));
+  if (choice === 'todos') return run_todo_list_command(db, user_id, null, timezone, now, message);
+  return run_expense_list_command(db, user_id, null, timezone, now);
+}
+
+function format_expense_list(entries, { range = null, total_available = null } = {}) {
+  const shown = entries.slice(0, MAX_TELEGRAM_LIST_ITEMS);
+  const label = range ? `Expenses ${format_range_label(range)}` : 'Recent expenses';
+  if (!shown.length) return `${label}\nNo expenses found.`;
+  const lines = shown.map((entry, index) => `${index + 1}. ${format_short_date(entry.entry_date)} - ${entry.amount} - ${entry.description}`);
+  const total = entries.reduce((sum, entry) => sum + Number(entry.amount_cents || 0), 0);
+  const overflow = total_available && total_available > shown.length
+    ? `\n\nShowing ${shown.length} of ${total_available} expenses. Use a date range to narrow this list.`
+    : '';
+  return `${label}\n${lines.join('\n')}\n\nTotal: ${format_cents_usd(total)}${overflow}`;
+}
+
+async function run_expense_list_command(db, user_id, range, timezone, now) {
+  let expenses;
+  let total_available;
+  if (range) {
+    expenses = (await list_finance_entries(db, {
+      user_id,
+      start_date: range.start_date,
+      end_date: range.end_date,
+    })).filter((entry) => entry.entry_kind === 'expense');
+    total_available = expenses.length;
+  } else {
+    const today = to_local_date_string(now, timezone);
+    expenses = (await list_journal_entries(db, {
+      user_id,
+      start_date: '0000-01-01',
+      end_date: today,
+    }))
+      .filter((entry) => entry.entry_kind === 'expense')
+      .sort((left, right) => (
+        right.entry_date.localeCompare(left.entry_date)
+        || String(right.created_at || '').localeCompare(String(left.created_at || ''))
+      ));
+    total_available = expenses.length;
+  }
+  return { text: format_expense_list(expenses, { range, total_available }) };
+}
+
+function default_finance_range(timezone, now) {
+  const today = to_local_date_string(now, timezone);
+  return { start_date: `${today.slice(0, 8)}01`, end_date: today };
+}
+
+async function run_finances_command(db, user_id, range, timezone, now) {
+  const effective_range = range || default_finance_range(timezone, now);
+  const entries = await list_finance_entries(db, {
+    user_id,
+    start_date: effective_range.start_date,
+    end_date: effective_range.end_date,
+  });
+  const income = entries
+    .filter((entry) => entry.entry_kind === 'income')
+    .reduce((sum, entry) => sum + Number(entry.amount_cents || 0), 0);
+  const expenses = entries
+    .filter((entry) => entry.entry_kind === 'expense')
+    .reduce((sum, entry) => sum + Number(entry.amount_cents || 0), 0);
+  const net = income - expenses;
+  let account_line = null;
+  try {
+    const balances = await projected_balances(db, {
+      user_id,
+      start_date: effective_range.end_date,
+      end_date: effective_range.end_date,
+    });
+    if (balances.account && balances.balances[0]) {
+      account_line = `${balances.account.name}: ${balances.balances[0].balance}`;
+    }
+  } catch {
+    account_line = null;
+  }
+
+  return {
+    text: [
+      `Finances ${format_range_label(effective_range)}`,
+      `Income: ${format_cents_usd(income)}`,
+      `Expenses: ${format_cents_usd(expenses)}`,
+      `Net: ${format_cents_usd(net)}`,
+      account_line ? `\nAccounts:\n${account_line}` : null,
+    ].filter(Boolean).join('\n'),
+  };
 }
 
 async function prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input, now }) {
@@ -346,6 +627,13 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
+
+    const pending_list_choice = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LIST_CHOICE_KIND));
+    if (pending_list_choice) {
+      const pending_outgoing = await handle_pending_list_choice_reply(db, user_id, pending_list_choice, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
   }
 
   const command = command_kind(text);
@@ -353,19 +641,37 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
 
   if (command === 'start' || command === 'help') {
     outgoing = { text: help_text() };
-  } else if (command === 'list') {
-    outgoing = await run_list_command(db, user_id, 'all', timezone, now);
+  } else if (is_bare_list_command(text)) {
+    outgoing = message.channel === 'telegram'
+      ? await prompt_for_list_choice(db, user_id, message, now)
+      : await run_list_command(db, user_id, 'all', timezone, now, message);
   } else if (command === 'today') {
-    outgoing = await run_list_command(db, user_id, 'today', timezone, now);
+    outgoing = await run_list_command(db, user_id, 'today', timezone, now, message);
   } else if (command === 'tomorrow') {
-    outgoing = await run_list_command(db, user_id, 'tomorrow', timezone, now);
+    outgoing = await run_list_command(db, user_id, 'tomorrow', timezone, now, message);
   } else if (command === 'done') {
-    outgoing = await run_numbered_update(db, user_id, text, 'done');
+    outgoing = await run_numbered_update(db, user_id, text, 'done', message);
   } else if (command === 'delete') {
-    outgoing = await run_numbered_update(db, user_id, text, 'cancelled');
+    outgoing = await run_numbered_update(db, user_id, text, 'cancelled', message);
   } else {
-    const finance = looks_like_finance_message(text) ? parse_finance_message(text) : null;
-    if (finance) {
+    try {
+      const list_command = parse_list_command(text, { timezone, now });
+      const finance_command = parse_finances_command(text, { timezone, now });
+      if (list_command?.kind === 'list_todos') {
+        outgoing = await run_todo_list_command(db, user_id, list_command.range, timezone, now, message);
+      } else if (list_command?.kind === 'list_expenses') {
+        outgoing = await run_expense_list_command(db, user_id, list_command.range, timezone, now);
+      } else if (list_command?.kind === 'invalid_list_type') {
+        outgoing = { text: 'Supported list types: /list todos or /list expenses.' };
+      } else if (finance_command?.kind === 'finances') {
+        outgoing = await run_finances_command(db, user_id, finance_command.range, timezone, now);
+      }
+    } catch (error) {
+      outgoing = { text: error.message };
+    }
+
+    const finance = !outgoing && looks_like_finance_message(text) ? parse_finance_message(text) : null;
+    if (!outgoing && finance) {
       const created = await create_finance_from_parsed(db, user_id, finance, {
         timezone,
         source: message.channel,
@@ -373,9 +679,9 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
         now,
       });
       outgoing = { text: created.text };
-    } else if (looks_like_finance_message(text)) {
+    } else if (!outgoing && looks_like_finance_message(text)) {
       outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
-    } else {
+    } else if (!outgoing) {
       const parsed = parse_todo_input(text, { timezone, now });
       if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
 
