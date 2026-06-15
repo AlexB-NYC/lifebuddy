@@ -10,6 +10,7 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 - `migrations/0005_remove_calendar_seed_data.sql`
 - `migrations/0006_finances.sql` if you want projected finance balances on calendar days.
 - `migrations/0011_user_settings.sql` if you want persisted appearance and calendar color settings.
+- `migrations/0014_time_abstractions.sql` if you want configurable semantic todo time windows such as `morning`, `lunch`, and custom aliases.
 
 `0004_calendar.sql` creates:
 
@@ -19,6 +20,8 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 `0005_remove_calendar_seed_data.sql` removes the temporary seed rows that shipped with the first calendar patch. The calendar now starts empty except for todos and user-created calendar data.
 
 `0011_user_settings.sql` creates a small key/value settings table used by the sidebar Settings menu.
+
+`0014_time_abstractions.sql` creates user-scoped time abstractions and adds semantic due-time fields to todos.
 
 For existing databases where the first calendar seed data was applied, the manual cleanup SQL is:
 
@@ -61,6 +64,19 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - Day cards can show projected default-bank-account finance balances from the Finances journal.
 - Day cards also show daily finance totals from the default bank account: debit/spend totals in the bottom-left and credit/income totals in the bottom-right. Empty daily totals are hidden.
 - Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
+
+## Time Abstractions
+
+The Settings modal's Calendar Config tab includes configurable time abstractions. Built-ins are created lazily per user:
+
+- `morning` starts at `09:00` for 180 minutes.
+- `afternoon` starts at `13:00` for 240 minutes.
+- `evening` starts at `18:00` for 240 minutes.
+- `lunch` starts at `12:00` for 60 minutes.
+
+Each abstraction has aliases, a start time, duration, and enabled state. Custom abstractions can be added for phrases such as `commute` or `travel time`.
+
+Todos created with an abstraction keep the semantic label in the UI, for example `Jun 15, 2026, morning (9:00 AM-12:00 PM)`. The countdown targets the window start before it begins, stays `Due now` during the configured window, and becomes overdue only after the window end.
 
 ## Calendar Colors
 

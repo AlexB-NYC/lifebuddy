@@ -3,6 +3,7 @@ import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { parse_todo_input } from '../../_lib/todo_parser.mjs';
 import { create_todo, has_db, list_todos } from '../../_lib/todo_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
+import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
@@ -44,7 +45,8 @@ export async function onRequestPost(context) {
 
   const timezone = get_app_timezone(context.env);
   const raw_text = clean_optional_text(body.text || body.raw_text);
-  const parsed = raw_text ? parse_todo_input(raw_text, { timezone }) : null;
+  const time_abstractions = await list_time_abstractions(context.env.DB, current_user_id(context), { include_disabled: false });
+  const parsed = raw_text ? parse_todo_input(raw_text, { timezone, time_abstractions }) : null;
   const title = clean_optional_text(body.title || body.name || parsed?.title);
   if (!title) return error_response('Title is required.', 400);
 
@@ -66,9 +68,13 @@ export async function onRequestPost(context) {
     completed_at: null,
     name: title,
     description: clean_optional_text(body.description ?? body.notes) ?? null,
-    due_at: clean_optional_text(body.due_at ?? parsed?.due_at) ?? clean_optional_text(body.due_date ?? parsed?.due_date) ?? null,
+    due_at: clean_optional_text(body.due_at ?? parsed?.due_at) ?? null,
     do_at: clean_optional_text(body.do_at) ?? null,
     project: clean_optional_text(body.project) ?? null,
+    time_abstraction_id: clean_optional_text(body.time_abstraction_id ?? parsed?.time_abstraction_id) ?? null,
+    time_abstraction_name: clean_optional_text(body.time_abstraction_name ?? parsed?.time_abstraction_name) ?? null,
+    due_start_time: clean_optional_text(body.due_start_time ?? parsed?.due_start_time) ?? null,
+    due_duration_minutes: body.due_duration_minutes ?? parsed?.due_duration_minutes ?? null,
     tags: body.tags ?? body.tag_names ?? parsed?.tags,
   };
 

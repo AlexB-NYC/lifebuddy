@@ -1,5 +1,5 @@
 import { todo_api } from './api.js';
-import { format_datetime, format_time_remaining, to_iso_or_null } from './date_utils.js';
+import { format_datetime, format_todo_due_label, format_todo_time_remaining, to_iso_or_null } from './date_utils.js';
 import { setup_modal } from './modal.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed';
@@ -33,9 +33,18 @@ export function visible_todo_items(store) {
 function set_status(message) { document.getElementById('todo-status').textContent = message || ''; }
 function set_form_message(message) { document.getElementById('todo-form-message').textContent = message || ''; }
 
+function countdown_todo_from_element(element) {
+  return {
+    due_at: element.dataset.countdownDueAt || null,
+    due_date: element.dataset.countdownDueDate || null,
+    due_start_time: element.dataset.countdownDueStartTime || null,
+    due_duration_minutes: element.dataset.countdownDueDurationMinutes || null,
+  };
+}
+
 function update_countdown_elements(now = new Date()) {
-  document.querySelectorAll('[data-countdown-due-at]').forEach((_element) => {
-    const _label = format_time_remaining(_element.dataset.countdownDueAt, now);
+  document.querySelectorAll('.todo-countdown').forEach((_element) => {
+    const _label = format_todo_time_remaining(countdown_todo_from_element(_element), now);
     if (_label) _element.textContent = _label;
   });
 }
@@ -55,7 +64,7 @@ function todo_meta_tags(todo_item) {
   const _tags = [];
   if (todo_item.project) _tags.push(`Project: ${todo_item.project}`);
   const _do_label = format_datetime(todo_item.do_at);
-  const _due_label = format_datetime(todo_item.due_at);
+  const _due_label = format_todo_due_label(todo_item);
   if (_do_label) _tags.push(`Do: ${_do_label}`);
   if (_due_label) _tags.push(`Due: ${_due_label}`);
   return _tags;
@@ -168,11 +177,14 @@ export function render_todos(store, on_after_change) {
     const _name = document.createElement('h4'); _name.className = 'todo-item__name'; _name.textContent = todo_item.name;
     _title_line.appendChild(_name);
 
-    const _countdown_label = format_time_remaining(todo_item.due_at);
+    const _countdown_label = format_todo_time_remaining(todo_item);
     if (_countdown_label) {
       const _countdown = document.createElement('span');
       _countdown.className = 'todo-countdown';
-      _countdown.dataset.countdownDueAt = todo_item.due_at;
+      if (todo_item.due_at) _countdown.dataset.countdownDueAt = todo_item.due_at;
+      if (todo_item.due_date) _countdown.dataset.countdownDueDate = todo_item.due_date;
+      if (todo_item.due_start_time) _countdown.dataset.countdownDueStartTime = todo_item.due_start_time;
+      if (todo_item.due_duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(todo_item.due_duration_minutes);
       _countdown.textContent = _countdown_label;
       _title_line.appendChild(_countdown);
     }

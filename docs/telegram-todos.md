@@ -142,6 +142,15 @@ Supported clock formats include:
 - `@ 7am`, `at 7am`, `by 5pm`, `due at 11am`
 - Natural meridiem phrases: `in the morning`, `in the afternoon`, `in the evening`, `at night`
 
+Configurable semantic time abstractions are also supported. Built-ins include `morning`, `afternoon`, `evening`, and `lunch`/`lunchtime`; users can edit their start times, durations, and aliases from Settings -> Calendar Config. Examples:
+
+- `Need to respond to Datamoon email tomorrow morning for GOAT`
+- `Need to call Bob at lunch`
+- `Pay bill lunchtime`
+- `Send invoice tomorrow afternoon`
+
+Abstraction-based todos keep the semantic label in confirmations and the web UI, such as `(2026-06-15 morning)`. They do not trigger the AM/PM prompt.
+
 Supported date formats include:
 
 - `today`, `tomorrow`, `tonight`
@@ -197,7 +206,7 @@ AM or PM?
 
 If a time has no date, Lifebuddy assumes today when the app-local time has not passed yet. If that time has already passed, it assumes tomorrow and adds a parser warning.
 
-If AM/PM is omitted but a phrase such as `in the morning`, `in the afternoon`, `in the evening`, or `at night` is present, Lifebuddy uses that phrase to resolve the time and removes the phrase from the todo title. If AM/PM cannot be inferred for a future date, Telegram asks:
+If AM/PM is omitted but a phrase such as `in the morning`, `in the afternoon`, `in the evening`, or `at night` is attached to a numeric time, Lifebuddy uses that phrase to resolve the time and removes the phrase from the todo title. If a configured abstraction such as `morning` or `lunch` is used without a numeric time, Lifebuddy stores the semantic label and configured time window. If AM/PM cannot be inferred for a future date, Telegram asks:
 
 ```text
 AM or PM?
@@ -207,7 +216,7 @@ AM or PM?
 
 Multiple equivalent time mentions are accepted. For example, `3pm NY time, 11am Alaska time` stores `11:00` in `America/Anchorage` and does not warn when both times resolve to the same instant. If multiple time mentions conflict, Lifebuddy uses the app-timezone candidate when present, otherwise the first candidate, and adds a parser warning.
 
-No D1 migration is required for date/time parser improvements. The parser uses the existing `due_date`, `due_time`, and dashboard-compatible `due_at` fields.
+Configurable time abstractions require `migrations/0014_time_abstractions.sql`. Date-only values remain date-only; exact timestamps use timezone-aware fields.
 
 ## Tags
 

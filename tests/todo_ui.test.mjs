@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { format_time_remaining } from '../public/js/date_utils.js';
+import { format_time_remaining, format_todo_due_label, format_todo_time_remaining } from '../public/js/date_utils.js';
 import { create_todo_store, visible_todo_items } from '../public/js/todos.js';
 
 function with_local_storage(storage, callback) {
@@ -70,4 +70,31 @@ test('omits countdowns for missing or invalid due dates', () => {
 
   assert.equal(format_time_remaining(null, now), null);
   assert.equal(format_time_remaining('not-a-date', now), null);
+});
+
+test('formats date-only and abstraction todo due labels without UTC day shifts', () => {
+  const label = format_todo_due_label({
+    due_date: '2026-06-15',
+    due_time: 'morning',
+    time_abstraction_name: 'morning',
+    due_start_time: '09:00',
+    due_duration_minutes: 180,
+  });
+
+  assert.match(label, /Jun 15, 2026/);
+  assert.match(label, /morning/);
+  assert.doesNotMatch(label, /Jun 14/);
+});
+
+test('uses abstraction end time as overdue threshold', () => {
+  const lunch_todo = {
+    due_date: '2026-06-15',
+    time_abstraction_name: 'lunch',
+    due_start_time: '12:00',
+    due_duration_minutes: 60,
+  };
+
+  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 11, 45)), '15 minutes');
+  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 12, 30)), 'Due now');
+  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 13, 14)), 'Overdue by 14 minutes');
 });

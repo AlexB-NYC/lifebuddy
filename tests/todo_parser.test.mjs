@@ -17,7 +17,56 @@ test('extracts tomorrow and time labels', () => {
   const parsed = parse_todo_input('I need to call the dentist tomorrow morning', options);
   assert.equal(parsed.title, 'call the dentist');
   assert.equal(parsed.due_date, '2026-06-08');
+  assert.equal(parsed.due_time, 'morning');
   assert.equal(parsed.due_time_label, 'morning');
+  assert.equal(parsed.time_abstraction_name, 'morning');
+  assert.equal(parsed.due_start_time, '09:00');
+  assert.equal(parsed.due_duration_minutes, 180);
+  assert.equal(parsed.needs_meridiem, false);
+});
+
+test('parses configured time abstractions without AM/PM clarification', () => {
+  const parsed = parse_todo_input('Need to respond to Datamoon email tomorrow morning for GOAT', alaska_options);
+  assert.equal(parsed.title, 'respond to Datamoon email');
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, 'morning');
+  assert.equal(parsed.time_abstraction_name, 'morning');
+  assert.equal(parsed.due_start_time, '09:00');
+  assert.equal(parsed.due_duration_minutes, 180);
+  assert.equal(parsed.needs_meridiem, false);
+  assert.deepEqual(parsed.tags, ['GOAT']);
+
+  const lunch = parse_todo_input('Need to pack lunch tomorrow lunchtime', alaska_options);
+  assert.equal(lunch.title, 'pack lunch');
+  assert.equal(lunch.due_date, '2026-06-09');
+  assert.equal(lunch.due_time, 'lunch');
+  assert.equal(lunch.time_abstraction_name, 'lunch');
+  assert.equal(lunch.due_start_time, '12:00');
+  assert.equal(lunch.due_duration_minutes, 60);
+});
+
+test('custom time abstraction aliases are recognized for future parsing', () => {
+  const parsed = parse_todo_input('Review notes tomorrow travel time', {
+    ...alaska_options,
+    time_abstractions: [
+      {
+        id: 'commute-id',
+        name: 'commute',
+        aliases: ['commute', 'travel time'],
+        start_time: '08:00',
+        duration_minutes: 45,
+        is_enabled: true,
+      },
+    ],
+  });
+
+  assert.equal(parsed.title, 'Review notes');
+  assert.equal(parsed.due_date, '2026-06-09');
+  assert.equal(parsed.due_time, 'commute');
+  assert.equal(parsed.time_abstraction_id, 'commute-id');
+  assert.equal(parsed.time_abstraction_name, 'commute');
+  assert.equal(parsed.due_start_time, '08:00');
+  assert.equal(parsed.due_duration_minutes, 45);
 });
 
 test('extracts upcoming weekday without awkward connector leftovers', () => {

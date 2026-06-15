@@ -290,7 +290,7 @@ export function whats_going_on_items(day = {}) {
   }));
   const todos = (day.todos || []).map((todo, index) => ({
     type: 'todo',
-    time: calendar_item_time(todo),
+    time: todo_sort_time(todo),
     label: todo_snippet(todo),
     completed: !!(todo.completed || todo.status === 'done'),
     order: activities.length + work_shifts.length + index,
@@ -345,7 +345,15 @@ function entry_snippet(entry) {
 }
 
 function todo_snippet(todo) {
-  return with_time_prefix(calendar_item_time(todo), todo.title || todo.name || 'Todo');
+  return with_time_prefix(todo_display_time(todo), todo.title || todo.name || 'Todo');
+}
+
+function todo_display_time(todo = {}) {
+  return todo.time_abstraction_name || calendar_item_time(todo);
+}
+
+function todo_sort_time(todo = {}) {
+  return normalize_calendar_time(todo.due_start_time) || calendar_item_time(todo);
 }
 
 function work_shift_label(shift) {
@@ -362,7 +370,7 @@ function work_shift_snippet(shift) {
 }
 
 function snippet_text(snippet) {
-  return snippet.text || with_time_prefix(snippet.start_time, snippet.label);
+  return snippet.text || with_time_prefix(snippet.display_time || snippet.start_time, snippet.label);
 }
 
 function snippet_class(type, { completed = false, is_timed_range = false } = {}) {
@@ -374,15 +382,18 @@ function snippet_class(type, { completed = false, is_timed_range = false } = {})
   ].filter(Boolean).join(' ');
 }
 
-function calendar_card_snippet({ type, item, label, completed = false, order = 0 }) {
+function calendar_card_snippet({ type, item, label, completed = false, order = 0, display_time = null, sort_time = null }) {
   const { start_time, end_time } = calendar_item_time_range(item);
   const is_timed_range = !!(start_time && end_time);
+  const resolved_display_time = display_time || start_time;
   return {
     type,
     start_time,
     end_time,
+    display_time: resolved_display_time,
+    sort_time: sort_time || start_time,
     label,
-    text: is_timed_range ? label : with_time_prefix(start_time, label),
+    text: is_timed_range ? label : with_time_prefix(resolved_display_time, label),
     className: snippet_class(type, { completed, is_timed_range }),
     completed,
     order,
@@ -406,18 +417,25 @@ export function calendar_card_snippets(day = {}) {
     label: work_shift_label(shift),
     order: entries.length + index,
   }));
-  const todos = (day.todos || []).map((todo, index) => calendar_card_snippet({
-    type: 'todo',
-    item: todo,
-    label: todo.title || todo.name || 'Todo',
-    completed: !!(todo.completed || todo.status === 'done'),
-    order: entries.length + work_shifts.length + index,
-  }));
+  const todos = (day.todos || []).map((todo, index) => {
+    const display_time = todo_display_time(todo);
+    return calendar_card_snippet({
+      type: 'todo',
+      item: todo,
+      label: todo.title || todo.name || 'Todo',
+      completed: !!(todo.completed || todo.status === 'done'),
+      order: entries.length + work_shifts.length + index,
+      display_time,
+      sort_time: todo_sort_time(todo),
+    });
+  });
   const type_order = { activity: 0, work: 1, todo: 2, transport: 3, lodging: 4 };
   return [...entries, ...work_shifts, ...todos].sort((left, right) => {
-    if (left.start_time && right.start_time && left.start_time !== right.start_time) return left.start_time.localeCompare(right.start_time);
-    if (left.start_time) return -1;
-    if (right.start_time) return 1;
+    const left_time = left.sort_time || left.start_time;
+    const right_time = right.sort_time || right.start_time;
+    if (left_time && right_time && left_time !== right_time) return left_time.localeCompare(right_time);
+    if (left_time) return -1;
+    if (right_time) return 1;
     if (left.type !== right.type) return (type_order[left.type] ?? 99) - (type_order[right.type] ?? 99);
     return left.order - right.order || snippet_text(left).localeCompare(snippet_text(right));
   });
