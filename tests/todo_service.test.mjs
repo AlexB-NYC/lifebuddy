@@ -73,7 +73,7 @@ test('creates todo with no due date', async () => {
 
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'buy duct tape');
-  assert.equal(todos[0].due_date, null);
+  assert.equal(todos[0].due_date, '2026-06-07');
 });
 
 test('creates todo with converted explicit timezone time', async () => {
@@ -198,7 +198,7 @@ test('linked telegram users can create, list, and complete todos under their acc
     message: telegram_message('buy milk', 'linked-todo-create', external_user_id),
     now,
   });
-  assert.equal(created.text, 'Added: buy milk');
+  assert.equal(created.text, 'Added: buy milk (2026-06-07)');
 
   const todos = await list_todos(db, { user_id: user.id, status: 'open' });
   assert.equal(todos.length, 1);

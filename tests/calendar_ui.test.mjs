@@ -289,7 +289,7 @@ test('calendar card snippets structure timed ranges and single-time items separa
   ]);
 });
 
-test('calendar card snippets display semantic todo labels and sort by configured start time', () => {
+test('calendar card snippets hide semantic time labels while placing by abstraction start time', () => {
   const snippets = calendar_card_snippets({
     todos: [
       {
@@ -303,9 +303,9 @@ test('calendar card snippets display semantic todo labels and sort by configured
     ],
   });
 
-  assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.start_time, snippet.sort_time, snippet.start_minute]), [
+  assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.display_time, snippet.sort_time, snippet.start_minute]), [
+    ['Respond to Datamoon email', 'Respond to Datamoon email', null, '08:00', 480],
     ['Pack gear', '08:30 Pack gear', '08:30', '08:30', 510],
-    ['Respond to Datamoon email', 'morning Respond to Datamoon email', null, '09:00', 480],
   ]);
 });
 
@@ -322,12 +322,52 @@ test('calendar card snippets place unresolved semantic morning at the 08:00 fall
   });
 
   const by_label = new Map(snippets.map((snippet) => [snippet.label, snippet]));
-  assert.equal(by_label.get('Respond to email').display_time, 'morning');
+  assert.equal(by_label.get('Respond to email').display_time, null);
+  assert.equal(by_label.get('Respond to email').text, 'Respond to email');
   assert.equal(by_label.get('Respond to email').sort_time, '08:00');
   assert.equal(by_label.get('Respond to email').start_minute, 8 * 60);
   assert.equal(by_label.get('Pack gear').display_time, '08:00');
   assert.equal(by_label.get('Pack gear').sort_time, '08:00');
   assert.equal(by_label.get('Pack gear').start_minute, 8 * 60);
+});
+
+test('calendar card snippets hide abstract afternoon evening and night labels', () => {
+  const snippets = calendar_card_snippets({
+    todos: [
+      { title: 'Review notes', due_time: 'afternoon' },
+      { title: 'Call home', due_time: 'evening' },
+      { title: 'Pack bag', due_time: 'night' },
+    ],
+  });
+  const by_label = new Map(snippets.map((snippet) => [snippet.label, snippet]));
+
+  assert.equal(by_label.get('Review notes').text, 'Review notes');
+  assert.equal(by_label.get('Review notes').display_time, null);
+  assert.equal(by_label.get('Review notes').sort_time, '12:00');
+  assert.equal(by_label.get('Call home').text, 'Call home');
+  assert.equal(by_label.get('Call home').display_time, null);
+  assert.equal(by_label.get('Call home').sort_time, '17:00');
+  assert.equal(by_label.get('Pack bag').text, 'Pack bag');
+  assert.equal(by_label.get('Pack bag').display_time, null);
+  assert.equal(by_label.get('Pack bag').sort_time, '21:00');
+});
+
+test('calendar card snippets place date-only todos at 06:00 without displaying a fake time', () => {
+  const snippets = calendar_card_snippets({
+    todos: [
+      {
+        title: 'Buy groceries',
+        due_date: '2026-06-08',
+      },
+    ],
+  });
+
+  assert.equal(snippets.length, 1);
+  assert.equal(snippets[0].label, 'Buy groceries');
+  assert.equal(snippets[0].text, 'Buy groceries');
+  assert.equal(snippets[0].display_time, null);
+  assert.equal(snippets[0].sort_time, '06:00');
+  assert.equal(snippets[0].start_minute, 6 * 60);
 });
 
 test('day timeline layout positions sparse items relative to time of day', () => {
@@ -668,9 +708,9 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
   });
 
   assert.deepEqual(items.map((item) => item.label), [
+    'morning Respond to Datamoon email',
     '08:30 Call with Adam and Jay',
     '09:00-17:00 ACME - Warehouse',
-    'morning Respond to Datamoon email',
     '17:45 City Kickboxing training',
     '18:00 White water rafting',
     'Untimed training',

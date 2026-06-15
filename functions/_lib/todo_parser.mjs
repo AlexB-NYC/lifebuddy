@@ -2,10 +2,8 @@ import {
   add_days_to_date_string,
   compare_date_strings,
   convert_zoned_datetime_to_app_timezone,
-  next_weekday_date,
   to_local_date_string,
   weekday_date,
-  WEEKDAYS,
 } from './date_utils.mjs';
 import { parse_tag_names } from './tag_repository.mjs';
 import { find_time_zone_suffix } from './timezone_lookup.mjs';
@@ -37,6 +35,16 @@ const PREFIX_PATTERNS = [
 
 const TIME_LABELS = ['morning', 'afternoon', 'evening', 'tonight'];
 const MERIDIEM_MARKER_PATTERN = '(?:a|p)(?:\\.?\\s*m\\.?)?';
+const TOMORROW_PATTERN = /\b(?:tomorrow|tmrw|tmr|tmw)\b/i;
+const WEEKDAY_ALIASES = [
+  { weekday: 'sunday', aliases: ['sunday', 'sun'] },
+  { weekday: 'monday', aliases: ['monday', 'mon'] },
+  { weekday: 'tuesday', aliases: ['tuesday', 'tues', 'tue'] },
+  { weekday: 'wednesday', aliases: ['wednesday', 'weds', 'wed'] },
+  { weekday: 'thursday', aliases: ['thursday', 'thurs', 'thur', 'thu'] },
+  { weekday: 'friday', aliases: ['friday', 'fri'] },
+  { weekday: 'saturday', aliases: ['saturday', 'sat'] },
+];
 
 const MONTHS = new Map([
   ['january', 1], ['jan', 1],
@@ -174,6 +182,14 @@ function detect_explicit_date(input, options) {
   return null;
 }
 
+function weekday_alias_pattern(aliases) {
+  return aliases
+    .slice()
+    .sort((left, right) => right.length - left.length)
+    .map((alias) => escape_regex(alias))
+    .join('|');
+}
+
 function detect_relative_date(input, options) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const now = options.now || new Date();
@@ -184,32 +200,37 @@ function detect_relative_date(input, options) {
 
   if (/\btoday\b/i.test(input)) return { due_date: today, fragment: 'today' };
   if (/\btonight\b/i.test(input)) return { due_date: today, fragment: 'tonight' };
-  if (/\btomorrow\b/i.test(input)) {
-    return { due_date: add_days_to_date_string(today, 1), fragment: 'tomorrow' };
+  const tomorrow = input.match(TOMORROW_PATTERN);
+  if (tomorrow) {
+    return { due_date: add_days_to_date_string(today, 1), fragment: tomorrow[0] };
   }
 
-  for (const weekday of WEEKDAYS) {
-    const next_pattern = new RegExp(`\\bnext\\s+${weekday}\\b`, 'i');
-    if (next_pattern.test(input)) {
+  for (const weekday_info of WEEKDAY_ALIASES) {
+    const aliases = weekday_alias_pattern(weekday_info.aliases);
+    const next_pattern = new RegExp(`\\bnext\\s+(${aliases})\\b`, 'i');
+    const next_match = input.match(next_pattern);
+    if (next_match) {
       return {
-        due_date: next_weekday_date(weekday, { timezone, now, force_next_week: true }),
-        fragment: `next ${weekday}`,
+        due_date: weekday_date(weekday_info.weekday, { timezone, now, force_next_week: true }),
+        fragment: next_match[0],
       };
     }
 
-    const this_pattern = new RegExp(`\\bthis\\s+${weekday}\\b`, 'i');
-    if (this_pattern.test(input)) {
+    const this_pattern = new RegExp(`\\bthis\\s+(${aliases})\\b`, 'i');
+    const this_match = input.match(this_pattern);
+    if (this_match) {
       return {
-        due_date: weekday_date(weekday, { timezone, now, allow_today: true }),
-        fragment: `this ${weekday}`,
+        due_date: weekday_date(weekday_info.weekday, { timezone, now, allow_today: true }),
+        fragment: this_match[0],
       };
     }
 
-    const weekday_pattern = new RegExp(`\\b(?:by|on)?\\s*${weekday}\\b`, 'i');
-    if (weekday_pattern.test(input)) {
+    const weekday_pattern = new RegExp(`\\b(?:(?:by|on)\\s+)?(${aliases})\\b`, 'i');
+    const weekday_match = input.match(weekday_pattern);
+    if (weekday_match) {
       return {
-        due_date: next_weekday_date(weekday, { timezone, now }),
-        fragment: weekday,
+        due_date: weekday_date(weekday_info.weekday, { timezone, now, allow_today: true }),
+        fragment: weekday_match[0],
       };
     }
   }
@@ -684,6 +705,7 @@ function detect_priority(input) {
 
 export function parse_todo_input(input, options = {}) {
   const timezone = options.timezone || 'America/Los_Angeles';
+  const now = options.now || new Date();
   const original = clean_spaces(input);
   const without_prefix = strip_prefix(original);
   const tag_info = extract_for_tag(without_prefix);
@@ -692,11 +714,11 @@ export function parse_todo_input(input, options = {}) {
 
   const time_candidates = extract_time_candidates(todo_text, timezone, options);
   const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
-  const date_info = detect_relative_date(todo_text, { timezone: date_timezone, now: options.now });
+  const date_info = detect_relative_date(todo_text, { timezone: date_timezone, now });
   const detected_abstraction = detect_time_abstraction(todo_text, options.time_abstractions || BUILTIN_TIME_ABSTRACTIONS);
-  const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now: options.now }, parser_warnings);
+  const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now }, parser_warnings);
   const abstraction_info = !time_info?.due_time && !time_info?.needs_meridiem && !time_info?.needs_timezone
-    ? abstraction_time_info(detected_abstraction, date_info, { timezone, now: options.now })
+    ? abstraction_time_info(detected_abstraction, date_info, { timezone, now })
     : null;
   const due_time_label = abstraction_info?.time_abstraction_name || detect_time_label(todo_text);
   const due_time_label_fragment = abstraction_info ? detected_abstraction?.fragment : due_time_label;
@@ -711,7 +733,7 @@ export function parse_todo_input(input, options = {}) {
   return {
     title,
     notes: null,
-    due_date: time_info?.due_date || abstraction_info?.due_date || date_info.due_date,
+    due_date: time_info?.due_date || abstraction_info?.due_date || date_info.due_date || to_local_date_string(now, timezone),
     due_time: time_info?.due_time || abstraction_info?.due_time || null,
     due_time_label,
     priority: detect_priority(original),
