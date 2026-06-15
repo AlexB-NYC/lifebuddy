@@ -11,3 +11,7 @@ APP_TIMEZONE = "America/Anchorage"
 binding = "DB"
 database_name = "lifebuddy_db"
 database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"
+
+[[r2_buckets]]
+binding = "FILE_BUCKET"
+bucket_name = "lifebuddy-files"

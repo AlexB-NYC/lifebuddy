@@ -442,6 +442,30 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .work-occurrence input { width: auto; margin: 0 .3rem 0 0; padding: 0; border: 0; background: transparent; accent-color: var(--color-accent); }
 .work-empty { margin: 0; color: var(--color-muted); font-size: .86rem; }
 
+.my-files-panel { display: grid; gap: var(--space-3); }
+.my-files-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.my-files-panel__head h3 { margin: 0; }
+.my-files-panel__subtitle, .my-files-meta { margin: .25rem 0 0; color: var(--color-muted); font-size: .9rem; }
+.my-files-panel__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.my-files-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.my-files-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); background: rgba(7, 18, 34, .48); padding: var(--space-3); display: grid; gap: var(--space-3); }
+.my-files-card--wide { grid-column: 1 / -1; }
+.my-files-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.my-files-card__head h4 { margin: 0; font-size: .98rem; }
+.my-files-form { display: grid; gap: var(--space-2); }
+.my-files-file-picker { position: relative; display: grid; gap: .2rem; border: 1px dashed rgba(76, 201, 240, .4); border-radius: var(--radius-md); background: rgba(4, 12, 24, .34); padding: var(--space-3); cursor: pointer; }
+.my-files-file-picker span:first-child { color: var(--color-text); font-weight: 800; }
+.my-files-file-picker span:last-child { color: var(--color-muted); font-size: .86rem; }
+.my-files-file-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.my-files-list { display: grid; gap: .65rem; }
+.my-file-item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.my-file-item__details { display: grid; gap: .18rem; min-width: 0; }
+.my-file-item__name { min-width: 0; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.my-file-item__meta { color: var(--color-muted); font-size: .82rem; }
+.my-file-item__actions { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; text-align: right; }
+.my-files-status--success { color: #86efac; }
+.my-files-status--error { color: #fca5a5; }
+
 .finance-panel { display: grid; gap: var(--space-3); }
 .finance-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .finance-panel__head h3 { margin: 0; }
@@ -531,6 +555,9 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .finance-account__actions, .finance-row__meta { justify-content: flex-start; text-align: left; }
   .work-employer, .work-shift { flex-direction: column; }
   .work-employer__actions, .work-shift__actions { justify-content: flex-start; text-align: left; }
+  .my-files-grid { grid-template-columns: 1fr; }
+  .my-file-item { flex-direction: column; }
+  .my-file-item__actions { justify-content: flex-start; text-align: left; }
   .calendar-panel__head, .calendar-header__top { align-items: flex-start; flex-direction: column; padding: var(--space-3); }
   body.is-calendar-view .calendar-header__top { padding-left: calc(var(--space-3) + 3rem); }
   .calendar-container { padding: 0 .65rem var(--space-3); }

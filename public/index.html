@@ -28,6 +28,7 @@
         <button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar</button>
         <button class="nav__item" type="button" data-view-target="todos-view">To-Dos</button>
         <button class="nav__item" type="button" data-view-target="work-view">Work</button>
+        <button class="nav__item" type="button" data-view-target="my-files-view">My Files</button>
         <button class="nav__item" type="button" data-view-target="finances-view">Finances</button>
         <button class="nav__item" type="button" disabled>Nutrition</button>
         <button class="nav__item" type="button" disabled>Project Manager</button>
@@ -130,6 +131,62 @@
               <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
               <button class="btn-primary" type="submit" id="work-employer-submit">Add Employer</button>
             </form>
+          </section>
+        </div>
+      </section>
+
+      <section class="my-files-panel card app-view" id="my-files-view" aria-labelledby="my-files-panel-title" hidden>
+        <div class="my-files-panel__head">
+          <div>
+            <h3 id="my-files-panel-title">My Files</h3>
+            <p class="my-files-panel__subtitle">Upload, open, download, delete, or save pasted text as a file.</p>
+          </div>
+          <div class="my-files-panel__actions">
+            <button class="btn-subtle" type="button" id="my-files-refresh">Refresh</button>
+          </div>
+        </div>
+
+        <div class="todo-states" id="my-files-status" aria-live="polite"></div>
+        <p class="my-files-meta" id="my-files-last-refreshed" aria-live="polite"></p>
+
+        <div class="my-files-grid">
+          <section class="my-files-card" aria-labelledby="my-files-upload-title">
+            <div class="my-files-card__head">
+              <h4 id="my-files-upload-title">Upload File</h4>
+            </div>
+            <form id="my-files-upload-form" class="my-files-form" novalidate>
+              <label class="my-files-file-picker" for="my-files-upload-input">
+                <span>Choose file</span>
+                <span id="my-files-selected-file">No file selected</span>
+                <input id="my-files-upload-input" name="file" type="file" required>
+              </label>
+              <button class="btn-primary" type="submit" id="my-files-upload-submit">Upload</button>
+            </form>
+          </section>
+
+          <section class="my-files-card" aria-labelledby="my-files-text-title">
+            <div class="my-files-card__head">
+              <h4 id="my-files-text-title">Save Text</h4>
+            </div>
+            <div class="my-files-form">
+              <label>Filename <input id="my-files-text-filename" maxlength="160" placeholder="note.txt" autocomplete="off"></label>
+              <label>Text <textarea id="my-files-text-content" rows="7" placeholder="Paste text here..."></textarea></label>
+              <div class="modal-actions">
+                <button class="btn-subtle" type="button" id="my-files-clear-text">Clear</button>
+                <button class="btn-primary" type="button" id="my-files-save-text">Save Text</button>
+              </div>
+              <p class="form-message" id="my-files-text-status" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <section class="my-files-card my-files-card--wide" aria-labelledby="my-files-list-title">
+            <div class="my-files-card__head">
+              <div>
+                <h4 id="my-files-list-title">Stored Files</h4>
+                <p class="my-files-meta" id="my-files-usage"></p>
+              </div>
+            </div>
+            <div id="my-files-list" class="my-files-list"></div>
           </section>
         </div>
       </section>
