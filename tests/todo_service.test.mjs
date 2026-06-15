@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
 import { create_telegram_link_code, create_user_with_password } from '../functions/_lib/auth_repository.mjs';
-import { handle_incoming_message } from '../functions/_lib/todo_service.mjs';
-import { list_finance_entries } from '../functions/_lib/finance_repository.mjs';
+import { handle_incoming_message, parse_telegram_date_range } from '../functions/_lib/todo_service.mjs';
+import { create_simple_finance_entry, list_finance_entries } from '../functions/_lib/finance_repository.mjs';
 import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
 
 const env = {
@@ -208,7 +208,7 @@ test('linked telegram users can create, list, and complete todos under their acc
   const list = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('list', 'linked-todo-list', external_user_id),
+    message: telegram_message('/list todos', 'linked-todo-list', external_user_id),
     now,
   });
   assert.match(list.text, /1\. buy milk/);
@@ -232,7 +232,13 @@ test('telegram spent message creates one-off expense without stealing todo parsi
     now,
   });
 
-  assert.equal(response.text, 'Added expense: $5.00 pizza (2026-06-07) Balance: -$5.00');
+  assert.equal(response.text, [
+    'Recorded expense:',
+    '$5.00 - pizza',
+    'Date: 6/7/2026',
+    'Account: Default Checking',
+    'Balance: -$5.00',
+  ].join('\n'));
   assert.equal(db.todos.size, 0);
   const entries = await list_finance_entries(db, {
     user_id: 'test-user',
@@ -258,7 +264,7 @@ test('linked telegram finance entries use the linked account and do not create t
     now,
   });
 
-  assert.equal(response.text, 'Added expense: $5.00 pizza (2026-06-07) Balance: -$5.00');
+  assert.match(response.text, /^Recorded expense:\n\$5\.00 - pizza/);
   assert.equal(db.todos.size, 0);
   const entries = await list_finance_entries(db, {
     user_id: user.id,
@@ -284,7 +290,13 @@ test('telegram received message creates one-off income', async () => {
     now,
   });
 
-  assert.equal(response.text, 'Added income: $500.00 paycheck (2026-06-07) Balance: $500.00');
+  assert.equal(response.text, [
+    'Recorded income:',
+    '$500.00 - paycheck',
+    'Date: 6/7/2026',
+    'Account: Default Checking',
+    'Balance: $500.00',
+  ].join('\n'));
   const entries = await list_finance_entries(db, {
     user_id: 'test-user',
     start_date: '2026-06-07',
@@ -293,6 +305,196 @@ test('telegram received message creates one-off income', async () => {
   assert.equal(entries.length, 1);
   assert.equal(entries[0].entry_kind, 'income');
   assert.equal(entries[0].amount_cents, 50000);
+});
+
+test('bare telegram /list prompts for list type and accepts todo or expense replies', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({ db, env, message: telegram_message('buy milk', 'list-choice-create'), now });
+  await handle_incoming_message({ db, env, message: telegram_message('spent $5 on pizza', 'list-choice-expense'), now });
+
+  const prompt = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt'), now });
+  assert.equal(prompt.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+
+  const todos = await handle_incoming_message({ db, env, message: telegram_message('1', 'list-choice-todos'), now });
+  assert.match(todos.text, /1\. buy milk/);
+
+  const prompt_again = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt-2'), now });
+  assert.equal(prompt_again.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+
+  const expenses = await handle_incoming_message({ db, env, message: telegram_message('expenses', 'list-choice-expenses'), now });
+  assert.match(expenses.text, /Recent expenses/);
+  assert.match(expenses.text, /1\. 6\/7 - \$5\.00 - pizza/);
+  assert.match(expenses.text, /Total: \$5\.00/);
+});
+
+test('invalid bare telegram /list reply repeats the prompt', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-invalid-start'), now });
+  const response = await handle_incoming_message({ db, env, message: telegram_message('groceries', 'list-invalid-reply'), now });
+  assert.equal(response.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+  assert.equal([...db.pending_messages.values()].some((pending) => pending.kind === 'list_choice'), true);
+});
+
+test('/list todos supports inclusive date ranges and keeps done numbering scoped to the last list', async () => {
+  const db = new FakeD1();
+  await create_todo(db, {
+    id: 'in-range',
+    user_id: 'test-user',
+    title: 'in range task',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-14',
+    due_time: '09:00',
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-07T01:00:00.000Z',
+    updated_at: '2026-06-07T01:00:00.000Z',
+    completed_at: null,
+  });
+  await create_todo(db, {
+    id: 'out-of-range',
+    user_id: 'test-user',
+    title: 'out of range task',
+    notes: null,
+    status: 'open',
+    priority: 'normal',
+    due_date: '2026-06-22',
+    due_time: null,
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    created_at: '2026-06-07T02:00:00.000Z',
+    updated_at: '2026-06-07T02:00:00.000Z',
+    completed_at: null,
+  });
+
+  const list = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/list todos for 6/14 through 6/21', 'list-todos-range'),
+    now: new Date('2026-06-14T12:00:00.000Z'),
+  });
+
+  assert.match(list.text, /Todos Jun 14-Jun 21/);
+  assert.match(list.text, /1\. in range task \(2026-06-14 09:00\)/);
+  assert.doesNotMatch(list.text, /out of range/);
+
+  const done = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('done 1', 'list-todos-range-done'),
+    now: new Date('2026-06-14T12:01:00.000Z'),
+  });
+  assert.equal(done.text, 'Done: in range task');
+  assert.equal((await list_todos(db, { user_id: 'test-user', status: 'open' })).map((todo) => todo.title).join(','), 'out of range task');
+});
+
+test('/list expenses supports date ranges and totals', async () => {
+  const db = new FakeD1();
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $30 on 5k registration', 'expense-range-create'),
+    now: new Date('2026-06-14T12:00:00.000Z'),
+  });
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $10 on snacks', 'expense-range-create-2'),
+    now: new Date('2026-06-22T12:00:00.000Z'),
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/list expenses for 6/14 through 6/21', 'expense-range-list'),
+    now: new Date('2026-06-14T12:05:00.000Z'),
+  });
+
+  assert.match(response.text, /Expenses Jun 14-Jun 21/);
+  assert.match(response.text, /1\. 6\/14 - \$30\.00 - 5k registration/);
+  assert.match(response.text, /Total: \$30\.00/);
+  assert.doesNotMatch(response.text, /snacks/);
+});
+
+test('/finances summarizes income expenses net and account balance', async () => {
+  const db = new FakeD1();
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '30.00',
+    entry_date: '2026-06-14',
+    description: '5k registration',
+    source: 'telegram',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'income',
+    amount: '100.00',
+    entry_date: '2026-06-15',
+    description: 'refund',
+    source: 'telegram',
+  });
+
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/finances from 6/14 to 6/21', 'finances-range'),
+    now: new Date('2026-06-14T12:05:00.000Z'),
+  });
+
+  assert.match(response.text, /Finances Jun 14-Jun 21/);
+  assert.match(response.text, /Income: \$100\.00/);
+  assert.match(response.text, /Expenses: \$30\.00/);
+  assert.match(response.text, /Net: \$70\.00/);
+  assert.match(response.text, /Accounts:\nDefault Checking: \$70\.00/);
+});
+
+test('date parser resolves omitted years in the configured timezone', () => {
+  assert.deepEqual(parse_telegram_date_range('for 6/14 through 6/21', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-01-01T08:00:00.000Z'),
+  }), {
+    start_date: '2026-06-14',
+    end_date: '2026-06-21',
+  });
+});
+
+test('invalid list and finance date input produces helpful responses', async () => {
+  const db = new FakeD1();
+  const invalid_list = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/list groceries', 'invalid-list-type'),
+    now,
+  });
+  assert.equal(invalid_list.text, 'Supported list types: /list todos or /list expenses.');
+
+  const invalid_date = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/finances for banana', 'invalid-finance-date'),
+    now,
+  });
+  assert.equal(invalid_date.text, 'Use dates like 6/14 or from 6/14 to 6/21.');
+});
+
+test('duplicate Telegram finance update does not duplicate finance entries', async () => {
+  const db = new FakeD1();
+  const message = telegram_message('spent $30 on 5k registration', 'duplicate-finance');
+  const first = await handle_incoming_message({ db, env, message, now: new Date('2026-06-14T12:00:00.000Z') });
+  const duplicate = await handle_incoming_message({ db, env, message, now: new Date('2026-06-14T12:01:00.000Z') });
+
+  assert.match(first.text, /^Recorded expense:/);
+  assert.equal(duplicate.text, 'OK.');
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-14',
+    end_date: '2026-06-14',
+  });
+  assert.equal(entries.length, 1);
 });
 
 test('malformed finance-looking Telegram message falls through safely', async () => {
