@@ -302,9 +302,9 @@ test('calendar card snippets display semantic todo labels and sort by configured
     ],
   });
 
-  assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.start_time, snippet.sort_time]), [
-    ['Pack gear', '08:30 Pack gear', '08:30', '08:30'],
-    ['Respond to Datamoon email', 'morning Respond to Datamoon email', null, '09:00'],
+  assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.start_time, snippet.sort_time, snippet.start_minute]), [
+    ['Pack gear', '08:30 Pack gear', '08:30', '08:30', 510],
+    ['Respond to Datamoon email', 'morning Respond to Datamoon email', null, '09:00', 480],
   ]);
 });
 
@@ -343,8 +343,22 @@ test('day timeline layout positions sparse items relative to time of day', () =>
   assert.equal(layout.items[0].id, 'morning');
   assert.equal(layout.items[1].id, 'evening');
   assert.ok(layout.items[0].top < layout.items[1].top);
-  assert.ok(layout.items[0].top > 30 && layout.items[0].top < 36);
-  assert.ok(layout.items[1].top > 72 && layout.items[1].top < 78);
+  assert.ok(layout.items[0].top >= 8 && layout.items[0].top <= 10);
+  assert.ok(layout.items[1].top >= 52 && layout.items[1].top <= 54);
+});
+
+test('day timeline layout places early morning entries near the top of the timeline area', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'early', start_time: '06:30' },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(layout.overflow, false);
+  assert.equal(layout.items[0].start_minute, (6 * 60) + 30);
+  assert.ok(layout.items[0].top >= 1);
+  assert.ok(layout.items[0].top <= 4);
 });
 
 test('day timeline layout uses consistent anchors for the same time across sparse days', () => {
@@ -392,6 +406,19 @@ test('day timeline layout aligns semantic morning with 08:00', () => {
   assert.equal(semantic.items[0].top, exact.items[0].top);
   assert.equal(semantic.items[0].start_minute, 8 * 60);
   assert.equal(exact.items[0].start_minute, 8 * 60);
+});
+
+test('day timeline layout places semantic morning above 13:30 items', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'morning', start_time: 'morning' },
+    { id: 'shift', start_time: '13:30' },
+  ], {
+    visible_height: 100,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(layout.overflow, false);
+  assert.ok(layout.items.find((item) => item.id === 'morning').top < layout.items.find((item) => item.id === 'shift').top);
 });
 
 test('day timeline layout stacks dense morning items without overlap', () => {
