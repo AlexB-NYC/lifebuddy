@@ -12,6 +12,8 @@ const DAY_TIMELINE_ITEM_HEIGHT = 18;
 const DAY_TIMELINE_RANGE_HEIGHT = 30;
 const DAY_TIMELINE_ITEM_GAP = 4;
 const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
+const DAY_TIMELINE_PREVIEW_START_MINUTE = 6 * 60;
+const DAY_TIMELINE_PREVIEW_END_MINUTE = 22 * 60;
 const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
 const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
 const CALENDAR_TIME_ABSTRACTION_STARTS = {
@@ -422,12 +424,36 @@ function timeline_item_height(item = {}, options = {}) {
   return Number(options.item_height || DAY_TIMELINE_ITEM_HEIGHT);
 }
 
+function timeline_top_for_minute(minute, {
+  track_height,
+  start_minute = DAY_TIMELINE_PREVIEW_START_MINUTE,
+  end_minute = DAY_TIMELINE_PREVIEW_END_MINUTE,
+  reserved_height = 0,
+} = {}) {
+  const safe_track_height = Math.max(1, Number(track_height || 1));
+  const safe_start = clamp_number(Number(start_minute), 0, 1439);
+  const safe_end = clamp_number(Number(end_minute), safe_start + 1, 1440);
+  const safe_minute = clamp_number(Number(minute), safe_start, safe_end);
+  const usable_height = Math.max(0, safe_track_height - Math.max(0, Number(reserved_height || 0)));
+  return Math.round(((safe_minute - safe_start) / (safe_end - safe_start)) * usable_height);
+}
+
 export function layoutDayTimelineItems(items = [], options = {}) {
   const visible_height = Math.max(1, Number(options.visible_height || DAY_TIMELINE_VISIBLE_HEIGHT));
   const item_gap = Math.max(0, Number(options.item_gap ?? DAY_TIMELINE_ITEM_GAP));
   const time_scale_height = Math.max(1, Number(options.time_scale_height || visible_height));
   const anchor_ratio = clamp_number(Number(options.anchor_ratio ?? DAY_TIMELINE_ANCHOR_RATIO), 0, 0.5);
   const current_minute = clamp_number(Number(options.current_minute ?? current_minute_of_day()), 0, 1439);
+  const preview_start_minute = Number.isFinite(Number(options.preview_start_minute))
+    ? clamp_number(Number(options.preview_start_minute), 0, 1438)
+    : DAY_TIMELINE_PREVIEW_START_MINUTE;
+  const preview_end_minute = Number.isFinite(Number(options.preview_end_minute))
+    ? clamp_number(Number(options.preview_end_minute), preview_start_minute + 1, 1440)
+    : DAY_TIMELINE_PREVIEW_END_MINUTE;
+  const anchor_reserved_height = Math.max(
+    Number(options.item_height || DAY_TIMELINE_ITEM_HEIGHT),
+    Number(options.range_height || DAY_TIMELINE_RANGE_HEIGHT),
+  );
 
   const normalized = (items || []).map((item, index) => ({
     ...item,
@@ -450,7 +476,12 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   let cursor = 0;
   const laid_out_items = timed.map((item) => {
     const height = timeline_item_height(item, options);
-    const natural_top = Math.round((item.start_minute / 1439) * time_scale_height);
+    const natural_top = timeline_top_for_minute(item.start_minute, {
+      track_height: time_scale_height,
+      start_minute: preview_start_minute,
+      end_minute: preview_end_minute,
+      reserved_height: anchor_reserved_height,
+    });
     const top = Math.max(natural_top, cursor);
     cursor = top + height + item_gap;
     return {
@@ -465,7 +496,11 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   const virtual_height = Math.max(visible_height, time_scale_height, content_bottom);
   const content_fits = laid_out_items.every((item) => item.bottom <= visible_height) && virtual_height <= visible_height;
   const max_offset = Math.max(0, virtual_height - visible_height);
-  const current_y = Math.round((current_minute / 1439) * (content_fits ? time_scale_height : virtual_height));
+  const current_y = timeline_top_for_minute(current_minute, {
+    track_height: content_fits ? time_scale_height : virtual_height,
+    start_minute: preview_start_minute,
+    end_minute: preview_end_minute,
+  });
   const viewport_offset = content_fits
     ? 0
     : Math.round(clamp_number(current_y - (visible_height * anchor_ratio), 0, max_offset));
@@ -502,7 +537,8 @@ function calendar_card_snippet({ type, item, label, completed = false, order = 0
   const is_timed_range = !!(start_time && end_time);
   const resolved_display_time = display_time || start_time;
   const resolved_sort_time = sort_time || start_time;
-  const start_minute = minute_of_day(resolved_sort_time);
+  const placement_time = calendar_time_abstraction_start_time(resolved_display_time) || resolved_sort_time;
+  const start_minute = minute_of_day(placement_time);
   const end_minute = minute_of_day(end_time);
   return {
     type,
