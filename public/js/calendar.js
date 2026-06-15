@@ -389,10 +389,23 @@ function todo_display_time(todo = {}) {
   return todo.time_abstraction_name || calendar_item_time(todo);
 }
 
-function todo_sort_time(todo = {}) {
+function todo_card_display_time(todo = {}) {
+  if (todo.time_abstraction_name || calendar_time_abstraction_start_time(todo.due_time)) return null;
+  return calendar_item_time(todo);
+}
+
+function todo_card_placement_time(todo = {}) {
+  if (todo.time_abstraction_name || calendar_time_abstraction_start_time(todo.due_time)) {
+    return calendar_time_abstraction_start_time(todo.time_abstraction_name || todo.due_time)
+      || normalize_calendar_time(todo.due_start_time);
+  }
   return normalize_calendar_time(todo.due_start_time)
     || calendar_item_time(todo)
-    || calendar_time_abstraction_start_time(todo.time_abstraction_name || todo.due_time);
+    || (todo.due_date ? '06:00' : null);
+}
+
+function todo_sort_time(todo = {}) {
+  return todo_card_placement_time(todo);
 }
 
 function work_shift_label(shift) {
@@ -574,7 +587,8 @@ export function calendar_card_snippets(day = {}) {
     order: entries.length + index,
   }));
   const todos = (day.todos || []).map((todo, index) => {
-    const display_time = todo_display_time(todo);
+    const display_time = todo_card_display_time(todo);
+    const placement_time = todo_card_placement_time(todo);
     return calendar_card_snippet({
       type: 'todo',
       item: todo,
@@ -582,7 +596,7 @@ export function calendar_card_snippets(day = {}) {
       completed: !!(todo.completed || todo.status === 'done'),
       order: entries.length + work_shifts.length + index,
       display_time,
-      sort_time: todo_sort_time(todo),
+      sort_time: placement_time,
     });
   });
   const type_order = { activity: 0, work: 1, todo: 2, transport: 3, lodging: 4 };

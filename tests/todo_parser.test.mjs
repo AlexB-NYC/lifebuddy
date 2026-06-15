@@ -78,15 +78,70 @@ test('extracts upcoming weekday without awkward connector leftovers', () => {
 test('extracts next weekday and afternoon label', () => {
   const parsed = parse_todo_input("don't forget to text Sam next Tuesday afternoon", options);
   assert.equal(parsed.title, 'text Sam');
-  assert.equal(parsed.due_date, '2026-06-16');
+  assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time_label, 'afternoon');
 });
 
 test('handles no-date todos', () => {
   const parsed = parse_todo_input('buy duct tape', options);
   assert.equal(parsed.title, 'buy duct tape');
-  assert.equal(parsed.due_date, null);
+  assert.equal(parsed.due_date, '2026-06-07');
   assert.equal(parsed.due_time_label, null);
+});
+
+test('parses tomorrow abbreviations and removes consumed tokens from titles', () => {
+  const cases = [
+    ['buy groceries tomorrow', 'buy groceries'],
+    ['buy groceries tmrw', 'buy groceries'],
+    ['buy groceries tmr', 'buy groceries'],
+    ['buy groceries tmw', 'buy groceries'],
+  ];
+
+  for (const [input, expected_title] of cases) {
+    const parsed = parse_todo_input(input, options);
+    assert.equal(parsed.title, expected_title, input);
+    assert.equal(parsed.due_date, '2026-06-08', input);
+    assert.equal(parsed.due_time, null, input);
+  }
+});
+
+test('parses explicit dates without requiring explicit times', () => {
+  const month = parse_todo_input('buy trail snacks July 15', options);
+  assert.equal(month.title, 'buy trail snacks');
+  assert.equal(month.due_date, '2026-07-15');
+  assert.equal(month.due_time, null);
+
+  const numeric = parse_todo_input('renew tabs 7/15', options);
+  assert.equal(numeric.title, 'renew tabs');
+  assert.equal(numeric.due_date, '2026-07-15');
+  assert.equal(numeric.due_time, null);
+});
+
+test('parses weekday abbreviations and keeps bare today weekday on today', () => {
+  const today = parse_todo_input('call Adam Sunday', options);
+  assert.equal(today.title, 'call Adam');
+  assert.equal(today.due_date, '2026-06-07');
+
+  const abbreviation = parse_todo_input('buy groceries Tues', options);
+  assert.equal(abbreviation.title, 'buy groceries');
+  assert.equal(abbreviation.due_date, '2026-06-09');
+
+  const alternate = parse_todo_input('wash truck Thurs', options);
+  assert.equal(alternate.title, 'wash truck');
+  assert.equal(alternate.due_date, '2026-06-11');
+});
+
+test('parses next weekday strictly after today', () => {
+  const sunday_now = parse_todo_input('call Adam next Monday', options);
+  assert.equal(sunday_now.title, 'call Adam');
+  assert.equal(sunday_now.due_date, '2026-06-08');
+
+  const monday_now = parse_todo_input('call Adam next Monday', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-06-08T12:00:00Z'),
+  });
+  assert.equal(monday_now.title, 'call Adam');
+  assert.equal(monday_now.due_date, '2026-06-15');
 });
 
 test('extracts explicit local time and assumes today when still future', () => {
