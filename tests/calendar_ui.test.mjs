@@ -308,6 +308,27 @@ test('calendar card snippets display semantic todo labels and sort by configured
   ]);
 });
 
+test('calendar card snippets place unresolved semantic morning at the 08:00 fallback anchor', () => {
+  const snippets = calendar_card_snippets({
+    todos: [
+      {
+        title: 'Respond to email',
+        due_time: 'morning',
+        time_abstraction_name: 'morning',
+      },
+      { title: 'Pack gear', due_time: '8:00 AM' },
+    ],
+  });
+
+  const by_label = new Map(snippets.map((snippet) => [snippet.label, snippet]));
+  assert.equal(by_label.get('Respond to email').display_time, 'morning');
+  assert.equal(by_label.get('Respond to email').sort_time, '08:00');
+  assert.equal(by_label.get('Respond to email').start_minute, 8 * 60);
+  assert.equal(by_label.get('Pack gear').display_time, '08:00');
+  assert.equal(by_label.get('Pack gear').sort_time, '08:00');
+  assert.equal(by_label.get('Pack gear').start_minute, 8 * 60);
+});
+
 test('day timeline layout positions sparse items relative to time of day', () => {
   const layout = layoutDayTimelineItems([
     { id: 'morning', title: 'Morning task', start_minute: 8 * 60 },
@@ -322,8 +343,55 @@ test('day timeline layout positions sparse items relative to time of day', () =>
   assert.equal(layout.items[0].id, 'morning');
   assert.equal(layout.items[1].id, 'evening');
   assert.ok(layout.items[0].top < layout.items[1].top);
-  assert.ok(layout.items[0].top > 20 && layout.items[0].top < 35);
-  assert.ok(layout.items[1].top > 55 && layout.items[1].top < 70);
+  assert.ok(layout.items[0].top > 30 && layout.items[0].top < 36);
+  assert.ok(layout.items[1].top > 72 && layout.items[1].top < 78);
+});
+
+test('day timeline layout uses consistent anchors for the same time across sparse days', () => {
+  const solo = layoutDayTimelineItems([
+    { id: 'solo-shift', start_minute: (13 * 60) + 30, end_minute: (21 * 60) + 30 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const mixed = layoutDayTimelineItems([
+    { id: 'morning', start_minute: 8 * 60 },
+    { id: 'mixed-shift', start_minute: (13 * 60) + 30, end_minute: (21 * 60) + 30 },
+    { id: 'evening', start_minute: 18 * 60 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const single_time_same_anchor = layoutDayTimelineItems([
+    { id: 'single-time', start_minute: (13 * 60) + 30 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(solo.overflow, false);
+  assert.equal(mixed.overflow, false);
+  assert.equal(solo.items[0].top, mixed.items.find((item) => item.id === 'mixed-shift').top);
+  assert.equal(solo.items[0].top, single_time_same_anchor.items[0].top);
+});
+
+test('day timeline layout aligns semantic morning with 08:00', () => {
+  const semantic = layoutDayTimelineItems([
+    { id: 'label-morning', start_time: 'morning' },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const exact = layoutDayTimelineItems([
+    { id: 'clock-morning', start_time: '08:00' },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(semantic.items[0].top, exact.items[0].top);
+  assert.equal(semantic.items[0].start_minute, 8 * 60);
+  assert.equal(exact.items[0].start_minute, 8 * 60);
 });
 
 test('day timeline layout stacks dense morning items without overlap', () => {
@@ -364,6 +432,27 @@ test('day timeline layout stacks dense afternoon items without overlap', () => {
   assert.equal(layout.overflow, true);
 });
 
+test('day timeline layout stacks close times locally without moving unrelated later items', () => {
+  const later_only = layoutDayTimelineItems([
+    { id: 'later', start_minute: 18 * 60 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const clustered = layoutDayTimelineItems([
+    { id: 'early-1', start_minute: 8 * 60 },
+    { id: 'early-2', start_minute: (8 * 60) + 5 },
+    { id: 'later', start_minute: 18 * 60 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+
+  assert.equal(clustered.overflow, false);
+  assert.ok(clustered.items[1].top >= clustered.items[0].bottom + 4);
+  assert.equal(clustered.items.find((item) => item.id === 'later').top, later_only.items[0].top);
+});
+
 test('day timeline layout preserves chronological order for mixed dense and sparse items', () => {
   const layout = layoutDayTimelineItems([
     { id: 'late', start_minute: 19 * 60, order: 3 },
@@ -379,6 +468,30 @@ test('day timeline layout preserves chronological order for mixed dense and spar
   for (let index = 1; index < layout.items.length; index += 1) {
     assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
   }
+});
+
+test('day timeline layout overflows only when stacked content cannot fit', () => {
+  const sparse = layoutDayTimelineItems([
+    { id: 'early-1', start_minute: 8 * 60 },
+    { id: 'early-2', start_minute: (8 * 60) + 5 },
+    { id: 'later', start_minute: 18 * 60 },
+  ], {
+    visible_height: 120,
+    current_minute: 12 * 60,
+  });
+  const dense = layoutDayTimelineItems(
+    Array.from({ length: 8 }, (_, index) => ({
+      id: `dense-${index}`,
+      start_minute: (8 * 60) + (index * 5),
+    })),
+    {
+      visible_height: 80,
+      current_minute: 12 * 60,
+    },
+  );
+
+  assert.equal(sparse.overflow, false);
+  assert.equal(dense.overflow, true);
 });
 
 test('day timeline layout reports overflow above, below, and both directions', () => {
