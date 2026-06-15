@@ -2,6 +2,7 @@ import { calendar_range_for_months, create_calendar_store, initialize_calendar_v
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
+import { show_section_loading } from './section_loading.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
 import { create_work_store, load_work_data, render_work, wire_work_controls } from './work.js';
 import { sync_api } from './api.js';
@@ -401,6 +402,9 @@ async function initialize_app() {
     valid_view_ids: app_view_ids(),
     default_view_id: DEFAULT_VIEW_ID,
   });
+  if (initial_view_id === 'calendar-view') {
+    show_section_loading('calendar-view', { text: 'Loading calendar...' });
+  }
   cache_storage = writable_cache_storage();
   await load_settings(settings_store);
   await refresh_settings(settings_store.settings);
