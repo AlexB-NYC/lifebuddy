@@ -10,6 +10,19 @@ async function request_json(path, options = {}) {
   return _payload.data;
 }
 
+async function request_form(path, form_data, options = {}) {
+  const _response = await fetch(path, {
+    ...options,
+    method: options.method || 'POST',
+    body: form_data,
+  });
+  const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
+  if (!_response.ok || !_payload.success) {
+    throw new Error(_payload.error || `Request failed: ${_response.status}`);
+  }
+  return _payload.data;
+}
+
 export const auth_api = {
   me: () => request_json('/api/auth/me'),
   login: (credentials) => request_json('/api/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
@@ -78,6 +91,14 @@ export const work_api = {
       body: JSON.stringify({ occurrence_date, skipped }),
     }),
   },
+};
+
+export const my_files_api = {
+  list: () => request_json('/api/my-files'),
+  upload: (form_data) => request_form('/api/my-files', form_data),
+  delete: (id) => request_json(`/api/my-files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  open_url: (id) => `/api/my-files/${encodeURIComponent(id)}?disposition=inline`,
+  download_url: (id) => `/api/my-files/${encodeURIComponent(id)}`,
 };
 
 export const settings_api = {

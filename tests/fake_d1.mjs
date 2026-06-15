@@ -100,6 +100,23 @@ function work_shift_template_from_binds(values) {
   };
 }
 
+function user_file_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    storage_key: values[2],
+    original_filename: values[3],
+    safe_filename: values[4],
+    content_type: values[5],
+    size_bytes: values[6],
+    source: values[7],
+    status: 'active',
+    created_at: values[8],
+    updated_at: values[9],
+    deleted_at: null,
+  };
+}
+
 function user_from_binds(values) {
   return {
     id: values[0],
@@ -217,6 +234,21 @@ class FakeStatement {
         scope_json: this.values[6],
         source: this.values[7],
       });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into user_files')) {
+      const file = user_file_from_binds(this.values);
+      this.db.user_files.set(file.id, file);
+      return { success: true };
+    }
+    if (normalized.startsWith('update user_files set status =')) {
+      const [deleted_at, user_id, file_id] = this.values;
+      const file = this.db.user_files.get(file_id);
+      if (file && file.user_id === user_id && file.status === 'active') {
+        file.status = 'deleted';
+        file.deleted_at = deleted_at;
+        file.updated_at = deleted_at;
+      }
       return { success: true };
     }
     if (normalized.startsWith('insert into user_settings')) {
@@ -641,6 +673,24 @@ class FakeStatement {
       const [provider, external_user_id] = this.values;
       return this.db.user_identities.get(`${provider}:${external_user_id}`) || null;
     }
+    if (normalized.includes('count(*) as file_count') && normalized.includes('from user_files')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.user_files.values()]
+        .filter((file) => file.user_id === user_id && file.status === 'active');
+      return {
+        file_count: rows.length,
+        used_bytes: rows.reduce((sum, file) => sum + Number(file.size_bytes || 0), 0),
+      };
+    }
+    if (normalized.includes('sum(size_bytes)') && normalized.includes('from user_files') && !normalized.includes('user_id =')) {
+      const rows = [...this.db.user_files.values()].filter((file) => file.status === 'active');
+      return { used_bytes: rows.reduce((sum, file) => sum + Number(file.size_bytes || 0), 0) };
+    }
+    if (normalized.includes('from user_files') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, file_id] = this.values;
+      const file = this.db.user_files.get(file_id);
+      return file?.user_id === user_id && file.status === 'active' ? file : null;
+    }
     if (normalized.includes('from todos where id = ?1 and user_id = ?2')) {
       const todo = this.db.todos.get(this.values[0]);
       return todo?.user_id === this.values[1] ? todo : null;
@@ -835,6 +885,14 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from user_files')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.user_files.values()]
+        .filter((file) => file.user_id === user_id && file.status === 'active')
+        .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)) || String(left.original_filename).localeCompare(String(right.original_filename)));
+      return { results: rows };
+    }
+
     if (normalized.includes('from taggings') && normalized.includes('join tags')) {
       const user_id = this.values[0];
       const entity_type = this.values[1];
@@ -920,6 +978,7 @@ export class FakeD1 {
     this.pending_messages = new Map();
     this.sync_changes = new Map();
     this.user_settings = new Map();
+    this.user_files = new Map();
     this.next_sync_change_id = 1;
     this.prepared_sql = [];
   }

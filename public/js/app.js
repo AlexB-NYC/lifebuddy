@@ -1,4 +1,5 @@
 import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view, set_calendar_settings } from './calendar.js';
+import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
@@ -17,6 +18,7 @@ const todo_store = create_todo_store();
 const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
 const work_store = create_work_store();
+const files_store = create_files_store();
 const settings_store = create_settings_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 let cache_storage = null;
@@ -61,6 +63,7 @@ function render_current() {
   refresh_calendar_view(calendar_store);
   if (finance_store.initialized) render_finances(finance_store);
   if (work_store.initialized) render_work(work_store);
+  if (files_store.initialized) render_my_files(files_store);
 }
 
 async function refresh({ reload_initialized_views = true } = {}) {
@@ -75,6 +78,10 @@ async function refresh({ reload_initialized_views = true } = {}) {
     if (work_store.initialized) {
       if (reload_initialized_views) await load_work_data(work_store);
       render_work(work_store);
+    }
+    if (files_store.initialized) {
+      if (reload_initialized_views) await load_my_files_data(files_store);
+      render_my_files(files_store);
     }
     persist_current_cache();
   } catch (_error) {
@@ -311,6 +318,9 @@ async function show_view(view_id, { persist = true } = {}) {
   if (resolved_view_id === 'work-view' && !work_store.initialized) {
     await refresh_work();
   }
+  if (resolved_view_id === 'my-files-view' && !files_store.initialized) {
+    await refresh_my_files(files_store);
+  }
 }
 
 function nav_elements() {
@@ -379,6 +389,7 @@ async function initialize_app() {
   wire_todo_controls(todo_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
+  wire_files_controls(files_store);
   apply_user_settings(settings_store.settings);
   set_calendar_settings(calendar_store, settings_store.settings);
   render_settings(settings_store);
