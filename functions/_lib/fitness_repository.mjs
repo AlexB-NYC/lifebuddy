@@ -17,7 +17,7 @@ const MAX_BLOCK_NAME_LENGTH = 160;
 const MAX_NOTES_LENGTH = 1000;
 const VALID_BLOCK_TYPES = new Set(['single', 'group']);
 const VALID_GROUP_VARIATION_MODES = new Set(['repeat', 'rounds']);
-const VALID_TARGET_TYPES = new Set(['reps', 'duration']);
+const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 
 function now_iso(now = new Date()) {
   return now.toISOString();
@@ -96,18 +96,35 @@ export function validate_positive_sets(value = 1) {
   return validate_positive_integer(value === undefined || value === null || value === '' ? 1 : value, 'sets');
 }
 
-export function validate_target_type(value) {
-  const target_type = String(value || '').trim();
-  if (!VALID_TARGET_TYPES.has(target_type)) throw new Error('target_type must be reps or duration.');
-  return target_type;
-}
-
 export function validate_reps_target(value) {
   return validate_positive_integer(value, 'reps target');
 }
 
 export function validate_duration_target(value) {
   return validate_positive_integer(value, 'duration target');
+}
+
+function validate_optional_positive_integer(value, label) {
+  if (value === undefined || value === null || value === '') return null;
+  return validate_positive_integer(value, label);
+}
+
+export function validate_distance_target(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) throw new Error('distance_value must be a positive number.');
+  return number;
+}
+
+export function validate_distance_unit(value, has_distance) {
+  const unit = String(value ?? '').trim();
+  if (!has_distance) {
+    if (unit) throw new Error('distance_unit must be empty when distance_value is not provided.');
+    return null;
+  }
+  if (!unit) throw new Error('distance_unit is required when distance_value is provided.');
+  if (!VALID_DISTANCE_UNITS.has(unit)) throw new Error('distance_unit must be mi, km, or m.');
+  return unit;
 }
 
 export function validate_fitness_date(value, label = 'scheduled_date') {
@@ -174,9 +191,38 @@ function plural(value, singular, plural_value = `${singular}s`) {
   return Number(value) === 1 ? singular : plural_value;
 }
 
+function optional_number(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function format_decimal(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '';
+  return Number.isInteger(number) ? String(number) : String(number).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
+function format_distance_target(item) {
+  const value = optional_number(item?.distance_value);
+  if (value === null) return null;
+  const unit = item.distance_unit || '';
+  if (unit === 'mi') return `${format_decimal(value)} ${plural(value, 'mile')}`;
+  if (unit === 'km') return `${format_decimal(value)} km`;
+  if (unit === 'm') return `${format_decimal(value)} m`;
+  return `${format_decimal(value)} ${unit}`.trim();
+}
+
 function item_target_text(item, { reps_suffix = false } = {}) {
-  if (item.target_type === 'duration') return format_duration_seconds(item.target_value);
-  return `${item.target_value}${reps_suffix ? ` ${plural(item.target_value, 'rep')}` : ''}`;
+  const parts = [];
+  const distance = format_distance_target(item);
+  if (distance) parts.push(distance);
+  if (optional_number(item?.duration_seconds) !== null) parts.push(format_duration_seconds(item.duration_seconds));
+  if (optional_number(item?.reps) !== null) {
+    const reps = Number(item.reps);
+    parts.push(`${reps}${reps_suffix || parts.length ? ` ${plural(reps, 'rep')}` : ''}`);
+  }
+  return parts.join(' x ');
 }
 
 export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
@@ -193,7 +239,9 @@ export function format_single_block_summary(block) {
   if (!item) return '';
   const exercise_name = item.exercise_name || item.name || block?.name || 'Exercise';
   const sets = Number(item.sets || 1);
-  return `${exercise_name} - ${sets} ${plural(sets, 'set')} x ${item_target_text(item, { reps_suffix: true })}`;
+  const target = item_target_text(item, { reps_suffix: true });
+  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} x ` : '';
+  return `${exercise_name} - ${set_prefix}${target}`;
 }
 
 export function format_workout_block_summary_lines(block) {
@@ -258,8 +306,10 @@ function normalize_workout_item(row) {
     position: Number(row.position),
     exercise_id: Number(row.exercise_id),
     exercise_name: row.exercise_name || row.name || null,
-    target_type: row.target_type,
-    target_value: Number(row.target_value),
+    reps: row.reps === null || row.reps === undefined ? null : Number(row.reps),
+    duration_seconds: row.duration_seconds === null || row.duration_seconds === undefined ? null : Number(row.duration_seconds),
+    distance_value: row.distance_value === null || row.distance_value === undefined ? null : Number(row.distance_value),
+    distance_unit: row.distance_unit || null,
     sets: Number(row.sets || 1),
     notes: row.notes || null,
     created_at: row.created_at,
@@ -404,18 +454,23 @@ async function normalize_workout_item_input(db, user_id, row, { round_number, po
   const exercise_id = validate_positive_integer(row?.exercise_id, 'exercise_id');
   const exercise = await get_fitness_exercise(db, user_id, exercise_id);
   if (!exercise) throw new Error('Every item must reference an existing exercise.');
-  const target_type = validate_target_type(row?.target_type);
-  const target_value = target_type === 'duration'
-    ? validate_duration_target(row?.target_value)
-    : validate_reps_target(row?.target_value);
+  const reps = validate_optional_positive_integer(row?.reps, 'reps');
+  const duration_seconds = validate_optional_positive_integer(row?.duration_seconds, 'duration_seconds');
+  const distance_value = validate_distance_target(row?.distance_value);
+  const distance_unit = validate_distance_unit(row?.distance_unit, distance_value !== null);
+  if (reps === null && duration_seconds === null && distance_value === null) {
+    throw new Error('Every item must include reps, duration_seconds, or distance_value.');
+  }
 
   return {
     round_number,
     position,
     exercise_id,
     exercise_name: exercise.name,
-    target_type,
-    target_value,
+    reps,
+    duration_seconds,
+    distance_value,
+    distance_unit,
     sets: validate_positive_sets(row?.sets),
     notes: clean_optional_text(row?.notes, 'Exercise item notes'),
   };
@@ -525,7 +580,8 @@ async function workout_blocks_for_workouts(db, workout_ids) {
 
   const item_result = await db.prepare(`
     SELECT i.id, i.block_id, b.workout_id, i.round_number, i.position, i.exercise_id,
-           i.target_type, i.target_value, i.sets, i.notes, i.created_at, i.updated_at,
+           i.reps, i.duration_seconds, i.distance_value, i.distance_unit,
+           i.sets, i.notes, i.created_at, i.updated_at,
            e.name AS exercise_name
     FROM fitness_workout_block_items i
     JOIN fitness_workout_blocks b ON b.id = i.block_id
@@ -612,17 +668,19 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
     for (const item of items_for_block(block)) {
       await db.prepare(`
         INSERT INTO fitness_workout_block_items (
-          block_id, round_number, position, exercise_id, target_type, target_value,
-          sets, notes, created_at, updated_at
+          block_id, round_number, position, exercise_id, reps, duration_seconds,
+          distance_value, distance_unit, sets, notes, created_at, updated_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
       `).bind(
         block_id,
         item.round_number,
         item.position,
         item.exercise_id,
-        item.target_type,
-        item.target_value,
+        item.reps,
+        item.duration_seconds,
+        item.distance_value,
+        item.distance_unit,
         item.sets,
         item.notes,
         timestamp,
