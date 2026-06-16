@@ -28,9 +28,9 @@
         <button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar</button>
         <button class="nav__item" type="button" data-view-target="todos-view">To-Dos</button>
         <button class="nav__item" type="button" data-view-target="work-view">Work</button>
+        <button class="nav__item" type="button" data-view-target="health-view">Health</button>
         <button class="nav__item" type="button" data-view-target="my-files-view">My Files</button>
         <button class="nav__item" type="button" data-view-target="finances-view">Finances</button>
-        <button class="nav__item" type="button" disabled>Nutrition</button>
         <button class="nav__item" type="button" disabled>Project Manager</button>
       </nav>
       <div class="sidebar-settings" id="user-settings-menu">
@@ -131,6 +131,77 @@
               <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
               <button class="btn-primary" type="submit" id="work-employer-submit">Add Employer</button>
             </form>
+          </section>
+        </div>
+      </section>
+
+      <section class="health-panel card app-view" id="health-view" aria-labelledby="health-panel-title" hidden>
+        <div class="health-panel__head">
+          <div>
+            <h3 id="health-panel-title">Health</h3>
+            <p class="health-panel__subtitle">Fitness workout templates and scheduled workouts.</p>
+          </div>
+        </div>
+
+        <div class="health-tabs" role="tablist" aria-label="Health sections">
+          <button class="health-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="health-fitness-panel" id="health-tab-fitness" data-health-tab="fitness">Fitness</button>
+          <button class="health-tab" type="button" role="tab" aria-selected="false" aria-controls="health-nutrition-panel" id="health-tab-nutrition" data-health-tab="nutrition" tabindex="-1">Nutrition</button>
+        </div>
+
+        <div class="todo-states" id="health-status" aria-live="polite"></div>
+
+        <div class="health-tab-panel" id="health-fitness-panel" role="tabpanel" aria-labelledby="health-tab-fitness" data-health-panel="fitness">
+          <div class="health-grid">
+            <section class="health-card health-card--wide" aria-labelledby="fitness-create-title">
+              <div class="health-card__head">
+                <h4 id="fitness-create-title">Create Workout</h4>
+              </div>
+              <form id="fitness-workout-form" class="fitness-form" novalidate>
+                <div class="todo-form__row">
+                  <label>Workout name <input name="name" required maxlength="160" placeholder="Push Day"></label>
+                  <label>Notes <input name="notes" maxlength="1000" placeholder="Optional"></label>
+                </div>
+                <div id="fitness-exercise-rows" class="fitness-exercise-rows"></div>
+                <div class="fitness-form__actions">
+                  <button class="btn-subtle" type="button" id="fitness-add-exercise-row">Add row</button>
+                  <button class="btn-primary" type="submit">Save workout</button>
+                </div>
+                <p class="form-message" id="fitness-workout-message" aria-live="polite"></p>
+              </form>
+            </section>
+
+            <section class="health-card" aria-labelledby="fitness-saved-title">
+              <div class="health-card__head">
+                <h4 id="fitness-saved-title">Saved Workouts</h4>
+              </div>
+              <div id="fitness-workout-list" class="fitness-workout-list"></div>
+            </section>
+
+            <section class="health-card" aria-labelledby="fitness-schedule-title">
+              <div class="health-card__head">
+                <h4 id="fitness-schedule-title">Schedule Workout</h4>
+              </div>
+              <form id="fitness-schedule-form" class="fitness-form" novalidate>
+                <label>Workout <select id="fitness-schedule-workout" name="workout_id" required></select></label>
+                <div class="todo-form__row">
+                  <label>Date <input id="fitness-schedule-date" name="scheduled_date" type="date" required></label>
+                  <label>Start <input id="fitness-schedule-time" name="start_time" type="time" required></label>
+                </div>
+                <label>Duration minutes <input id="fitness-schedule-duration" name="duration_minutes" type="number" min="1" max="1439" step="1" value="60" required></label>
+                <button class="btn-primary" type="submit">Save schedule</button>
+                <p class="form-message" id="fitness-schedule-message" aria-live="polite"></p>
+              </form>
+              <div id="fitness-scheduled-list" class="fitness-scheduled-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <div class="health-tab-panel" id="health-nutrition-panel" role="tabpanel" aria-labelledby="health-tab-nutrition" data-health-panel="nutrition" hidden>
+          <section class="health-card">
+            <div class="health-card__head">
+              <h4>Nutrition</h4>
+            </div>
+            <p class="finance-empty">Nutrition coming soon.</p>
           </section>
         </div>
       </section>

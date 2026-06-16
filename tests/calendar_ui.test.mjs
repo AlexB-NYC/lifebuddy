@@ -466,6 +466,38 @@ test('calendar card snippets structure timed ranges and single-time items separa
   ]);
 });
 
+test('calendar snippets include scheduled workouts as timed workout items', () => {
+  const day = {
+    entries: [
+      { kind: 'activity', title: 'Coffee', start_time: '09:00' },
+    ],
+    work_shifts: [
+      { employer_name: 'ACME', effective_job_title: 'Server', start_time: '13:00', end_time: '17:00' },
+    ],
+    workouts: [
+      { title: 'Workout: Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
+    ],
+    todos: [
+      { title: 'Pack bag', due_time: '8:30 AM' },
+    ],
+  };
+
+  assert.deepEqual(whats_going_on_items(day).map((item) => [item.type, item.label]), [
+    ['workout', '07:00-08:00 Workout: Push Day'],
+    ['todo', '08:30 Pack bag'],
+    ['activity', '09:00 Coffee'],
+    ['work', '13:00-17:00 ACME - Server'],
+  ]);
+
+  const snippets = calendar_card_snippets(day);
+  assert.deepEqual(snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]), [
+    ['workout', '07:00', '08:00', 'Workout: Push Day', 'calendar-line calendar-line--workout calendar-line--timed-range'],
+    ['todo', '08:30', null, 'Pack bag', 'calendar-line calendar-line--todo'],
+    ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
+    ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
+  ]);
+});
+
 test('calendar card snippets hide semantic time labels while placing by abstraction start time', () => {
   const snippets = calendar_card_snippets({
     todos: [

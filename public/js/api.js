@@ -93,6 +93,22 @@ export const work_api = {
   },
 };
 
+export const list_fitness_exercises = () => request_json('/api/fitness/exercises');
+export const create_fitness_exercise = (exercise) => request_json('/api/fitness/exercises', { method: 'POST', body: JSON.stringify(exercise) });
+export const list_fitness_workouts = () => request_json('/api/fitness/workouts');
+export const create_fitness_workout = (workout) => request_json('/api/fitness/workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const list_scheduled_workouts = (start_date, end_date) => request_json(`/api/fitness/scheduled-workouts?start_date=${encodeURIComponent(start_date)}&end_date=${encodeURIComponent(end_date)}`);
+export const schedule_workout = (workout) => request_json('/api/fitness/scheduled-workouts', { method: 'POST', body: JSON.stringify(workout) });
+
+export const fitness_api = {
+  list_fitness_exercises,
+  create_fitness_exercise,
+  list_fitness_workouts,
+  create_fitness_workout,
+  list_scheduled_workouts,
+  schedule_workout,
+};
+
 export const my_files_api = {
   list: () => request_json('/api/my-files'),
   upload: (form_data) => request_form('/api/my-files', form_data),

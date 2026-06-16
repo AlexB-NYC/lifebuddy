@@ -123,6 +123,59 @@ function work_shift_template_from_binds(values) {
   };
 }
 
+function fitness_exercise_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    name: values[1],
+    normalized_name: values[2],
+    is_default: values[3],
+    created_at: values[4],
+    updated_at: values[5],
+  };
+}
+
+function fitness_workout_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    name: values[1],
+    notes: values[2],
+    archived_at: null,
+    created_at: values[3],
+    updated_at: values[4],
+  };
+}
+
+function fitness_workout_exercise_from_binds(values, id) {
+  return {
+    id,
+    workout_id: values[0],
+    exercise_id: values[1],
+    position: values[2],
+    sets: values[3],
+    reps: values[4],
+    notes: values[5],
+    created_at: values[6],
+    updated_at: values[7],
+  };
+}
+
+function fitness_scheduled_workout_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    workout_id: values[1],
+    scheduled_date: values[2],
+    start_time: values[3],
+    duration_minutes: values[4],
+    notes: values[5],
+    completed_at: null,
+    created_at: values[6],
+    updated_at: values[7],
+  };
+}
+
 function user_file_from_binds(values) {
   return {
     id: values[0],
@@ -162,6 +215,22 @@ function join_work_shift(db, template) {
     employer_name: employer?.name || null,
     employer_job_title: employer?.job_title || null,
     employer_location: employer?.location || null,
+  };
+}
+
+function join_fitness_workout_exercise(db, row) {
+  const exercise = db.fitness_exercises.get(Number(row.exercise_id));
+  return {
+    ...row,
+    exercise_name: exercise?.name || null,
+  };
+}
+
+function join_scheduled_fitness_workout(db, row) {
+  const workout = db.fitness_workouts.get(Number(row.workout_id));
+  return {
+    ...row,
+    workout_name: workout?.name || null,
   };
 }
 
@@ -373,6 +442,29 @@ class FakeStatement {
     if (normalized.startsWith('insert into work_shift_templates')) {
       this.db.work_shift_templates.set(this.values[0], work_shift_template_from_binds(this.values));
       return { success: true };
+    }
+    if (normalized.startsWith('insert into fitness_exercises')) {
+      const duplicate = [...this.db.fitness_exercises.values()]
+        .find((exercise) => exercise.user_id === this.values[0] && exercise.normalized_name === this.values[2]);
+      if (duplicate) throw new Error('UNIQUE constraint failed: fitness_exercises.user_id, fitness_exercises.normalized_name');
+      const id = this.db.next_fitness_exercise_id++;
+      this.db.fitness_exercises.set(id, fitness_exercise_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('insert into fitness_workouts')) {
+      const id = this.db.next_fitness_workout_id++;
+      this.db.fitness_workouts.set(id, fitness_workout_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('insert into fitness_workout_exercises')) {
+      const id = this.db.next_fitness_workout_exercise_id++;
+      this.db.fitness_workout_exercises.set(id, fitness_workout_exercise_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('insert into fitness_scheduled_workouts')) {
+      const id = this.db.next_fitness_scheduled_workout_id++;
+      this.db.fitness_scheduled_workouts.set(id, fitness_scheduled_workout_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
     }
     if (normalized.startsWith('update work_shift_templates set employer_id =')) {
       const [employer_id, title, job_title_override, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at, user_id, shift_id] = this.values;
@@ -823,6 +915,21 @@ class FakeStatement {
       const template = this.db.work_shift_templates.get(shift_id);
       return template?.user_id === user_id ? join_work_shift(this.db, template) : null;
     }
+    if (normalized.includes('from fitness_exercises') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, exercise_id] = this.values;
+      const exercise = this.db.fitness_exercises.get(Number(exercise_id));
+      return exercise?.user_id === user_id ? exercise : null;
+    }
+    if (normalized.includes('from fitness_exercises') && normalized.includes('where user_id = ?1 and normalized_name = ?2')) {
+      const [user_id, normalized_name] = this.values;
+      return [...this.db.fitness_exercises.values()]
+        .find((exercise) => exercise.user_id === user_id && exercise.normalized_name === normalized_name) || null;
+    }
+    if (normalized.includes('from fitness_workouts') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, workout_id] = this.values;
+      const workout = this.db.fitness_workouts.get(Number(workout_id));
+      return workout?.user_id === user_id && !workout.archived_at ? workout : null;
+    }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
     }
@@ -936,6 +1043,44 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from fitness_exercises')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.fitness_exercises.values()]
+        .filter((exercise) => exercise.user_id === user_id)
+        .sort((left, right) => Number(right.is_default || 0) - Number(left.is_default || 0) || String(left.name).localeCompare(String(right.name)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workout_exercises')) {
+      const workout_ids = new Set(this.values.map(Number));
+      const rows = [...this.db.fitness_workout_exercises.values()]
+        .filter((row) => workout_ids.has(Number(row.workout_id)))
+        .map((row) => join_fitness_workout_exercise(this.db, row))
+        .sort((left, right) => Number(left.workout_id) - Number(right.workout_id) || Number(left.position) - Number(right.position) || Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_scheduled_workouts')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.fitness_scheduled_workouts.values()]
+        .filter((row) => row.user_id === user_id && row.scheduled_date >= start_date && row.scheduled_date <= end_date)
+        .filter((row) => {
+          const workout = this.db.fitness_workouts.get(Number(row.workout_id));
+          return workout?.user_id === row.user_id;
+        })
+        .map((row) => join_scheduled_fitness_workout(this.db, row))
+        .sort((left, right) => String(left.scheduled_date).localeCompare(String(right.scheduled_date)) || String(left.start_time).localeCompare(String(right.start_time)) || Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workouts')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.fitness_workouts.values()]
+        .filter((workout) => workout.user_id === user_id && !workout.archived_at)
+        .sort((left, right) => String(left.name).localeCompare(String(right.name)) || String(left.created_at).localeCompare(String(right.created_at)));
+      return { results: rows };
+    }
+
     if (normalized.includes('from sync_changes')) {
       const [user_id, since_value, limit] = this.values;
       const rows = [...this.db.sync_changes.values()]
@@ -1039,6 +1184,10 @@ export class FakeD1 {
     this.work_employers = new Map();
     this.work_shift_templates = new Map();
     this.work_shift_skips = new Map();
+    this.fitness_exercises = new Map();
+    this.fitness_workouts = new Map();
+    this.fitness_workout_exercises = new Map();
+    this.fitness_scheduled_workouts = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
     this.finance_journal_lines = new Map();
@@ -1053,6 +1202,10 @@ export class FakeD1 {
     this.user_settings = new Map();
     this.user_files = new Map();
     this.next_sync_change_id = 1;
+    this.next_fitness_exercise_id = 1;
+    this.next_fitness_workout_id = 1;
+    this.next_fitness_workout_exercise_id = 1;
+    this.next_fitness_scheduled_workout_id = 1;
     this.prepared_sql = [];
   }
 
