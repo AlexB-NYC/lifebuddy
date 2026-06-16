@@ -8,15 +8,25 @@ import {
   format_scheduled_workout_for_calendar_day_data,
   format_workout_item_target,
   format_workout_summary_lines,
+  list_fitness_exercises,
   list_scheduled_workouts,
   normalize_exercise_name,
+  normalize_exercise_config,
   schedule_fitness_workout,
   scheduled_workout_end_time,
+  update_fitness_exercise,
 } from '../functions/_lib/fitness_repository.mjs';
 import { FakeD1 } from './fake_d1.mjs';
 
-async function seed_exercise(db, name = 'Bench Press') {
-  return create_fitness_exercise(db, 'test-user', { name }, new Date('2026-06-01T00:00:00.000Z'));
+function exercise_config(name) {
+  if (/run/i.test(name)) return { show_duration: true, show_distance: true, default_distance_unit: 'km' };
+  if (/bag|jump rope/i.test(name)) return { show_duration: true };
+  if (/plank/i.test(name)) return { show_reps: true, show_duration: true };
+  return { show_reps: true, show_sets: true };
+}
+
+async function seed_exercise(db, name = 'Bench Press', config = exercise_config(name)) {
+  return create_fitness_exercise(db, 'test-user', { name, ...config }, new Date('2026-06-01T00:00:00.000Z'));
 }
 
 async function seed_exercises(db, names) {
@@ -48,11 +58,88 @@ test('exercise names normalize duplicate punctuation, case, and whitespace', asy
   assert.equal(normalize_exercise_name('Sit-Up'), 'sit up');
 
   const db = new FakeD1();
-  const first = await create_fitness_exercise(db, 'test-user', { name: 'Pull-Up' });
+  const first = await create_fitness_exercise(db, 'test-user', { name: 'Pull-Up', show_reps: true });
   const duplicate = await create_fitness_exercise(db, 'test-user', { name: 'pull up' });
 
   assert.equal(duplicate.id, first.id);
   assert.equal(db.fitness_exercises.size, 1);
+});
+
+test('exercise config validation accepts target types and rejects invalid defaults', () => {
+  assert.deepEqual(normalize_exercise_config({ show_reps: true, default_reps: 8 }), {
+    show_reps: 1,
+    show_duration: 0,
+    show_distance: 0,
+    show_sets: 0,
+    default_reps: 8,
+    default_duration_seconds: null,
+    default_distance_value: null,
+    default_distance_unit: 'km',
+    default_sets: 1,
+  });
+  assert.equal(normalize_exercise_config({ show_duration: true }).show_duration, 1);
+  assert.equal(normalize_exercise_config({ show_distance: true }).default_distance_unit, 'km');
+  assert.equal(normalize_exercise_config({ show_reps: true, show_duration: true, show_distance: true, show_sets: true, default_sets: 3 }).default_sets, 3);
+  assert.throws(() => normalize_exercise_config({}), /enable reps, duration, or distance/i);
+  assert.throws(() => normalize_exercise_config({ show_sets: true }), /enable reps, duration, or distance/i);
+  assert.throws(() => normalize_exercise_config({ show_distance: true, default_distance_unit: 'yd' }), /default_distance_unit/);
+  assert.throws(() => normalize_exercise_config({ show_duration: true, default_reps: 8 }), /default_reps requires show_reps/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, default_duration_seconds: 30 }), /default_duration_seconds requires show_duration/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, default_distance_value: 3 }), /default_distance_value requires show_distance/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, default_reps: 0 }), /default_reps must be a positive integer/);
+  assert.throws(() => normalize_exercise_config({ show_duration: true, default_duration_seconds: 0 }), /default_duration_seconds must be a positive integer/);
+  assert.throws(() => normalize_exercise_config({ show_distance: true, default_distance_value: -1 }), /default_distance_value must be a positive number/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, show_sets: true, default_sets: 0 }), /sets must be a positive integer/);
+});
+
+test('exercise repository creates, updates, and hides placeholder defaults', async () => {
+  const db = new FakeD1();
+  db.fitness_exercises.set(99, {
+    id: 99,
+    user_id: 'test-user',
+    name: 'Seed Push-Up',
+    normalized_name: 'seed push up',
+    is_default: 1,
+    show_reps: 0,
+    show_duration: 0,
+    show_distance: 0,
+    show_sets: 0,
+    default_reps: null,
+    default_duration_seconds: null,
+    default_distance_value: null,
+    default_distance_unit: 'km',
+    default_sets: 1,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const road_run = await create_fitness_exercise(db, 'test-user', {
+    name: 'Road Run',
+    show_duration: true,
+    show_distance: true,
+    default_distance_unit: 'km',
+  });
+  assert.equal(road_run.show_distance, true);
+  assert.equal(road_run.default_distance_unit, 'km');
+
+  const updated = await update_fitness_exercise(db, 'test-user', road_run.id, {
+    name: 'Road Run',
+    show_distance: true,
+    default_distance_value: 8,
+    default_distance_unit: 'km',
+  });
+  assert.equal(updated.show_duration, false);
+  assert.equal(updated.default_distance_value, 8);
+
+  assert.deepEqual((await list_fitness_exercises(db, 'test-user')).map((exercise) => exercise.name), ['Road Run']);
+
+  const converted = await create_fitness_exercise(db, 'test-user', {
+    name: 'Seed Push-Up',
+    show_reps: true,
+  });
+  assert.equal(converted.id, 99);
+  assert.equal(converted.is_default, 0);
+  assert.deepEqual((await list_fitness_exercises(db, 'test-user')).map((exercise) => exercise.name), ['Road Run', 'Seed Push-Up']);
 });
 
 test('valid single exercise blocks preserve sets and summary formatting', async () => {
@@ -192,7 +279,7 @@ test('items support distance and useful target combinations', async () => {
   });
 
   assert.deepEqual(format_workout_summary_lines(workout), [
-    'Run — 3 mi / 45:00',
+    'Run — 45:00 / 3 mi',
     '2 rounds of Core',
     '3 reps × 0:30 Plank',
     '400 m Run',
@@ -209,6 +296,8 @@ test('items support distance and useful target combinations', async () => {
 test('workout block validation rejects invalid nested payloads before insert', async () => {
   const db = new FakeD1();
   const exercise = await seed_exercise(db);
+  const duration_exercise = await seed_exercise(db, 'Heavy Bag');
+  const distance_exercise = await seed_exercise(db, 'Road Run');
 
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', { name: 'Empty', blocks: [] }),
@@ -253,7 +342,7 @@ test('workout block validation rejects invalid nested payloads before insert', a
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad duration',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, duration_seconds: 0 }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: duration_exercise.id, duration_seconds: 0 }] }],
     }),
     /duration_seconds must be a positive integer/,
   );
@@ -267,35 +356,42 @@ test('workout block validation rejects invalid nested payloads before insert', a
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad distance',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: -1, distance_unit: 'mi' }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: distance_exercise.id, distance_value: -1, distance_unit: 'mi' }] }],
     }),
     /distance_value must be a positive number/,
   );
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Missing distance unit',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: 3 }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: distance_exercise.id, distance_value: 3 }] }],
     }),
     /distance_unit is required/,
   );
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad distance unit',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: 3, distance_unit: 'yd' }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: distance_exercise.id, distance_value: 3, distance_unit: 'yd' }] }],
     }),
     /distance_unit must be mi, km, or m/,
-  );
-  await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', {
-      name: 'Dirty distance unit',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 10, distance_unit: 'mi' }] }],
-    }),
-    /distance_unit must be empty/,
   );
 
   assert.equal(db.fitness_workouts.size, 0);
   assert.equal(db.fitness_workout_blocks.size, 0);
   assert.equal(db.fitness_workout_block_items.size, 0);
+});
+
+test('workout items ignore values hidden by exercise configuration', async () => {
+  const db = new FakeD1();
+  const exercise = await seed_exercise(db, 'Bench Press', { show_reps: true, show_sets: true });
+
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Hidden values ignored',
+    blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 10, duration_seconds: 30, distance_value: 1, distance_unit: 'mi', sets: 2 }] }],
+  });
+
+  assert.deepEqual(workout.blocks[0].items.map((item) => [item.reps, item.duration_seconds, item.distance_value, item.sets]), [
+    [10, null, null, 2],
+  ]);
 });
 
 test('schedule validation rejects invalid dates times durations and midnight crossings', async () => {

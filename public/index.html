@@ -332,6 +332,44 @@
         </div>
       </section>
 
+      <div class="modal-backdrop" id="fitness-exercise-modal" hidden>
+        <div class="modal-card fitness-exercise-modal-card" role="dialog" aria-modal="true" aria-labelledby="fitness-exercise-modal-title">
+          <div class="modal-card__head">
+            <h3 id="fitness-exercise-modal-title">Add exercise</h3>
+            <button class="modal-close" type="button" id="close-fitness-exercise-modal" aria-label="Close exercise dialog">x</button>
+          </div>
+          <form id="fitness-exercise-form" class="fitness-form fitness-form--modal" novalidate>
+            <label>Exercise name <input id="fitness-exercise-name" name="name" required maxlength="120" placeholder="Road Run"></label>
+            <div class="fitness-config-grid" role="group" aria-label="Exercise target fields">
+              <label class="todo-toggle"><input type="checkbox" name="show_reps"> Reps</label>
+              <label class="todo-toggle"><input type="checkbox" name="show_duration"> Duration</label>
+              <label class="todo-toggle"><input type="checkbox" name="show_distance"> Distance</label>
+              <label class="todo-toggle"><input type="checkbox" name="show_sets"> Sets</label>
+            </div>
+            <div class="fitness-config-defaults">
+              <label data-exercise-default="reps" hidden>Default reps <input name="default_reps" type="number" min="1" step="1" placeholder="8"></label>
+              <label data-exercise-default="duration" hidden>Default duration <input name="default_duration_text" inputmode="numeric" placeholder="0:30"></label>
+              <div class="todo-form__row" data-exercise-default="distance" hidden>
+                <label>Default distance <input name="default_distance_value" type="number" min="0" step="any" placeholder="8"></label>
+                <label>Default unit
+                  <select name="default_distance_unit">
+                    <option value="km">km</option>
+                    <option value="mi">mi</option>
+                    <option value="m">m</option>
+                  </select>
+                </label>
+              </div>
+              <label data-exercise-default="sets" hidden>Default sets <input name="default_sets" type="number" min="1" step="1" value="1" placeholder="3"></label>
+            </div>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-fitness-exercise-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Save exercise</button>
+            </div>
+            <p class="form-message" id="fitness-exercise-modal-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+
       <div class="modal-backdrop" id="calendar-day-modal" hidden>
         <div class="modal-card calendar-day-modal-card" role="dialog" aria-modal="true" aria-labelledby="calendar-day-modal-title">
           <div class="modal-card__head">
