@@ -154,20 +154,30 @@
           <div class="health-grid">
             <section class="health-card health-card--wide" aria-labelledby="fitness-create-title">
               <div class="health-card__head">
-                <h4 id="fitness-create-title">Create Workout</h4>
+                <h4 id="fitness-create-title">Workout Builder</h4>
               </div>
               <form id="fitness-workout-form" class="fitness-form" novalidate>
                 <div class="todo-form__row">
-                  <label>Workout name <input name="name" required maxlength="160" placeholder="Push Day"></label>
+                  <label>Workout name <input id="fitness-workout-name" name="name" required maxlength="160" placeholder="Conditioning Circuit"></label>
                   <label>Notes <input name="notes" maxlength="1000" placeholder="Optional"></label>
                 </div>
-                <div id="fitness-exercise-rows" class="fitness-exercise-rows"></div>
+                <div class="fitness-builder-actions">
+                  <button class="btn-subtle" type="button" id="fitness-add-single-block">Add single exercise</button>
+                  <button class="btn-subtle" type="button" id="fitness-add-group-block">Add group</button>
+                </div>
+                <div id="fitness-block-list" class="fitness-block-list"></div>
                 <div class="fitness-form__actions">
-                  <button class="btn-subtle" type="button" id="fitness-add-exercise-row">Add row</button>
                   <button class="btn-primary" type="submit">Save workout</button>
                 </div>
                 <p class="form-message" id="fitness-workout-message" aria-live="polite"></p>
               </form>
+            </section>
+
+            <section class="health-card" aria-labelledby="fitness-preview-title">
+              <div class="health-card__head">
+                <h4 id="fitness-preview-title">Live Preview</h4>
+              </div>
+              <div id="fitness-live-preview" class="fitness-live-preview"></div>
             </section>
 
             <section class="health-card" aria-labelledby="fitness-saved-title">

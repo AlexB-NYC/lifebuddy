@@ -3,13 +3,21 @@ import { record_sync_change } from './sync_repository.mjs';
 
 const EXERCISE_FIELDS = 'id, user_id, name, normalized_name, is_default, created_at, updated_at';
 const WORKOUT_FIELDS = 'id, user_id, name, notes, archived_at, created_at, updated_at';
+const BLOCK_FIELDS = `
+  id, workout_id, position, block_type, name, repeat_count, variation_mode,
+  notes, created_at, updated_at
+`;
 const SCHEDULE_FIELDS = `
   s.id, s.user_id, s.workout_id, s.scheduled_date, s.start_time, s.duration_minutes,
   s.notes, s.completed_at, s.created_at, s.updated_at, w.name AS workout_name
 `;
 const MAX_EXERCISE_NAME_LENGTH = 120;
 const MAX_WORKOUT_NAME_LENGTH = 160;
+const MAX_BLOCK_NAME_LENGTH = 160;
 const MAX_NOTES_LENGTH = 1000;
+const VALID_BLOCK_TYPES = new Set(['single', 'group']);
+const VALID_GROUP_VARIATION_MODES = new Set(['repeat', 'rounds']);
+const VALID_TARGET_TYPES = new Set(['reps', 'duration']);
 
 function now_iso(now = new Date()) {
   return now.toISOString();
@@ -44,10 +52,62 @@ export function normalize_exercise_name(value) {
     .replace(/\s+/g, ' ');
 }
 
+export function validate_exercise_name(value) {
+  const name = clean_required_text(value, 'Exercise name', MAX_EXERCISE_NAME_LENGTH);
+  if (!normalize_exercise_name(name)) throw new Error('Exercise name is required.');
+  return name;
+}
+
+export function validate_workout_name(value) {
+  return clean_required_text(value, 'Workout name', MAX_WORKOUT_NAME_LENGTH);
+}
+
 export function validate_positive_integer(value, label) {
   const number = Number(value);
   if (!Number.isInteger(number) || number <= 0) throw new Error(`${label} must be a positive integer.`);
   return number;
+}
+
+export function validate_block_type(value) {
+  const block_type = String(value || '').trim();
+  if (!VALID_BLOCK_TYPES.has(block_type)) throw new Error('block_type must be single or group.');
+  return block_type;
+}
+
+export function validate_group_variation_mode(value = 'repeat') {
+  const variation_mode = String(value || 'repeat').trim();
+  if (!VALID_GROUP_VARIATION_MODES.has(variation_mode)) throw new Error('variation_mode must be repeat or rounds.');
+  return variation_mode;
+}
+
+export function validate_repeat_count(value = 1) {
+  return validate_positive_integer(value === undefined || value === null || value === '' ? 1 : value, 'repeat_count');
+}
+
+export function validate_round_number(value, repeat_count = null) {
+  const round_number = validate_positive_integer(value, 'round_number');
+  if (repeat_count !== null && round_number > repeat_count) {
+    throw new Error('round_number must be within repeat_count.');
+  }
+  return round_number;
+}
+
+export function validate_positive_sets(value = 1) {
+  return validate_positive_integer(value === undefined || value === null || value === '' ? 1 : value, 'sets');
+}
+
+export function validate_target_type(value) {
+  const target_type = String(value || '').trim();
+  if (!VALID_TARGET_TYPES.has(target_type)) throw new Error('target_type must be reps or duration.');
+  return target_type;
+}
+
+export function validate_reps_target(value) {
+  return validate_positive_integer(value, 'reps target');
+}
+
+export function validate_duration_target(value) {
+  return validate_positive_integer(value, 'duration target');
 }
 
 export function validate_fitness_date(value, label = 'scheduled_date') {
@@ -103,6 +163,68 @@ export function scheduled_workout_end_time(start_time, duration_minutes) {
   return format_time_from_minutes(end);
 }
 
+export function format_duration_seconds(seconds) {
+  const total = validate_duration_target(seconds);
+  const minutes = Math.floor(total / 60);
+  const remainder = total % 60;
+  return `${minutes}:${String(remainder).padStart(2, '0')}`;
+}
+
+function plural(value, singular, plural_value = `${singular}s`) {
+  return Number(value) === 1 ? singular : plural_value;
+}
+
+function item_target_text(item, { reps_suffix = false } = {}) {
+  if (item.target_type === 'duration') return format_duration_seconds(item.target_value);
+  return `${item.target_value}${reps_suffix ? ` ${plural(item.target_value, 'rep')}` : ''}`;
+}
+
+export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
+  if (!item) return '';
+  const exercise_name = item.exercise_name || item.name || 'Exercise';
+  const target = item_target_text(item, { reps_suffix });
+  const sets = Number(item.sets || 1);
+  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} x ${target} ${exercise_name}`;
+  return `${target} ${exercise_name}`;
+}
+
+export function format_single_block_summary(block) {
+  const item = (block?.items || [])[0];
+  if (!item) return '';
+  const exercise_name = item.exercise_name || item.name || block?.name || 'Exercise';
+  const sets = Number(item.sets || 1);
+  return `${exercise_name} - ${sets} ${plural(sets, 'set')} x ${item_target_text(item, { reps_suffix: true })}`;
+}
+
+export function format_workout_block_summary_lines(block) {
+  if (!block) return [];
+  if (block.block_type === 'single') return [format_single_block_summary(block)].filter(Boolean);
+  const name = block.name || 'Group';
+  if (block.variation_mode === 'rounds') {
+    const lines = [];
+    for (const round of block.rounds || []) {
+      lines.push(`Round ${round.round_number}`);
+      for (const item of round.items || []) {
+        lines.push(format_workout_item_target(item, { show_sets: Number(item.sets || 1) > 1 }));
+      }
+    }
+    return lines;
+  }
+  const lines = [`${block.repeat_count} ${plural(block.repeat_count, 'round')} of ${name}`];
+  for (const item of block.items || []) {
+    lines.push(format_workout_item_target(item, { show_sets: Number(item.sets || 1) > 1 }));
+  }
+  return lines;
+}
+
+export function format_workout_summary_lines(workout) {
+  return (workout?.blocks || []).flatMap(format_workout_block_summary_lines).filter(Boolean);
+}
+
+export function format_workout_summary(workout) {
+  return format_workout_summary_lines(workout).join('; ');
+}
+
 function last_row_id(result) {
   return Number(
     result?.meta?.last_row_id
@@ -126,9 +248,71 @@ function normalize_exercise(row) {
   };
 }
 
-function normalize_workout(row, exercises = []) {
+function normalize_workout_item(row) {
   if (!row) return null;
   return {
+    id: Number(row.id),
+    block_id: Number(row.block_id),
+    workout_id: Number(row.workout_id),
+    round_number: Number(row.round_number),
+    position: Number(row.position),
+    exercise_id: Number(row.exercise_id),
+    exercise_name: row.exercise_name || row.name || null,
+    target_type: row.target_type,
+    target_value: Number(row.target_value),
+    sets: Number(row.sets || 1),
+    notes: row.notes || null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function normalize_workout_block(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    workout_id: Number(row.workout_id),
+    position: Number(row.position),
+    block_type: row.block_type,
+    name: row.name || null,
+    repeat_count: Number(row.repeat_count || 1),
+    variation_mode: row.variation_mode || 'repeat',
+    notes: row.notes || null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    items: [],
+    rounds: [],
+  };
+}
+
+function finalize_block(block, items = []) {
+  const sorted_items = [...items].sort((left, right) => (
+    Number(left.round_number) - Number(right.round_number)
+    || Number(left.position) - Number(right.position)
+    || Number(left.id) - Number(right.id)
+  ));
+  if (block.block_type === 'group' && block.variation_mode === 'rounds') {
+    const by_round = new Map();
+    for (let round_number = 1; round_number <= block.repeat_count; round_number += 1) by_round.set(round_number, []);
+    for (const item of sorted_items) {
+      if (!by_round.has(item.round_number)) by_round.set(item.round_number, []);
+      by_round.get(item.round_number).push(item);
+    }
+    block.rounds = [...by_round.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([round_number, round_items]) => ({ round_number, items: round_items }));
+    block.items = [];
+  } else {
+    block.items = sorted_items.filter((item) => item.round_number === 1);
+    block.rounds = [];
+  }
+  block.summary_lines = format_workout_block_summary_lines(block);
+  return block;
+}
+
+function normalize_workout(row, blocks = []) {
+  if (!row) return null;
+  const workout = {
     id: Number(row.id),
     user_id: row.user_id || 'default',
     name: row.name,
@@ -136,24 +320,11 @@ function normalize_workout(row, exercises = []) {
     archived_at: row.archived_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    exercises,
+    blocks,
   };
-}
-
-function normalize_workout_exercise(row) {
-  if (!row) return null;
-  return {
-    id: Number(row.id),
-    workout_id: Number(row.workout_id),
-    exercise_id: Number(row.exercise_id),
-    exercise_name: row.exercise_name || row.name || null,
-    position: Number(row.position),
-    sets: Number(row.sets),
-    reps: Number(row.reps),
-    notes: row.notes || null,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  };
+  workout.summary_lines = format_workout_summary_lines(workout);
+  workout.summary = format_workout_summary(workout);
+  return workout;
 }
 
 function calendar_sync_scope(date) {
@@ -198,9 +369,8 @@ export async function get_fitness_exercise_by_name(db, user_id, name) {
 }
 
 export async function create_fitness_exercise(db, user_id, input, now = new Date()) {
-  const name = clean_required_text(input?.name, 'Exercise name', MAX_EXERCISE_NAME_LENGTH);
+  const name = validate_exercise_name(input?.name);
   const normalized_name = normalize_exercise_name(name);
-  if (!normalized_name) throw new Error('Exercise name is required.');
   const current = await get_fitness_exercise_by_name(db, user_id, name);
   if (current) return current;
 
@@ -230,24 +400,150 @@ export async function create_fitness_exercise(db, user_id, input, now = new Date
   }
 }
 
-async function workout_exercise_rows(db, workout_ids) {
+async function normalize_workout_item_input(db, user_id, row, { round_number, position }) {
+  const exercise_id = validate_positive_integer(row?.exercise_id, 'exercise_id');
+  const exercise = await get_fitness_exercise(db, user_id, exercise_id);
+  if (!exercise) throw new Error('Every item must reference an existing exercise.');
+  const target_type = validate_target_type(row?.target_type);
+  const target_value = target_type === 'duration'
+    ? validate_duration_target(row?.target_value)
+    : validate_reps_target(row?.target_value);
+
+  return {
+    round_number,
+    position,
+    exercise_id,
+    exercise_name: exercise.name,
+    target_type,
+    target_value,
+    sets: validate_positive_sets(row?.sets),
+    notes: clean_optional_text(row?.notes, 'Exercise item notes'),
+  };
+}
+
+async function normalize_item_sequence(db, user_id, items, { round_number }) {
+  if (!Array.isArray(items) || !items.length) throw new Error('Each block sequence must include at least one item.');
+  const normalized = [];
+  for (const [index, row] of items.entries()) {
+    normalized.push(await normalize_workout_item_input(db, user_id, row, {
+      round_number,
+      position: index + 1,
+    }));
+  }
+  return normalized;
+}
+
+export async function validate_block_arrays(db, user_id, blocks) {
+  if (!Array.isArray(blocks) || blocks.length === 0) throw new Error('Workout must include at least one block.');
+
+  const normalized_blocks = [];
+  for (const [index, raw_block] of blocks.entries()) {
+    const block_type = validate_block_type(raw_block?.block_type);
+    const name = clean_optional_text(raw_block?.name, 'Block name', MAX_BLOCK_NAME_LENGTH);
+    const notes = clean_optional_text(raw_block?.notes, 'Block notes');
+    const position = index + 1;
+
+    if (block_type === 'single') {
+      const items = Array.isArray(raw_block?.items) ? raw_block.items : [];
+      if (items.length !== 1) throw new Error('A single block must contain exactly one item.');
+      const normalized_items = await normalize_item_sequence(db, user_id, items, { round_number: 1 });
+      normalized_blocks.push({
+        position,
+        block_type,
+        name,
+        repeat_count: 1,
+        variation_mode: 'repeat',
+        notes,
+        items: normalized_items,
+        rounds: [],
+      });
+      continue;
+    }
+
+    const variation_mode = validate_group_variation_mode(raw_block?.variation_mode || 'repeat');
+    const repeat_count = validate_repeat_count(raw_block?.repeat_count || 1);
+    if (variation_mode === 'repeat') {
+      const items = Array.isArray(raw_block?.items) ? raw_block.items : [];
+      if (items.some((item) => item?.round_number !== undefined && Number(item.round_number) !== 1)) {
+        throw new Error('Repeat groups only accept items for round 1.');
+      }
+      const normalized_items = await normalize_item_sequence(db, user_id, items, { round_number: 1 });
+      normalized_blocks.push({
+        position,
+        block_type,
+        name,
+        repeat_count,
+        variation_mode,
+        notes,
+        items: normalized_items,
+        rounds: [],
+      });
+      continue;
+    }
+
+    const rounds = Array.isArray(raw_block?.rounds) ? raw_block.rounds : [];
+    const by_round = new Map();
+    for (const [round_index, round] of rounds.entries()) {
+      const round_number = validate_round_number(round?.round_number ?? round_index + 1, repeat_count);
+      if (by_round.has(round_number)) throw new Error('Varied group rounds must not repeat round_number.');
+      const items = await normalize_item_sequence(db, user_id, round?.items, { round_number });
+      by_round.set(round_number, { round_number, items });
+    }
+    for (let round_number = 1; round_number <= repeat_count; round_number += 1) {
+      if (!by_round.has(round_number)) throw new Error(`Varied group must include round ${round_number}.`);
+    }
+    const normalized_rounds = [...by_round.values()].sort((left, right) => left.round_number - right.round_number);
+    normalized_blocks.push({
+      position,
+      block_type,
+      name,
+      repeat_count,
+      variation_mode,
+      notes,
+      items: [],
+      rounds: normalized_rounds,
+    });
+  }
+
+  return normalized_blocks;
+}
+
+export const validate_block_array = validate_block_arrays;
+
+async function workout_blocks_for_workouts(db, workout_ids) {
   const ids = [...new Set((workout_ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
   if (!ids.length) return new Map();
   const placeholders = ids.map((_, index) => `?${index + 1}`).join(', ');
-  const result = await db.prepare(`
-    SELECT wx.id, wx.workout_id, wx.exercise_id, wx.position, wx.sets, wx.reps, wx.notes,
-           wx.created_at, wx.updated_at, e.name AS exercise_name
-    FROM fitness_workout_exercises wx
-    JOIN fitness_exercises e ON e.id = wx.exercise_id
-    WHERE wx.workout_id IN (${placeholders})
-    ORDER BY wx.workout_id ASC, wx.position ASC, wx.id ASC
+
+  const block_result = await db.prepare(`
+    SELECT ${BLOCK_FIELDS}
+    FROM fitness_workout_blocks
+    WHERE workout_id IN (${placeholders})
+    ORDER BY workout_id ASC, position ASC, id ASC
+  `).bind(...ids).all();
+  const blocks = (block_result.results || []).map(normalize_workout_block).filter(Boolean);
+
+  const item_result = await db.prepare(`
+    SELECT i.id, i.block_id, b.workout_id, i.round_number, i.position, i.exercise_id,
+           i.target_type, i.target_value, i.sets, i.notes, i.created_at, i.updated_at,
+           e.name AS exercise_name
+    FROM fitness_workout_block_items i
+    JOIN fitness_workout_blocks b ON b.id = i.block_id
+    JOIN fitness_exercises e ON e.id = i.exercise_id
+    WHERE b.workout_id IN (${placeholders})
+    ORDER BY b.workout_id ASC, b.position ASC, i.round_number ASC, i.position ASC, i.id ASC
   `).bind(...ids).all();
 
+  const items_by_block = new Map();
+  for (const item of (item_result.results || []).map(normalize_workout_item).filter(Boolean)) {
+    if (!items_by_block.has(item.block_id)) items_by_block.set(item.block_id, []);
+    items_by_block.get(item.block_id).push(item);
+  }
+
   const by_workout = new Map(ids.map((id) => [id, []]));
-  for (const row of result.results || []) {
-    const exercise = normalize_workout_exercise(row);
-    if (!by_workout.has(exercise.workout_id)) by_workout.set(exercise.workout_id, []);
-    by_workout.get(exercise.workout_id).push(exercise);
+  for (const block of blocks) {
+    if (!by_workout.has(block.workout_id)) by_workout.set(block.workout_id, []);
+    by_workout.get(block.workout_id).push(finalize_block(block, items_by_block.get(block.id) || []));
   }
   return by_workout;
 }
@@ -259,7 +555,7 @@ export async function get_fitness_workout(db, user_id, workout_id) {
     WHERE user_id = ?1 AND id = ?2 AND archived_at IS NULL
   `).bind(user_id, Number(workout_id)).first();
   if (!row) return null;
-  const rows = await workout_exercise_rows(db, [row.id]);
+  const rows = await workout_blocks_for_workouts(db, [row.id]);
   return normalize_workout(row, rows.get(Number(row.id)) || []);
 }
 
@@ -272,35 +568,21 @@ export async function list_fitness_workouts(db, user_id) {
   `).bind(user_id).all();
 
   const workouts = (result.results || []).map((row) => normalize_workout(row)).filter(Boolean);
-  const rows = await workout_exercise_rows(db, workouts.map((workout) => workout.id));
-  return workouts.map((workout) => ({
-    ...workout,
-    exercises: rows.get(workout.id) || [],
-  }));
+  const rows = await workout_blocks_for_workouts(db, workouts.map((workout) => workout.id));
+  return workouts.map((workout) => normalize_workout(workout, rows.get(workout.id) || []));
 }
 
-async function normalize_workout_rows(db, user_id, rows) {
-  if (!Array.isArray(rows) || rows.length === 0) throw new Error('Workout must include at least one exercise.');
-  const normalized = [];
-  for (const [index, row] of rows.entries()) {
-    const exercise_id = validate_positive_integer(row?.exercise_id, 'exercise_id');
-    const exercise = await get_fitness_exercise(db, user_id, exercise_id);
-    if (!exercise) throw new Error('Each exercise row must reference an existing exercise.');
-    normalized.push({
-      exercise_id,
-      position: index + 1,
-      sets: validate_positive_integer(row?.sets, 'sets'),
-      reps: validate_positive_integer(row?.reps, 'reps'),
-      notes: clean_optional_text(row?.notes, 'Exercise notes'),
-    });
+function items_for_block(block) {
+  if (block.variation_mode === 'rounds') {
+    return (block.rounds || []).flatMap((round) => round.items || []);
   }
-  return normalized;
+  return block.items || [];
 }
 
 export async function create_fitness_workout(db, user_id, input, now = new Date()) {
-  const name = clean_required_text(input?.name, 'Workout name', MAX_WORKOUT_NAME_LENGTH);
+  const name = validate_workout_name(input?.name);
   const notes = clean_optional_text(input?.notes, 'Workout notes');
-  const rows = await normalize_workout_rows(db, user_id, input?.exercises);
+  const blocks = await validate_block_arrays(db, user_id, input?.blocks);
   const timestamp = now_iso(now);
   const result = await db.prepare(`
     INSERT INTO fitness_workouts (user_id, name, notes, archived_at, created_at, updated_at)
@@ -308,22 +590,45 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
   `).bind(user_id, name, notes, timestamp, timestamp).run();
   const workout_id = last_row_id(result);
 
-  for (const row of rows) {
-    await db.prepare(`
-      INSERT INTO fitness_workout_exercises (
-        workout_id, exercise_id, position, sets, reps, notes, created_at, updated_at
+  for (const block of blocks) {
+    const block_result = await db.prepare(`
+      INSERT INTO fitness_workout_blocks (
+        workout_id, position, block_type, name, repeat_count, variation_mode, notes, created_at, updated_at
       )
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
     `).bind(
       workout_id,
-      row.exercise_id,
-      row.position,
-      row.sets,
-      row.reps,
-      row.notes,
+      block.position,
+      block.block_type,
+      block.name,
+      block.repeat_count,
+      block.variation_mode,
+      block.notes,
       timestamp,
       timestamp,
     ).run();
+    const block_id = last_row_id(block_result);
+
+    for (const item of items_for_block(block)) {
+      await db.prepare(`
+        INSERT INTO fitness_workout_block_items (
+          block_id, round_number, position, exercise_id, target_type, target_value,
+          sets, notes, created_at, updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+      `).bind(
+        block_id,
+        item.round_number,
+        item.position,
+        item.exercise_id,
+        item.target_type,
+        item.target_value,
+        item.sets,
+        item.notes,
+        timestamp,
+        timestamp,
+      ).run();
+    }
   }
 
   const workout = await get_fitness_workout(db, user_id, workout_id);
@@ -339,7 +644,7 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
   return workout;
 }
 
-function normalize_scheduled_workout(row, exercises = []) {
+function normalize_scheduled_workout(row, blocks = []) {
   if (!row) return null;
   const duration_minutes = Number(row.duration_minutes || 60);
   let end_time = null;
@@ -348,6 +653,15 @@ function normalize_scheduled_workout(row, exercises = []) {
   } catch {
     end_time = null;
   }
+  const workout = normalize_workout({
+    id: row.workout_id,
+    user_id: row.user_id,
+    name: row.workout_name || row.name || 'Workout',
+    notes: null,
+    archived_at: null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }, blocks);
   return {
     id: Number(row.id),
     user_id: row.user_id || 'default',
@@ -361,7 +675,9 @@ function normalize_scheduled_workout(row, exercises = []) {
     completed_at: row.completed_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    exercises,
+    blocks,
+    summary_lines: workout.summary_lines,
+    summary: workout.summary,
   };
 }
 
@@ -382,7 +698,9 @@ export function format_scheduled_workout_for_calendar_day_data(workout) {
     duration_minutes: workout.duration_minutes,
     notes: workout.notes || null,
     completed_at: workout.completed_at || null,
-    exercises: workout.exercises || [],
+    blocks: workout.blocks || [],
+    summary_lines: workout.summary_lines || [],
+    summary: workout.summary || '',
   };
 }
 
@@ -402,12 +720,13 @@ export async function list_scheduled_workouts(db, { user_id, start_date, end_dat
     WHERE s.user_id = ?1
       AND s.scheduled_date >= ?2
       AND s.scheduled_date <= ?3
+      AND w.archived_at IS NULL
     ORDER BY s.scheduled_date ASC, s.start_time ASC, s.id ASC
   `).bind(user_id, start, end).all();
 
   const rows = result.results || [];
-  const exercise_rows = await workout_exercise_rows(db, rows.map((row) => row.workout_id));
-  return rows.map((row) => normalize_scheduled_workout(row, exercise_rows.get(Number(row.workout_id)) || []))
+  const block_rows = await workout_blocks_for_workouts(db, rows.map((row) => row.workout_id));
+  return rows.map((row) => normalize_scheduled_workout(row, block_rows.get(Number(row.workout_id)) || []))
     .filter(Boolean);
 }
 

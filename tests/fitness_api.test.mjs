@@ -33,30 +33,53 @@ test('fitness API creates duplicate exercises idempotently', async () => {
   assert.deepEqual(listed_body.data.map((exercise) => exercise.name), ['Pull-Up']);
 });
 
-test('fitness API creates workouts and schedules them by date range', async () => {
+test('fitness API creates block workouts and schedules them by date range', async () => {
   const db = new FakeD1();
   const bench_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bench Press' }), env: env(db) });
-  const squat_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Squat' }), env: env(db) });
+  const squat_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bodyweight Squat' }), env: env(db) });
+  const bag_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Heavy Bag' }), env: env(db) });
   const bench = (await bench_response.json()).data;
   const squat = (await squat_response.json()).data;
+  const bag = (await bag_response.json()).data;
 
   const workout_response = await createWorkout({
     request: request('/api/fitness/workouts', {
-      name: 'Strength',
-      exercises: [
-        { exercise_id: bench.id, sets: 3, reps: 8 },
-        { exercise_id: squat.id, sets: 5, reps: 5 },
+      name: 'Conditioning Strength',
+      blocks: [
+        {
+          block_type: 'group',
+          name: 'Heavy Bag Circuit',
+          variation_mode: 'repeat',
+          repeat_count: 3,
+          items: [
+            { exercise_id: bag.id, target_type: 'duration', target_value: 300 },
+            { exercise_id: squat.id, target_type: 'reps', target_value: 40 },
+          ],
+        },
+        {
+          block_type: 'single',
+          items: [
+            { exercise_id: bench.id, target_type: 'reps', target_value: 8, sets: 3 },
+          ],
+        },
       ],
     }),
     env: env(db),
   });
   const workout = (await workout_response.json()).data;
   assert.equal(workout_response.status, 201);
-  assert.equal(workout.exercises.length, 2);
+  assert.equal(workout.blocks.length, 2);
+  assert.deepEqual(workout.summary_lines, [
+    '3 rounds of Heavy Bag Circuit',
+    '5:00 Heavy Bag',
+    '40 Bodyweight Squat',
+    'Bench Press - 3 sets x 8 reps',
+  ]);
 
   const workouts_response = await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) });
   const workouts_body = await workouts_response.json();
-  assert.equal(workouts_body.data[0].name, 'Strength');
+  assert.equal(workouts_body.data[0].name, 'Conditioning Strength');
+  assert.equal(workouts_body.data[0].blocks[0].items.length, 2);
 
   const schedule_response = await scheduleWorkout({
     request: request('/api/fitness/scheduled-workouts', {
@@ -74,8 +97,8 @@ test('fitness API creates workouts and schedules them by date range', async () =
     env: env(db),
   });
   const scheduled_body = await scheduled_response.json();
-  assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.workout_name]), [
-    ['2026-06-20', '07:00', '08:00', 'Strength'],
+  assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.workout_name, item.summary_lines[0]]), [
+    ['2026-06-20', '07:00', '08:00', 'Conditioning Strength', '3 rounds of Heavy Bag Circuit'],
   ]);
 });
 

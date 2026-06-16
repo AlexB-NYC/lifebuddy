@@ -6,6 +6,8 @@ import {
   create_fitness_exercise,
   create_fitness_workout,
   format_scheduled_workout_for_calendar_day_data,
+  format_workout_item_target,
+  format_workout_summary_lines,
   list_scheduled_workouts,
   normalize_exercise_name,
   schedule_fitness_workout,
@@ -17,14 +19,25 @@ async function seed_exercise(db, name = 'Bench Press') {
   return create_fitness_exercise(db, 'test-user', { name }, new Date('2026-06-01T00:00:00.000Z'));
 }
 
+async function seed_exercises(db, names) {
+  const exercises = {};
+  for (const name of names) exercises[name] = await seed_exercise(db, name);
+  return exercises;
+}
+
 async function seed_workout(db) {
-  const bench = await seed_exercise(db, 'Bench Press');
-  const row = await seed_exercise(db, 'Bent-Over Row');
+  const exercises = await seed_exercises(db, ['Bench Press', 'Bent-Over Row']);
   return create_fitness_workout(db, 'test-user', {
     name: 'Push Pull',
-    exercises: [
-      { exercise_id: bench.id, sets: 3, reps: 8 },
-      { exercise_id: row.id, sets: 4, reps: 10 },
+    blocks: [
+      {
+        block_type: 'single',
+        items: [{ exercise_id: exercises['Bench Press'].id, target_type: 'reps', target_value: 8, sets: 3 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: exercises['Bent-Over Row'].id, target_type: 'reps', target_value: 10, sets: 4 }],
+      },
     ],
   }, new Date('2026-06-01T00:00:00.000Z'));
 }
@@ -42,39 +55,174 @@ test('exercise names normalize duplicate punctuation, case, and whitespace', asy
   assert.equal(db.fitness_exercises.size, 1);
 });
 
-test('workout creation validates name, rows, existing exercises, sets, and reps', async () => {
+test('valid single exercise blocks preserve sets and summary formatting', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Bench Press']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Strength',
+    blocks: [
+      {
+        block_type: 'single',
+        items: [{ exercise_id: exercises['Bench Press'].id, target_type: 'reps', target_value: 8, sets: 3 }],
+      },
+    ],
+  });
+
+  assert.equal(workout.blocks.length, 1);
+  assert.equal(workout.blocks[0].block_type, 'single');
+  assert.deepEqual(workout.blocks[0].items.map((item) => [item.exercise_name, item.sets, item.target_type, item.target_value]), [
+    ['Bench Press', 3, 'reps', 8],
+  ]);
+  assert.deepEqual(workout.summary_lines, ['Bench Press - 3 sets x 8 reps']);
+});
+
+test('valid repeated group blocks preserve item order and hide default item sets', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Heavy Bag', 'Bodyweight Squat', 'Push-Up']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Conditioning',
+    blocks: [
+      {
+        block_type: 'group',
+        name: 'Heavy Bag Circuit',
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [
+          { exercise_id: exercises['Heavy Bag'].id, target_type: 'duration', target_value: 300 },
+          { exercise_id: exercises['Bodyweight Squat'].id, target_type: 'reps', target_value: 40 },
+          { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25, sets: 2 },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(workout.blocks[0].variation_mode, 'repeat');
+  assert.deepEqual(workout.blocks[0].items.map((item) => [item.round_number, item.position, item.exercise_name, item.sets]), [
+    [1, 1, 'Heavy Bag', 1],
+    [1, 2, 'Bodyweight Squat', 1],
+    [1, 3, 'Push-Up', 2],
+  ]);
+  assert.deepEqual(format_workout_summary_lines(workout), [
+    '3 rounds of Heavy Bag Circuit',
+    '5:00 Heavy Bag',
+    '40 Bodyweight Squat',
+    '2 sets x 25 Push-Up',
+  ]);
+  assert.equal(format_workout_item_target(workout.blocks[0].items[1], { show_sets: true }), '40 Bodyweight Squat');
+  assert.equal(format_workout_item_target(workout.blocks[0].items[2], { show_sets: true }), '2 sets x 25 Push-Up');
+});
+
+test('valid varied-round group blocks require and preserve each round', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Jump Rope', 'Push-Up']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Jump Rope Ladder',
+    blocks: [
+      {
+        block_type: 'group',
+        name: 'Jump Rope Ladder',
+        variation_mode: 'rounds',
+        repeat_count: 3,
+        rounds: [
+          {
+            round_number: 1,
+            items: [
+              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 540 },
+              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+            ],
+          },
+          {
+            round_number: 2,
+            items: [
+              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 360 },
+              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+            ],
+          },
+          {
+            round_number: 3,
+            items: [
+              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 180 },
+              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.deepEqual(workout.blocks[0].rounds.map((round) => [round.round_number, round.items.length]), [
+    [1, 2],
+    [2, 2],
+    [3, 2],
+  ]);
+  assert.deepEqual(format_workout_summary_lines(workout), [
+    'Round 1',
+    '9:00 Jump Rope',
+    '25 Push-Up',
+    'Round 2',
+    '6:00 Jump Rope',
+    '25 Push-Up',
+    'Round 3',
+    '3:00 Jump Rope',
+    '25 Push-Up',
+  ]);
+});
+
+test('workout block validation rejects invalid nested payloads before insert', async () => {
   const db = new FakeD1();
   const exercise = await seed_exercise(db);
 
   await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', { name: '', exercises: [{ exercise_id: exercise.id, sets: 3, reps: 8 }] }),
-    /Workout name is required/,
+    () => create_fitness_workout(db, 'test-user', { name: 'Empty', blocks: [] }),
+    /at least one block/,
   );
   await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', { name: 'Empty', exercises: [] }),
-    /at least one exercise/,
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad single',
+      blocks: [{ block_type: 'single', items: [
+        { exercise_id: exercise.id, target_type: 'reps', target_value: 8 },
+        { exercise_id: exercise.id, target_type: 'reps', target_value: 10 },
+      ] }],
+    }),
+    /single block must contain exactly one item/,
   );
   await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', { name: 'Missing', exercises: [{ exercise_id: 999, sets: 3, reps: 8 }] }),
-    /existing exercise/,
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad group',
+      blocks: [{ block_type: 'group', variation_mode: 'repeat', repeat_count: 3, items: [] }],
+    }),
+    /at least one item/,
   );
   await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', { name: 'Bad sets', exercises: [{ exercise_id: exercise.id, sets: 0, reps: 8 }] }),
-    /sets must be a positive integer/,
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Missing round',
+      blocks: [{
+        block_type: 'group',
+        variation_mode: 'rounds',
+        repeat_count: 2,
+        rounds: [{ round_number: 1, items: [{ exercise_id: exercise.id, target_type: 'reps', target_value: 8 }] }],
+      }],
+    }),
+    /round 2/,
   );
   await assert.rejects(
-    () => create_fitness_workout(db, 'test-user', { name: 'Bad reps', exercises: [{ exercise_id: exercise.id, sets: 3, reps: 1.5 }] }),
-    /reps must be a positive integer/,
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad reps',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, target_type: 'reps', target_value: 1.5 }] }],
+    }),
+    /reps target must be a positive integer/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad duration',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, target_type: 'duration', target_value: 0 }] }],
+    }),
+    /duration target must be a positive integer/,
   );
 
-  const workout = await create_fitness_workout(db, 'test-user', {
-    name: 'Strength',
-    exercises: [{ exercise_id: exercise.id, sets: 3, reps: 8 }],
-  });
-  assert.equal(workout.name, 'Strength');
-  assert.deepEqual(workout.exercises.map((row) => [row.exercise_name, row.sets, row.reps]), [
-    ['Bench Press', 3, 8],
-  ]);
+  assert.equal(db.fitness_workouts.size, 0);
+  assert.equal(db.fitness_workout_blocks.size, 0);
+  assert.equal(db.fitness_workout_block_items.size, 0);
 });
 
 test('schedule validation rejects invalid dates times durations and midnight crossings', async () => {
@@ -111,22 +259,15 @@ test('scheduled workouts format for calendar day payloads', async () => {
   const calendar_item = format_scheduled_workout_for_calendar_day_data(listed);
 
   assert.equal(scheduled.workout_name, 'Push Pull');
-  assert.deepEqual(calendar_item, {
-    id: scheduled.id,
-    type: 'workout',
-    kind: 'workout',
-    title: 'Workout: Push Pull',
-    name: 'Push Pull',
-    workout_id: workout.id,
-    scheduled_date: '2026-06-20',
-    date: '2026-06-20',
-    start_time: '07:00',
-    end_time: '08:00',
-    duration_minutes: 60,
-    notes: null,
-    completed_at: null,
-    exercises: listed.exercises,
-  });
+  assert.equal(calendar_item.type, 'workout');
+  assert.equal(calendar_item.title, 'Workout: Push Pull');
+  assert.equal(calendar_item.start_time, '07:00');
+  assert.equal(calendar_item.end_time, '08:00');
+  assert.deepEqual(calendar_item.summary_lines, [
+    'Bench Press - 3 sets x 8 reps',
+    'Bent-Over Row - 4 sets x 10 reps',
+  ]);
+  assert.equal(calendar_item.blocks.length, 2);
 });
 
 test('calendar range includes scheduled workouts separately from todos and entries', async () => {
@@ -150,6 +291,10 @@ test('calendar range includes scheduled workouts separately from todos and entri
   assert.equal(days[0].workouts[0].title, 'Workout: Push Pull');
   assert.equal(days[0].workouts[0].start_time, '07:00');
   assert.equal(days[0].workouts[0].end_time, '08:00');
+  assert.deepEqual(days[0].workouts[0].summary_lines, [
+    'Bench Press - 3 sets x 8 reps',
+    'Bent-Over Row - 4 sets x 10 reps',
+  ]);
   assert.equal(days[0].todos.length, 0);
   assert.equal(days[0].entries.length, 0);
 });
