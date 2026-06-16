@@ -21,11 +21,99 @@ import {
   location_source_for_day,
   calendar_day_colors,
   normalize_calendar_time,
+  restore_calendar_scroll_position,
+  save_calendar_scroll_position,
+  set_calendar_section_loading,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
   weekday_short_label,
   whats_going_on_items,
 } from '../public/js/calendar.js';
+
+class FakeElement {
+  constructor(tagName = 'div') {
+    this.tagName = tagName;
+    this.attributes = new Map();
+    this.children = [];
+    this.className = '';
+    this.hidden = false;
+    this.parentNode = null;
+    this.textContent = '';
+    this.scrollTop = 0;
+    this.scrollHeight = 0;
+    this.clientHeight = 0;
+    this.classList = {
+      add: (...names) => {
+        const next = new Set(this.className.split(/\s+/).filter(Boolean));
+        names.forEach((name) => next.add(name));
+        this.className = [...next].join(' ');
+      },
+      remove: (...names) => {
+        const remove = new Set(names);
+        this.className = this.className.split(/\s+/).filter((name) => name && !remove.has(name)).join(' ');
+      },
+      contains: (name) => this.className.split(/\s+/).includes(name),
+    };
+  }
+
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+
+  getAttribute(name) {
+    return this.attributes.get(name) || null;
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name);
+  }
+
+  append(...children) {
+    children.forEach((child) => {
+      child.parentNode = this;
+      this.children.push(child);
+    });
+  }
+
+  prepend(child) {
+    child.parentNode = this;
+    this.children.unshift(child);
+  }
+
+  insertAdjacentElement(position, child) {
+    if (position !== 'afterend' || !this.parentNode) return;
+    const siblings = this.parentNode.children;
+    const index = siblings.indexOf(this);
+    child.parentNode = this.parentNode;
+    siblings.splice(index + 1, 0, child);
+  }
+
+  scrollTo({ top }) {
+    this.scrollTop = top;
+  }
+
+  getBoundingClientRect() {
+    return { top: 0, height: 0 };
+  }
+
+  querySelector(selector) {
+    if (!selector.startsWith('.')) return null;
+    const class_name = selector.slice(1);
+    const visit = (node) => {
+      if (node.classList?.contains(class_name)) return node;
+      for (const child of node.children || []) {
+        const found = visit(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    return visit(this);
+  }
+
+  querySelectorAll() {
+    return [];
+  }
+}
 
 test('calendar day colors use settings instead of automatic location hashing', () => {
   const settings = {
@@ -112,6 +200,95 @@ test('get_scroll_container prefers the Calendar panel over the shared main pane'
 
   try {
     assert.equal(get_scroll_container(), calendar_panel);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+  }
+});
+
+test('calendar scroll helpers save visible position and restore with clamping', () => {
+  const original_document = globalThis.document;
+  const original_window = globalThis.window;
+  const calendar_view = new FakeElement('section');
+  calendar_view.id = 'calendar-view';
+  calendar_view.scrollTop = 420;
+  calendar_view.scrollHeight = 1000;
+  calendar_view.clientHeight = 300;
+  const container = new FakeElement('div');
+  container.id = 'calendar-container';
+  const store = { saved_scroll_top: null, is_programmatic_scroll: false };
+
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-container') return container;
+      return null;
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  globalThis.window = {
+    requestAnimationFrame(callback) {
+      callback();
+      return 1;
+    },
+    setTimeout(callback) {
+      callback();
+      return 1;
+    },
+  };
+
+  try {
+    assert.equal(save_calendar_scroll_position(store, calendar_view), 420);
+    calendar_view.scrollTop = 0;
+    store.saved_scroll_top = 900;
+    assert.equal(restore_calendar_scroll_position(store, container, calendar_view), true);
+    assert.equal(calendar_view.scrollTop, 700);
+
+    calendar_view.hidden = true;
+    calendar_view.scrollTop = 25;
+    assert.equal(save_calendar_scroll_position(store, calendar_view), 900);
+    assert.equal(restore_calendar_scroll_position(store, container, calendar_view), false);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+    if (original_window === undefined) delete globalThis.window;
+    else globalThis.window = original_window;
+  }
+});
+
+test('calendar section refresh loading can keep existing content mounted', () => {
+  const original_document = globalThis.document;
+  const section = new FakeElement('section');
+  section.id = 'calendar-view';
+  const status = new FakeElement('div');
+  status.className = 'todo-states';
+  section.append(status);
+  const container = new FakeElement('div');
+  container.id = 'calendar-container';
+
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return section;
+      if (id === 'calendar-container') return container;
+      return null;
+    },
+    createElement(tagName) {
+      return new FakeElement(tagName);
+    },
+  };
+
+  try {
+    set_calendar_section_loading(true, 'Refreshing calendar...', { hide_content: false });
+    assert.equal(container.hidden, false);
+    assert.equal(section.querySelector('.section-loading')?.hidden, false);
+
+    set_calendar_section_loading(true, 'Loading calendar...', { hide_content: true });
+    assert.equal(container.hidden, true);
+
+    set_calendar_section_loading(false);
+    assert.equal(container.hidden, false);
   } finally {
     if (original_document === undefined) delete globalThis.document;
     else globalThis.document = original_document;

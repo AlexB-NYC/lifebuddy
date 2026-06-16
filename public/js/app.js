@@ -1,4 +1,14 @@
-import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view, set_calendar_settings } from './calendar.js';
+import {
+  calendar_range_for_months,
+  create_calendar_store,
+  initialize_calendar_view,
+  month_key,
+  reload_calendar_data,
+  refresh_calendar_view,
+  restore_calendar_scroll_position,
+  save_calendar_scroll_position,
+  set_calendar_settings,
+} from './calendar.js';
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
@@ -289,6 +299,8 @@ export function app_view_ids() {
 async function show_view(view_id, { persist = true } = {}) {
   const valid_view_ids = app_view_ids();
   const resolved_view_id = resolve_view_id(view_id, { valid_view_ids, default_view_id: DEFAULT_VIEW_ID });
+  const leaving_calendar = is_view_visible('calendar-view') && resolved_view_id !== 'calendar-view';
+  if (leaving_calendar) save_calendar_scroll_position(calendar_store);
   if (persist) {
     persist_active_view_id(resolved_view_id, {
       storage: active_view_storage(),
@@ -305,8 +317,10 @@ async function show_view(view_id, { persist = true } = {}) {
   });
 
   if (resolved_view_id === 'calendar-view') {
+    const was_initialized = calendar_store.initialized;
     await initialize_calendar_view(calendar_store);
     refresh_calendar_view(calendar_store);
+    if (was_initialized) restore_calendar_scroll_position(calendar_store);
   }
   if (resolved_view_id === 'finances-view') {
     debug_finances('finance view open', {

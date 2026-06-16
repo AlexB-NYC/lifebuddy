@@ -648,11 +648,11 @@ function set_status(message) {
   if (status) status.textContent = message || '';
 }
 
-function set_calendar_section_loading(is_loading, text = 'Loading calendar...') {
+export function set_calendar_section_loading(is_loading, text = 'Loading calendar...', { hide_content = true } = {}) {
   const container = document.getElementById('calendar-container');
   if (is_loading) show_section_loading('calendar-view', { text });
   else hide_section_loading('calendar-view');
-  if (container) container.hidden = !!is_loading;
+  if (container && (hide_content || !is_loading)) container.hidden = !!is_loading && hide_content;
 }
 
 export function create_calendar_store() {
@@ -666,6 +666,7 @@ export function create_calendar_store() {
     loaded_months: new Set(),
     is_loading: false,
     is_programmatic_scroll: false,
+    saved_scroll_top: null,
     initialized: false,
     selected_day: null,
     settings: normalize_user_settings(),
@@ -889,12 +890,53 @@ function scroll_to_container_position(scroll_container, top) {
   scroll_container.scrollTop = Math.max(0, top);
 }
 
+function max_scroll_top(scroll_container) {
+  if (!scroll_container) return 0;
+  return Math.max(0, Number(scroll_container.scrollHeight || 0) - Number(scroll_container.clientHeight || 0));
+}
+
+function is_calendar_view_visible() {
+  if (typeof document === 'undefined') return false;
+  const calendar_view = document.getElementById('calendar-view');
+  return !!calendar_view && !calendar_view.hidden;
+}
+
 function guard_programmatic_scroll(store) {
   if (!store) return;
   store.is_programmatic_scroll = true;
-  window.setTimeout(() => {
+  const set_timeout = globalThis.window?.setTimeout || globalThis.setTimeout;
+  set_timeout(() => {
     store.is_programmatic_scroll = false;
   }, 120);
+}
+
+function after_next_frame(callback) {
+  const request_frame = globalThis.window?.requestAnimationFrame || globalThis.requestAnimationFrame;
+  const set_timeout = globalThis.window?.setTimeout || globalThis.setTimeout;
+  if (typeof request_frame === 'function') {
+    request_frame(() => request_frame(callback));
+    return;
+  }
+  set_timeout(callback, 0);
+}
+
+export function save_calendar_scroll_position(store, scroll_container = get_scroll_container()) {
+  if (!store || !scroll_container || !is_calendar_view_visible()) return store?.saved_scroll_top ?? null;
+  store.saved_scroll_top = Math.max(0, Number(scroll_container.scrollTop || 0));
+  return store.saved_scroll_top;
+}
+
+export function restore_calendar_scroll_position(store, container = document.getElementById('calendar-container'), scroll_container = get_scroll_container()) {
+  if (!store || !scroll_container || !container || !Number.isFinite(Number(store.saved_scroll_top))) return false;
+  if (!is_calendar_view_visible()) return false;
+  store.is_programmatic_scroll = true;
+  after_next_frame(() => {
+    const top = Math.min(Math.max(0, Number(store.saved_scroll_top || 0)), max_scroll_top(scroll_container));
+    guard_programmatic_scroll(store);
+    scroll_to_container_position(scroll_container, top);
+    update_current_month(container, scroll_container);
+  });
+  return true;
 }
 
 function update_current_month(container, scroll_container = get_scroll_container()) {
@@ -1383,20 +1425,30 @@ export function refresh_calendar_view(store) {
 export async function reload_calendar_data(store) {
   const container = document.getElementById('calendar-container');
   if (!container || !store?.initialized) return;
+  const scroll_container = get_scroll_container();
+  const should_restore_scroll = is_calendar_view_visible();
+  if (should_restore_scroll) save_calendar_scroll_position(store, scroll_container);
+  const previous_loaded_months = new Set(store.loaded_months);
+  const previous_days = new Map(store.day_data_by_date);
+  const previous_balances = new Map(store.finance_balances_by_date);
   store.loaded_months.clear();
   store.day_data_by_date.clear();
   store.finance_balances_by_date.clear();
-  set_status('');
-  set_calendar_section_loading(true, 'Refreshing calendar...');
+  set_status('Refreshing calendar...');
+  document.getElementById('calendar-view')?.setAttribute('aria-busy', 'true');
   try {
     await fetch_month_range(store, store.first_month, store.last_month);
     apply_day_data(container, store);
     update_current_month(container);
     set_status('');
   } catch (error) {
+    store.loaded_months = previous_loaded_months;
+    store.day_data_by_date = previous_days;
+    store.finance_balances_by_date = previous_balances;
     set_status(`Unable to refresh calendar: ${error.message}`);
     throw error;
   } finally {
-    set_calendar_section_loading(false);
+    document.getElementById('calendar-view')?.removeAttribute('aria-busy');
+    if (should_restore_scroll) restore_calendar_scroll_position(store, container, scroll_container);
   }
 }
