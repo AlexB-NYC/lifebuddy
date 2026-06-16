@@ -1,5 +1,6 @@
 import { list_todos_for_calendar } from './todo_repository.mjs';
 import { daily_finance_totals } from './finance_repository.mjs';
+import { list_scheduled_workouts_for_calendar } from './fitness_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { list_work_shift_occurrences } from './work_repository.mjs';
 
@@ -27,6 +28,7 @@ function normalize_calendar_day(row) {
     entries: [],
     todos: [],
     work_shifts: [],
+    workouts: [],
   };
 }
 
@@ -87,6 +89,7 @@ function ensure_day(map, date, user_id) {
       entries: [],
       todos: [],
       work_shifts: [],
+      workouts: [],
     });
   }
   return map.get(date);
@@ -154,11 +157,12 @@ async function inherited_location_at_range_start(db, { user_id, start_date }) {
 }
 
 export async function list_calendar_range(db, { user_id, start_date, end_date }) {
-  const [days, entries, todos, work_shifts, finance_totals] = await Promise.all([
+  const [days, entries, todos, work_shifts, workouts, finance_totals] = await Promise.all([
     list_calendar_days(db, { user_id, start_date, end_date }),
     list_calendar_entries(db, { user_id, start_date, end_date }),
     list_todos_for_calendar(db, { user_id, start_date, end_date }),
     list_work_shift_occurrences(db, { user_id, start_date, end_date }),
+    list_scheduled_workouts_for_calendar(db, { user_id, start_date, end_date }),
     daily_finance_totals(db, { user_id, start_date, end_date }),
   ]);
 
@@ -166,6 +170,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date })
   for (const entry of entries) ensure_day(by_date, entry.date, user_id).entries.push(entry);
   for (const todo of todos) ensure_day(by_date, todo.calendar_date, user_id).todos.push(todo);
   for (const shift of work_shifts) ensure_day(by_date, shift.date, user_id).work_shifts.push(shift);
+  for (const workout of workouts) ensure_day(by_date, workout.scheduled_date, user_id).workouts.push(workout);
   for (const [date, finance] of finance_totals.entries()) ensure_day(by_date, date, user_id).finance = finance;
 
   let current_location = await inherited_location_at_range_start(db, { user_id, start_date });
@@ -208,6 +213,7 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
     entries: [],
     todos: [],
     work_shifts: [],
+    workouts: [],
   };
 }
 

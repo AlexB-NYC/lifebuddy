@@ -1,6 +1,7 @@
 import { calendar_range_for_months, create_calendar_store, initialize_calendar_view, month_key, reload_calendar_data, refresh_calendar_view, set_calendar_settings } from './calendar.js';
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
+import { create_health_store, load_health_data, render_health, wire_health_controls } from './health.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
@@ -20,6 +21,7 @@ const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
 const work_store = create_work_store();
 const files_store = create_files_store();
+const health_store = create_health_store();
 const settings_store = create_settings_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 let cache_storage = null;
@@ -65,6 +67,7 @@ function render_current() {
   if (finance_store.initialized) render_finances(finance_store);
   if (work_store.initialized) render_work(work_store);
   if (files_store.initialized) render_my_files(files_store);
+  if (health_store.initialized) render_health(health_store);
 }
 
 async function refresh({ reload_initialized_views = true } = {}) {
@@ -84,6 +87,10 @@ async function refresh({ reload_initialized_views = true } = {}) {
       if (reload_initialized_views) await load_my_files_data(files_store);
       render_my_files(files_store);
     }
+    if (health_store.initialized) {
+      if (reload_initialized_views) await load_health_data(health_store);
+      render_health(health_store);
+    }
     persist_current_cache();
   } catch (_error) {
     document.getElementById('todo-status').textContent = `Unable to load to-dos: ${_error.message}`;
@@ -98,6 +105,17 @@ async function refresh_work() {
     persist_current_cache();
   } catch (error) {
     document.getElementById('work-status').textContent = `Unable to load work: ${error.message}`;
+  }
+}
+
+async function refresh_health({ refresh_calendar = false } = {}) {
+  try {
+    await load_health_data(health_store);
+    render_health(health_store);
+    if (refresh_calendar && calendar_store.initialized) await reload_calendar_data(calendar_store);
+    persist_current_cache();
+  } catch (error) {
+    document.getElementById('health-status').textContent = `Unable to load health: ${error.message}`;
   }
 }
 
@@ -322,6 +340,9 @@ async function show_view(view_id, { persist = true } = {}) {
   if (resolved_view_id === 'my-files-view' && !files_store.initialized) {
     await refresh_my_files(files_store);
   }
+  if (resolved_view_id === 'health-view' && !health_store.initialized) {
+    await refresh_health();
+  }
 }
 
 function nav_elements() {
@@ -391,6 +412,7 @@ async function initialize_app() {
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
   wire_files_controls(files_store);
+  wire_health_controls(health_store, refresh_health);
   apply_user_settings(settings_store.settings);
   set_calendar_settings(calendar_store, settings_store.settings);
   render_settings(settings_store);

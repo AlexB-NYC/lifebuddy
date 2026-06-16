@@ -259,6 +259,9 @@ function current_minute_of_day(now = new Date()) {
 }
 
 export function calendar_item_time(item = {}) {
+  if (item.kind === 'workout' || item.type === 'workout' || (item.workout_id && item.start_time)) {
+    return normalize_calendar_time(item.start_time);
+  }
   if (item.kind === 'work' || item.type === 'work' || item.shift_template_id || (item.employer_name && item.end_time)) {
     return normalize_calendar_time(item.start_time);
   }
@@ -273,6 +276,8 @@ export function calendar_item_time_range(item = {}) {
   if (!start_time) return { start_time: null, end_time: null };
   const can_have_end = item.kind === 'work'
     || item.type === 'work'
+    || item.kind === 'workout'
+    || item.type === 'workout'
     || item.shift_template_id
     || item.kind === 'activity'
     || item.kind === 'transport'
@@ -325,16 +330,23 @@ export function whats_going_on_items(day = {}) {
     completed: false,
     order: activities.length + index,
   }));
+  const workouts = (day.workouts || []).map((workout, index) => ({
+    type: 'workout',
+    time: calendar_item_time(workout),
+    label: workout_snippet(workout),
+    completed: !!workout.completed_at,
+    order: activities.length + work_shifts.length + index,
+  }));
   const todos = (day.todos || []).map((todo, index) => ({
     type: 'todo',
     time: todo_sort_time(todo),
     label: todo_snippet(todo),
     completed: !!(todo.completed || todo.status === 'done'),
-    order: activities.length + work_shifts.length + index,
+    order: activities.length + work_shifts.length + workouts.length + index,
   }));
-  const type_order = { activity: 0, work: 1, todo: 2 };
+  const type_order = { activity: 0, work: 1, workout: 2, todo: 3 };
 
-  return [...activities, ...work_shifts, ...todos].sort((left, right) => {
+  return [...activities, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
     if (left.time && right.time) return left.time.localeCompare(right.time);
     if (left.time) return -1;
     if (right.time) return 1;
@@ -419,6 +431,17 @@ function work_shift_snippet(shift) {
   const end = normalize_calendar_time(shift.end_time);
   const time_range = [start, end].filter(Boolean).join('-');
   return [time_range, work_shift_label(shift)].filter(Boolean).join(' ');
+}
+
+function workout_label(workout) {
+  return workout.title || `Workout: ${workout.name || workout.workout_name || 'Workout'}`;
+}
+
+function workout_snippet(workout) {
+  const start = normalize_calendar_time(workout.start_time);
+  const end = normalize_calendar_time(workout.end_time);
+  const time_range = [start, end].filter(Boolean).join('-');
+  return [time_range, workout_label(workout)].filter(Boolean).join(' ');
 }
 
 function snippet_text(snippet) {
@@ -586,6 +609,13 @@ export function calendar_card_snippets(day = {}) {
     label: work_shift_label(shift),
     order: entries.length + index,
   }));
+  const workouts = (day.workouts || []).map((workout, index) => calendar_card_snippet({
+    type: 'workout',
+    item: { ...workout, kind: 'workout' },
+    label: workout_label(workout),
+    completed: !!workout.completed_at,
+    order: entries.length + work_shifts.length + index,
+  }));
   const todos = (day.todos || []).map((todo, index) => {
     const display_time = todo_card_display_time(todo);
     const placement_time = todo_card_placement_time(todo);
@@ -594,13 +624,13 @@ export function calendar_card_snippets(day = {}) {
       item: todo,
       label: todo.title || todo.name || 'Todo',
       completed: !!(todo.completed || todo.status === 'done'),
-      order: entries.length + work_shifts.length + index,
+      order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,
     });
   });
-  const type_order = { activity: 0, work: 1, todo: 2, transport: 3, lodging: 4 };
-  return [...entries, ...work_shifts, ...todos].sort((left, right) => {
+  const type_order = { activity: 0, work: 1, workout: 2, todo: 3, transport: 4, lodging: 5 };
+  return [...entries, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
     const left_time = left.sort_time || left.start_time;
     const right_time = right.sort_time || right.start_time;
     if (left_time && right_time && left_time !== right_time) return left_time.localeCompare(right_time);
@@ -701,6 +731,7 @@ function has_day_content(day) {
     || day?.notes
     || day?.entries?.length
     || day?.work_shifts?.length
+    || day?.workouts?.length
     || day?.todos?.length
     || calendar_daily_finance_badges(day).length
   );
@@ -753,6 +784,7 @@ function apply_day_data(container, store) {
     cell.classList.toggle('calendar-day--inherited-location', location_source_for_day(data) === 'inherited');
     cell.classList.toggle('calendar-day--has-data', !!data);
     cell.classList.toggle('calendar-day--has-work', day_has_work_shifts(data));
+    cell.classList.toggle('calendar-day--has-workout', !!data?.workouts?.length);
     cell.classList.remove('calendar-day--has-finance');
 
     if (cell_location) {
