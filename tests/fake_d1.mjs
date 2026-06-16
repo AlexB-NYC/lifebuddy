@@ -147,17 +147,34 @@ function fitness_workout_from_binds(values, id) {
   };
 }
 
-function fitness_workout_exercise_from_binds(values, id) {
+function fitness_workout_block_from_binds(values, id) {
   return {
     id,
     workout_id: values[0],
-    exercise_id: values[1],
+    position: values[1],
+    block_type: values[2],
+    name: values[3],
+    repeat_count: values[4],
+    variation_mode: values[5],
+    notes: values[6],
+    created_at: values[7],
+    updated_at: values[8],
+  };
+}
+
+function fitness_workout_block_item_from_binds(values, id) {
+  return {
+    id,
+    block_id: values[0],
+    round_number: values[1],
     position: values[2],
-    sets: values[3],
-    reps: values[4],
-    notes: values[5],
-    created_at: values[6],
-    updated_at: values[7],
+    exercise_id: values[3],
+    target_type: values[4],
+    target_value: values[5],
+    sets: values[6],
+    notes: values[7],
+    created_at: values[8],
+    updated_at: values[9],
   };
 }
 
@@ -218,10 +235,12 @@ function join_work_shift(db, template) {
   };
 }
 
-function join_fitness_workout_exercise(db, row) {
+function join_fitness_workout_block_item(db, row) {
+  const block = db.fitness_workout_blocks.get(Number(row.block_id));
   const exercise = db.fitness_exercises.get(Number(row.exercise_id));
   return {
     ...row,
+    workout_id: block?.workout_id || null,
     exercise_name: exercise?.name || null,
   };
 }
@@ -456,9 +475,14 @@ class FakeStatement {
       this.db.fitness_workouts.set(id, fitness_workout_from_binds(this.values, id));
       return { success: true, meta: { last_row_id: id } };
     }
-    if (normalized.startsWith('insert into fitness_workout_exercises')) {
-      const id = this.db.next_fitness_workout_exercise_id++;
-      this.db.fitness_workout_exercises.set(id, fitness_workout_exercise_from_binds(this.values, id));
+    if (normalized.startsWith('insert into fitness_workout_blocks')) {
+      const id = this.db.next_fitness_workout_block_id++;
+      this.db.fitness_workout_blocks.set(id, fitness_workout_block_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('insert into fitness_workout_block_items')) {
+      const id = this.db.next_fitness_workout_block_item_id++;
+      this.db.fitness_workout_block_items.set(id, fitness_workout_block_item_from_binds(this.values, id));
       return { success: true, meta: { last_row_id: id } };
     }
     if (normalized.startsWith('insert into fitness_scheduled_workouts')) {
@@ -1051,11 +1075,27 @@ class FakeStatement {
       return { results: rows };
     }
 
-    if (normalized.includes('from fitness_workout_exercises')) {
+    if (normalized.includes('from fitness_workout_block_items')) {
       const workout_ids = new Set(this.values.map(Number));
-      const rows = [...this.db.fitness_workout_exercises.values()]
+      const rows = [...this.db.fitness_workout_block_items.values()]
+        .map((row) => join_fitness_workout_block_item(this.db, row))
         .filter((row) => workout_ids.has(Number(row.workout_id)))
-        .map((row) => join_fitness_workout_exercise(this.db, row))
+        .sort((left, right) => {
+          const left_block = this.db.fitness_workout_blocks.get(Number(left.block_id));
+          const right_block = this.db.fitness_workout_blocks.get(Number(right.block_id));
+          return Number(left.workout_id) - Number(right.workout_id)
+            || Number(left_block?.position || 0) - Number(right_block?.position || 0)
+            || Number(left.round_number) - Number(right.round_number)
+            || Number(left.position) - Number(right.position)
+            || Number(left.id) - Number(right.id);
+        });
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workout_blocks')) {
+      const workout_ids = new Set(this.values.map(Number));
+      const rows = [...this.db.fitness_workout_blocks.values()]
+        .filter((row) => workout_ids.has(Number(row.workout_id)))
         .sort((left, right) => Number(left.workout_id) - Number(right.workout_id) || Number(left.position) - Number(right.position) || Number(left.id) - Number(right.id));
       return { results: rows };
     }
@@ -1066,7 +1106,7 @@ class FakeStatement {
         .filter((row) => row.user_id === user_id && row.scheduled_date >= start_date && row.scheduled_date <= end_date)
         .filter((row) => {
           const workout = this.db.fitness_workouts.get(Number(row.workout_id));
-          return workout?.user_id === row.user_id;
+          return workout?.user_id === row.user_id && !workout.archived_at;
         })
         .map((row) => join_scheduled_fitness_workout(this.db, row))
         .sort((left, right) => String(left.scheduled_date).localeCompare(String(right.scheduled_date)) || String(left.start_time).localeCompare(String(right.start_time)) || Number(left.id) - Number(right.id));
@@ -1186,7 +1226,8 @@ export class FakeD1 {
     this.work_shift_skips = new Map();
     this.fitness_exercises = new Map();
     this.fitness_workouts = new Map();
-    this.fitness_workout_exercises = new Map();
+    this.fitness_workout_blocks = new Map();
+    this.fitness_workout_block_items = new Map();
     this.fitness_scheduled_workouts = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
@@ -1204,7 +1245,8 @@ export class FakeD1 {
     this.next_sync_change_id = 1;
     this.next_fitness_exercise_id = 1;
     this.next_fitness_workout_id = 1;
-    this.next_fitness_workout_exercise_id = 1;
+    this.next_fitness_workout_block_id = 1;
+    this.next_fitness_workout_block_item_id = 1;
     this.next_fitness_scheduled_workout_id = 1;
     this.prepared_sql = [];
   }
