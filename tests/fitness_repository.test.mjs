@@ -32,11 +32,11 @@ async function seed_workout(db) {
     blocks: [
       {
         block_type: 'single',
-        items: [{ exercise_id: exercises['Bench Press'].id, target_type: 'reps', target_value: 8, sets: 3 }],
+        items: [{ exercise_id: exercises['Bench Press'].id, reps: 8, sets: 3 }],
       },
       {
         block_type: 'single',
-        items: [{ exercise_id: exercises['Bent-Over Row'].id, target_type: 'reps', target_value: 10, sets: 4 }],
+        items: [{ exercise_id: exercises['Bent-Over Row'].id, reps: 10, sets: 4 }],
       },
     ],
   }, new Date('2026-06-01T00:00:00.000Z'));
@@ -63,15 +63,15 @@ test('valid single exercise blocks preserve sets and summary formatting', async 
     blocks: [
       {
         block_type: 'single',
-        items: [{ exercise_id: exercises['Bench Press'].id, target_type: 'reps', target_value: 8, sets: 3 }],
+        items: [{ exercise_id: exercises['Bench Press'].id, reps: 8, sets: 3 }],
       },
     ],
   });
 
   assert.equal(workout.blocks.length, 1);
   assert.equal(workout.blocks[0].block_type, 'single');
-  assert.deepEqual(workout.blocks[0].items.map((item) => [item.exercise_name, item.sets, item.target_type, item.target_value]), [
-    ['Bench Press', 3, 'reps', 8],
+  assert.deepEqual(workout.blocks[0].items.map((item) => [item.exercise_name, item.sets, item.reps, item.duration_seconds, item.distance_value]), [
+    ['Bench Press', 3, 8, null, null],
   ]);
   assert.deepEqual(workout.summary_lines, ['Bench Press - 3 sets x 8 reps']);
 });
@@ -88,9 +88,9 @@ test('valid repeated group blocks preserve item order and hide default item sets
         variation_mode: 'repeat',
         repeat_count: 3,
         items: [
-          { exercise_id: exercises['Heavy Bag'].id, target_type: 'duration', target_value: 300 },
-          { exercise_id: exercises['Bodyweight Squat'].id, target_type: 'reps', target_value: 40 },
-          { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25, sets: 2 },
+          { exercise_id: exercises['Heavy Bag'].id, duration_seconds: 300 },
+          { exercise_id: exercises['Bodyweight Squat'].id, reps: 40 },
+          { exercise_id: exercises['Push-Up'].id, reps: 25, sets: 2 },
         ],
       },
     ],
@@ -127,22 +127,22 @@ test('valid varied-round group blocks require and preserve each round', async ()
           {
             round_number: 1,
             items: [
-              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 540 },
-              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+              { exercise_id: exercises['Jump Rope'].id, duration_seconds: 540 },
+              { exercise_id: exercises['Push-Up'].id, reps: 25 },
             ],
           },
           {
             round_number: 2,
             items: [
-              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 360 },
-              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+              { exercise_id: exercises['Jump Rope'].id, duration_seconds: 360 },
+              { exercise_id: exercises['Push-Up'].id, reps: 25 },
             ],
           },
           {
             round_number: 3,
             items: [
-              { exercise_id: exercises['Jump Rope'].id, target_type: 'duration', target_value: 180 },
-              { exercise_id: exercises['Push-Up'].id, target_type: 'reps', target_value: 25 },
+              { exercise_id: exercises['Jump Rope'].id, duration_seconds: 180 },
+              { exercise_id: exercises['Push-Up'].id, reps: 25 },
             ],
           },
         ],
@@ -168,6 +168,44 @@ test('valid varied-round group blocks require and preserve each round', async ()
   ]);
 });
 
+test('items support distance and useful target combinations', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Run', 'Plank']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Mixed Conditioning',
+    blocks: [
+      {
+        block_type: 'single',
+        items: [{ exercise_id: exercises.Run.id, distance_value: 3, distance_unit: 'mi', sets: 1 }],
+      },
+      {
+        block_type: 'group',
+        name: 'Core',
+        variation_mode: 'repeat',
+        repeat_count: 2,
+        items: [
+          { exercise_id: exercises.Plank.id, duration_seconds: 30, reps: 3 },
+          { exercise_id: exercises.Run.id, distance_value: 400, distance_unit: 'm' },
+        ],
+      },
+    ],
+  });
+
+  assert.deepEqual(format_workout_summary_lines(workout), [
+    'Run - 3 miles',
+    '2 rounds of Core',
+    '0:30 x 3 reps Plank',
+    '400 m Run',
+  ]);
+  assert.deepEqual(workout.blocks[0].items.map((item) => [item.distance_value, item.distance_unit, item.reps, item.duration_seconds]), [
+    [3, 'mi', null, null],
+  ]);
+  assert.deepEqual(workout.blocks[1].items.map((item) => [item.exercise_name, item.duration_seconds, item.reps, item.distance_value, item.distance_unit]), [
+    ['Plank', 30, 3, null, null],
+    ['Run', null, null, 400, 'm'],
+  ]);
+});
+
 test('workout block validation rejects invalid nested payloads before insert', async () => {
   const db = new FakeD1();
   const exercise = await seed_exercise(db);
@@ -180,8 +218,8 @@ test('workout block validation rejects invalid nested payloads before insert', a
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad single',
       blocks: [{ block_type: 'single', items: [
-        { exercise_id: exercise.id, target_type: 'reps', target_value: 8 },
-        { exercise_id: exercise.id, target_type: 'reps', target_value: 10 },
+        { exercise_id: exercise.id, reps: 8 },
+        { exercise_id: exercise.id, reps: 10 },
       ] }],
     }),
     /single block must contain exactly one item/,
@@ -200,7 +238,7 @@ test('workout block validation rejects invalid nested payloads before insert', a
         block_type: 'group',
         variation_mode: 'rounds',
         repeat_count: 2,
-        rounds: [{ round_number: 1, items: [{ exercise_id: exercise.id, target_type: 'reps', target_value: 8 }] }],
+        rounds: [{ round_number: 1, items: [{ exercise_id: exercise.id, reps: 8 }] }],
       }],
     }),
     /round 2/,
@@ -208,16 +246,44 @@ test('workout block validation rejects invalid nested payloads before insert', a
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad reps',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, target_type: 'reps', target_value: 1.5 }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 1.5 }] }],
     }),
-    /reps target must be a positive integer/,
+    /reps must be a positive integer/,
   );
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
       name: 'Bad duration',
-      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, target_type: 'duration', target_value: 0 }] }],
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, duration_seconds: 0 }] }],
     }),
-    /duration target must be a positive integer/,
+    /duration_seconds must be a positive integer/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Missing target',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id }] }],
+    }),
+    /reps, duration_seconds, or distance_value/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad distance',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: -1, distance_unit: 'mi' }] }],
+    }),
+    /distance_value must be a positive number/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Missing distance unit',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: 3 }] }],
+    }),
+    /distance_unit is required/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
+      name: 'Dirty distance unit',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 10, distance_unit: 'mi' }] }],
+    }),
+    /distance_unit must be empty/,
   );
 
   assert.equal(db.fitness_workouts.size, 0);

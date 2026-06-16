@@ -169,12 +169,14 @@ function fitness_workout_block_item_from_binds(values, id) {
     round_number: values[1],
     position: values[2],
     exercise_id: values[3],
-    target_type: values[4],
-    target_value: values[5],
-    sets: values[6],
-    notes: values[7],
-    created_at: values[8],
-    updated_at: values[9],
+    reps: values[4],
+    duration_seconds: values[5],
+    distance_value: values[6],
+    distance_unit: values[7],
+    sets: values[8],
+    notes: values[9],
+    created_at: values[10],
+    updated_at: values[11],
   };
 }
 

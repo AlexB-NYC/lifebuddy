@@ -52,14 +52,14 @@ test('fitness API creates block workouts and schedules them by date range', asyn
           variation_mode: 'repeat',
           repeat_count: 3,
           items: [
-            { exercise_id: bag.id, target_type: 'duration', target_value: 300 },
-            { exercise_id: squat.id, target_type: 'reps', target_value: 40 },
+            { exercise_id: bag.id, duration_seconds: 300 },
+            { exercise_id: squat.id, reps: 40 },
           ],
         },
         {
           block_type: 'single',
           items: [
-            { exercise_id: bench.id, target_type: 'reps', target_value: 8, sets: 3 },
+            { exercise_id: bench.id, reps: 8, sets: 3 },
           ],
         },
       ],
