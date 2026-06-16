@@ -207,22 +207,24 @@ function format_distance_target(item) {
   const value = optional_number(item?.distance_value);
   if (value === null) return null;
   const unit = item.distance_unit || '';
-  if (unit === 'mi') return `${format_decimal(value)} ${plural(value, 'mile')}`;
+  if (unit === 'mi') return `${format_decimal(value)} mi`;
   if (unit === 'km') return `${format_decimal(value)} km`;
   if (unit === 'm') return `${format_decimal(value)} m`;
   return `${format_decimal(value)} ${unit}`.trim();
 }
 
 function item_target_text(item, { reps_suffix = false } = {}) {
-  const parts = [];
   const distance = format_distance_target(item);
-  if (distance) parts.push(distance);
-  if (optional_number(item?.duration_seconds) !== null) parts.push(format_duration_seconds(item.duration_seconds));
+  const duration = optional_number(item?.duration_seconds) !== null
+    ? format_duration_seconds(item.duration_seconds)
+    : null;
+  const endurance_target = [distance, duration].filter(Boolean).join(' / ');
   if (optional_number(item?.reps) !== null) {
     const reps = Number(item.reps);
-    parts.push(`${reps}${reps_suffix || parts.length ? ` ${plural(reps, 'rep')}` : ''}`);
+    const reps_target = `${reps}${reps_suffix || endurance_target ? ` ${plural(reps, 'rep')}` : ''}`;
+    return endurance_target ? `${reps_target} × ${endurance_target}` : reps_target;
   }
-  return parts.join(' x ');
+  return endurance_target;
 }
 
 export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
@@ -230,7 +232,7 @@ export function format_workout_item_target(item, { show_sets = false, reps_suffi
   const exercise_name = item.exercise_name || item.name || 'Exercise';
   const target = item_target_text(item, { reps_suffix });
   const sets = Number(item.sets || 1);
-  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} x ${target} ${exercise_name}`;
+  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise_name}`;
   return `${target} ${exercise_name}`;
 }
 
@@ -240,8 +242,8 @@ export function format_single_block_summary(block) {
   const exercise_name = item.exercise_name || item.name || block?.name || 'Exercise';
   const sets = Number(item.sets || 1);
   const target = item_target_text(item, { reps_suffix: true });
-  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} x ` : '';
-  return `${exercise_name} - ${set_prefix}${target}`;
+  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} × ` : '';
+  return `${exercise_name} — ${set_prefix}${target}`;
 }
 
 export function format_workout_block_summary_lines(block) {

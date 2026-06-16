@@ -73,7 +73,7 @@ test('valid single exercise blocks preserve sets and summary formatting', async 
   assert.deepEqual(workout.blocks[0].items.map((item) => [item.exercise_name, item.sets, item.reps, item.duration_seconds, item.distance_value]), [
     ['Bench Press', 3, 8, null, null],
   ]);
-  assert.deepEqual(workout.summary_lines, ['Bench Press - 3 sets x 8 reps']);
+  assert.deepEqual(workout.summary_lines, ['Bench Press — 3 sets × 8 reps']);
 });
 
 test('valid repeated group blocks preserve item order and hide default item sets', async () => {
@@ -106,10 +106,10 @@ test('valid repeated group blocks preserve item order and hide default item sets
     '3 rounds of Heavy Bag Circuit',
     '5:00 Heavy Bag',
     '40 Bodyweight Squat',
-    '2 sets x 25 Push-Up',
+    '2 sets × 25 Push-Up',
   ]);
   assert.equal(format_workout_item_target(workout.blocks[0].items[1], { show_sets: true }), '40 Bodyweight Squat');
-  assert.equal(format_workout_item_target(workout.blocks[0].items[2], { show_sets: true }), '2 sets x 25 Push-Up');
+  assert.equal(format_workout_item_target(workout.blocks[0].items[2], { show_sets: true }), '2 sets × 25 Push-Up');
 });
 
 test('valid varied-round group blocks require and preserve each round', async () => {
@@ -176,7 +176,7 @@ test('items support distance and useful target combinations', async () => {
     blocks: [
       {
         block_type: 'single',
-        items: [{ exercise_id: exercises.Run.id, distance_value: 3, distance_unit: 'mi', sets: 1 }],
+        items: [{ exercise_id: exercises.Run.id, distance_value: 3, distance_unit: 'mi', duration_seconds: 2700, sets: 1 }],
       },
       {
         block_type: 'group',
@@ -192,13 +192,13 @@ test('items support distance and useful target combinations', async () => {
   });
 
   assert.deepEqual(format_workout_summary_lines(workout), [
-    'Run - 3 miles',
+    'Run — 3 mi / 45:00',
     '2 rounds of Core',
-    '0:30 x 3 reps Plank',
+    '3 reps × 0:30 Plank',
     '400 m Run',
   ]);
   assert.deepEqual(workout.blocks[0].items.map((item) => [item.distance_value, item.distance_unit, item.reps, item.duration_seconds]), [
-    [3, 'mi', null, null],
+    [3, 'mi', null, 2700],
   ]);
   assert.deepEqual(workout.blocks[1].items.map((item) => [item.exercise_name, item.duration_seconds, item.reps, item.distance_value, item.distance_unit]), [
     ['Plank', 30, 3, null, null],
@@ -280,6 +280,13 @@ test('workout block validation rejects invalid nested payloads before insert', a
   );
   await assert.rejects(
     () => create_fitness_workout(db, 'test-user', {
+      name: 'Bad distance unit',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, distance_value: 3, distance_unit: 'yd' }] }],
+    }),
+    /distance_unit must be mi, km, or m/,
+  );
+  await assert.rejects(
+    () => create_fitness_workout(db, 'test-user', {
       name: 'Dirty distance unit',
       blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 10, distance_unit: 'mi' }] }],
     }),
@@ -330,8 +337,8 @@ test('scheduled workouts format for calendar day payloads', async () => {
   assert.equal(calendar_item.start_time, '07:00');
   assert.equal(calendar_item.end_time, '08:00');
   assert.deepEqual(calendar_item.summary_lines, [
-    'Bench Press - 3 sets x 8 reps',
-    'Bent-Over Row - 4 sets x 10 reps',
+    'Bench Press — 3 sets × 8 reps',
+    'Bent-Over Row — 4 sets × 10 reps',
   ]);
   assert.equal(calendar_item.blocks.length, 2);
 });
@@ -358,8 +365,8 @@ test('calendar range includes scheduled workouts separately from todos and entri
   assert.equal(days[0].workouts[0].start_time, '07:00');
   assert.equal(days[0].workouts[0].end_time, '08:00');
   assert.deepEqual(days[0].workouts[0].summary_lines, [
-    'Bench Press - 3 sets x 8 reps',
-    'Bent-Over Row - 4 sets x 10 reps',
+    'Bench Press — 3 sets × 8 reps',
+    'Bent-Over Row — 4 sets × 10 reps',
   ]);
   assert.equal(days[0].todos.length, 0);
   assert.equal(days[0].entries.length, 0);

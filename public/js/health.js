@@ -1,8 +1,9 @@
 import { fitness_api } from './api.js';
 
 const ADD_NEW_EXERCISE = '__add_new__';
-const DEFAULT_SINGLE_SETS = 3;
+const DEFAULT_SINGLE_SETS = 1;
 const DEFAULT_GROUP_ROUNDS = 3;
+const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 let block_sequence = 1;
 let item_sequence = 1;
 
@@ -267,8 +268,21 @@ function render_new_exercise_controls(item) {
   `;
 }
 
+function item_has_target_input(item) {
+  return Boolean(
+    String(item?.reps_text ?? item?.reps ?? '').trim()
+    || String(item?.duration_text ?? item?.duration_seconds ?? '').trim()
+    || String(item?.distance_value_text ?? item?.distance_value ?? '').trim()
+  );
+}
+
+export function item_target_validation_message(item) {
+  return item_has_target_input(item) ? '' : 'Add reps, duration, or distance.';
+}
+
 function render_item_row(store, item, { block_index, item_index, round_index = null, single = false } = {}) {
   const round_attr = round_index === null ? '' : ` data-fitness-round-index="${round_index}"`;
+  const validation_message = item_target_validation_message(item);
   return `
     <article class="fitness-item-row" data-fitness-block-index="${block_index}" data-fitness-item-index="${item_index}"${round_attr}>
       <div class="fitness-item-row__main">
@@ -278,13 +292,13 @@ function render_item_row(store, item, { block_index, item_index, round_index = n
           </select>
         </label>
         <label>Reps
-          <input data-fitness-item-field="reps_text" type="number" min="1" step="1" value="${escape_html(item.reps_text)}" placeholder="25">
+          <input data-fitness-item-field="reps_text" type="number" min="1" step="1" value="${escape_html(item.reps_text)}" placeholder="reps, e.g. 25">
         </label>
         <label>Duration
-          <input data-fitness-item-field="duration_text" inputmode="numeric" value="${escape_html(item.duration_text)}" placeholder="5:00 or 90 sec">
+          <input data-fitness-item-field="duration_text" inputmode="numeric" value="${escape_html(item.duration_text)}" placeholder="time, e.g. 5:00">
         </label>
         <label>Distance
-          <input data-fitness-item-field="distance_value_text" type="number" min="0" step="any" value="${escape_html(item.distance_value_text)}" placeholder="3">
+          <input data-fitness-item-field="distance_value_text" type="number" min="0" step="any" value="${escape_html(item.distance_value_text)}" placeholder="distance, e.g. 3">
         </label>
         <label>Unit
           <select data-fitness-item-field="distance_unit">
@@ -298,6 +312,7 @@ function render_item_row(store, item, { block_index, item_index, round_index = n
         </label>
         ${single ? '' : `<button class="btn-subtle" type="button" data-fitness-action="remove-item" ${item_list_for_block(store.workout_blocks[block_index], round_index).length === 1 ? 'disabled' : ''}>Remove</button>`}
       </div>
+      <p class="fitness-item-row__error" ${validation_message ? '' : 'hidden'}>${escape_html(validation_message)}</p>
       ${render_new_exercise_controls(item)}
     </article>
   `;
@@ -414,11 +429,25 @@ function optional_distance_value(value) {
   return number;
 }
 
+function required_positive_integer(value, label, fallback = 1) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return fallback;
+  const number = Number(raw);
+  if (!Number.isInteger(number) || number <= 0) throw new Error(`${label} must be a positive integer.`);
+  return number;
+}
+
+function normalize_distance_unit(value) {
+  const unit = String(value || 'mi').trim();
+  if (!VALID_DISTANCE_UNITS.has(unit)) throw new Error('Distance unit must be mi, km, or m.');
+  return unit;
+}
+
 function preview_item(store, item) {
   const reps = optional_positive_integer(item.reps_text ?? item.reps, 'Reps');
   const duration_seconds = optional_duration_seconds(item.duration_text ?? item.duration_seconds);
   const distance_value = optional_distance_value(item.distance_value_text ?? item.distance_value);
-  const distance_unit = distance_value === null ? null : (item.distance_unit || 'mi');
+  const distance_unit = distance_value === null ? null : normalize_distance_unit(item.distance_unit);
   if (reps === null && duration_seconds === null && distance_value === null) {
     throw new Error('Each exercise item needs reps, duration, or distance.');
   }
@@ -429,7 +458,7 @@ function preview_item(store, item) {
     duration_seconds,
     distance_value,
     distance_unit,
-    sets: normalize_count(item.sets, 1),
+    sets: required_positive_integer(item.sets, 'Sets', 1),
   };
 }
 
@@ -443,31 +472,31 @@ function format_distance_target(item) {
   if (item.distance_value === null || item.distance_value === undefined || item.distance_value === '') return null;
   const value = Number(item.distance_value);
   const unit = item.distance_unit || '';
-  if (unit === 'mi') return `${format_decimal(value)} ${plural(value, 'mile')}`;
+  if (unit === 'mi') return `${format_decimal(value)} mi`;
   if (unit === 'km') return `${format_decimal(value)} km`;
   if (unit === 'm') return `${format_decimal(value)} m`;
   return `${format_decimal(value)} ${unit}`.trim();
 }
 
 function item_target_text(item, { reps_suffix = false } = {}) {
-  const parts = [];
   const distance = format_distance_target(item);
-  if (distance) parts.push(distance);
-  if (item.duration_seconds !== null && item.duration_seconds !== undefined && item.duration_seconds !== '') {
-    parts.push(format_duration_seconds(item.duration_seconds));
-  }
+  const duration = item.duration_seconds !== null && item.duration_seconds !== undefined && item.duration_seconds !== ''
+    ? format_duration_seconds(item.duration_seconds)
+    : null;
+  const endurance_target = [distance, duration].filter(Boolean).join(' / ');
   if (item.reps !== null && item.reps !== undefined && item.reps !== '') {
     const reps = Number(item.reps);
-    parts.push(`${reps}${reps_suffix || parts.length ? ` ${plural(reps, 'rep')}` : ''}`);
+    const reps_target = `${reps}${reps_suffix || endurance_target ? ` ${plural(reps, 'rep')}` : ''}`;
+    return endurance_target ? `${reps_target} × ${endurance_target}` : reps_target;
   }
-  return parts.join(' x ');
+  return endurance_target;
 }
 
 export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
   const exercise = item.exercise_name || item.name || 'Exercise';
   const target = item_target_text(item, { reps_suffix });
   const sets = normalize_count(item.sets, 1);
-  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} x ${target} ${exercise}`;
+  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise}`;
   return `${target} ${exercise}`;
 }
 
@@ -476,8 +505,8 @@ export function format_single_block_summary(block) {
   if (!item) return '';
   const sets = normalize_count(item.sets, 1);
   const target = item_target_text(item, { reps_suffix: true });
-  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} x ` : '';
-  return `${item.exercise_name || 'Exercise'} - ${set_prefix}${target}`;
+  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} × ` : '';
+  return `${item.exercise_name || 'Exercise'} — ${set_prefix}${target}`;
 }
 
 export function format_workout_summary_lines(workout) {
@@ -598,6 +627,14 @@ function render_saved_workouts(store) {
     `;
     target.appendChild(item);
   });
+}
+
+export function upsert_saved_workout(workouts = [], workout) {
+  if (!workout) return workouts || [];
+  const workout_id = String(workout.id || '');
+  const existing = workouts || [];
+  if (!workout_id) return [workout, ...existing];
+  return [workout, ...existing.filter((item) => String(item.id || '') !== workout_id)];
 }
 
 function render_schedule_form(store) {
@@ -784,8 +821,17 @@ function update_item_from_input(store, event) {
   if (field === 'distance_unit') context.item.distance_unit = event.target.value;
   if (field === 'sets') context.item.sets = event.target.value;
   if (event.target.dataset.fitnessNewExerciseName !== undefined) context.item.new_exercise_name = event.target.value;
+  update_item_row_validation(row, context.item);
   render_live_preview(store);
   return true;
+}
+
+function update_item_row_validation(row, item) {
+  const target = row?.querySelector('.fitness-item-row__error');
+  if (!target) return;
+  const message = item_target_validation_message(item);
+  target.textContent = message;
+  target.hidden = !message;
 }
 
 function update_block_from_input(store, event) {
@@ -933,10 +979,16 @@ export function wire_health_controls(store, refresh_health) {
     event.preventDefault();
     set_workout_message('Saving workout...');
     try {
-      await fitness_api.create_fitness_workout(workout_payload(workout_form, store));
+      const created_workout = await fitness_api.create_fitness_workout(workout_payload(workout_form, store));
       workout_form.reset();
       store.workout_blocks = [default_single_block()];
+      store.workouts = upsert_saved_workout(store.workouts, created_workout);
+      render_health(store);
       await refresh_health({ refresh_calendar: false });
+      if (created_workout?.id && !store.workouts.some((workout) => String(workout.id) === String(created_workout.id))) {
+        store.workouts = upsert_saved_workout(store.workouts, created_workout);
+        render_health(store);
+      }
       set_workout_message('Workout saved.');
     } catch (error) {
       set_workout_message(error.message);
