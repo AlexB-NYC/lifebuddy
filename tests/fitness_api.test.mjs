@@ -38,9 +38,11 @@ test('fitness API creates block workouts and schedules them by date range', asyn
   const bench_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bench Press' }), env: env(db) });
   const squat_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bodyweight Squat' }), env: env(db) });
   const bag_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Heavy Bag' }), env: env(db) });
+  const run_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Road Run' }), env: env(db) });
   const bench = (await bench_response.json()).data;
   const squat = (await squat_response.json()).data;
   const bag = (await bag_response.json()).data;
+  const run = (await run_response.json()).data;
 
   const workout_response = await createWorkout({
     request: request('/api/fitness/workouts', {
@@ -54,6 +56,7 @@ test('fitness API creates block workouts and schedules them by date range', asyn
           items: [
             { exercise_id: bag.id, duration_seconds: 300 },
             { exercise_id: squat.id, reps: 40 },
+            { exercise_id: run.id, distance_value: 3, distance_unit: 'mi', duration_seconds: 2700 },
           ],
         },
         {
@@ -73,13 +76,14 @@ test('fitness API creates block workouts and schedules them by date range', asyn
     '3 rounds of Heavy Bag Circuit',
     '5:00 Heavy Bag',
     '40 Bodyweight Squat',
-    'Bench Press - 3 sets x 8 reps',
+    '3 mi / 45:00 Road Run',
+    'Bench Press — 3 sets × 8 reps',
   ]);
 
   const workouts_response = await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) });
   const workouts_body = await workouts_response.json();
   assert.equal(workouts_body.data[0].name, 'Conditioning Strength');
-  assert.equal(workouts_body.data[0].blocks[0].items.length, 2);
+  assert.equal(workouts_body.data[0].blocks[0].items.length, 3);
 
   const schedule_response = await scheduleWorkout({
     request: request('/api/fitness/scheduled-workouts', {

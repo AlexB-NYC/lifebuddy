@@ -6,14 +6,19 @@ import {
   format_single_block_summary,
   format_workout_item_target,
   format_workout_summary_lines,
+  item_target_validation_message,
   parse_duration_input,
+  upsert_saved_workout,
 } from '../public/js/health.js';
 
-test('fitness duration parsing treats bare numbers as minutes', () => {
+test('fitness duration parsing accepts friendly deterministic inputs', () => {
+  assert.equal(parse_duration_input('30s'), 30);
+  assert.equal(parse_duration_input('30 sec'), 30);
   assert.equal(parse_duration_input('5'), 300);
   assert.equal(parse_duration_input('5:00'), 300);
   assert.equal(parse_duration_input('1:30'), 90);
   assert.equal(parse_duration_input('90 seconds'), 90);
+  assert.equal(parse_duration_input('45 min'), 2700);
   assert.equal(parse_duration_input('45 minutes'), 2700);
   assert.equal(format_duration_seconds(300), '5:00');
   assert.equal(format_duration_seconds(540), '9:00');
@@ -29,11 +34,12 @@ test('fitness preview formatting handles singles, groups, and item-level sets', 
   const run = { exercise_name: 'Run', distance_value: 3, distance_unit: 'mi', sets: 1 };
   const plank = { exercise_name: 'Plank', duration_seconds: 30, reps: 3, sets: 1 };
 
-  assert.equal(format_single_block_summary({ block_type: 'single', items: [bench] }), 'Bench Press - 3 sets x 8 reps');
-  assert.equal(format_single_block_summary({ block_type: 'single', items: [run] }), 'Run - 3 miles');
+  assert.equal(format_single_block_summary({ block_type: 'single', items: [bench] }), 'Bench Press — 3 sets × 8 reps');
+  assert.equal(format_single_block_summary({ block_type: 'single', items: [bag] }), 'Heavy Bag — 5:00');
+  assert.equal(format_single_block_summary({ block_type: 'single', items: [run] }), 'Run — 3 mi');
   assert.equal(format_workout_item_target(bag, { show_sets: true }), '5:00 Heavy Bag');
-  assert.equal(format_workout_item_target(pushup, { show_sets: true }), '2 sets x 25 Push-Up');
-  assert.equal(format_workout_item_target(plank, { show_sets: true }), '0:30 x 3 reps Plank');
+  assert.equal(format_workout_item_target(pushup, { show_sets: true }), '2 sets × 25 Push-Up');
+  assert.equal(format_workout_item_target(plank, { show_sets: true }), '3 reps × 0:30 Plank');
 
   assert.deepEqual(format_workout_summary_lines({
     blocks: [
@@ -57,15 +63,66 @@ test('fitness preview formatting handles singles, groups, and item-level sets', 
       },
     ],
   }), [
-    'Bench Press - 3 sets x 8 reps',
+    'Bench Press — 3 sets × 8 reps',
     '3 rounds of Heavy Bag Circuit',
     '5:00 Heavy Bag',
-    '2 sets x 25 Push-Up',
-    '3 miles Run',
-    '0:30 x 3 reps Plank',
+    '2 sets × 25 Push-Up',
+    '3 mi Run',
+    '3 reps × 0:30 Plank',
     'Round 1',
     '9:00 Jump Rope',
     'Round 2',
     '6:00 Jump Rope',
   ]);
+});
+
+test('fitness preview formatter outputs required multi-target examples', () => {
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Road Run (hills)', duration_seconds: 300, sets: 1 }],
+  }), 'Road Run (hills) — 5:00');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Road Run (hills)', distance_value: 3, distance_unit: 'mi', sets: 1 }],
+  }), 'Road Run (hills) — 3 mi');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Road Run (hills)', distance_value: 3, distance_unit: 'mi', duration_seconds: 2700, sets: 1 }],
+  }), 'Road Run (hills) — 3 mi / 45:00');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Plank', duration_seconds: 90, sets: 1 }],
+  }), 'Plank — 1:30');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Plank', reps: 3, duration_seconds: 30, sets: 1 }],
+  }), 'Plank — 3 reps × 0:30');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Bench Press', reps: 8, sets: 3 }],
+  }), 'Bench Press — 3 sets × 8 reps');
+});
+
+test('fitness group item formatter hides default sets and shows explicit sets', () => {
+  assert.equal(format_workout_item_target({ exercise_name: 'Heavy Bag', duration_seconds: 300, sets: 1 }, { show_sets: true }), '5:00 Heavy Bag');
+  assert.equal(format_workout_item_target({ exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 }, { show_sets: true }), '40 Bodyweight Squats');
+  assert.equal(format_workout_item_target({ exercise_name: 'Road Run', distance_value: 3, distance_unit: 'mi', sets: 1 }, { show_sets: true }), '3 mi Road Run');
+  assert.equal(format_workout_item_target({ exercise_name: 'Plank', reps: 3, duration_seconds: 30, sets: 1 }, { show_sets: true }), '3 reps × 0:30 Plank');
+  assert.equal(format_workout_item_target({ exercise_name: 'Push-Ups', reps: 25, sets: 2 }, { show_sets: true }), '2 sets × 25 Push-Ups');
+  assert.equal(format_workout_item_target({ exercise_name: 'Plank', reps: 3, duration_seconds: 30, sets: 2 }, { show_sets: true }), '2 sets × 3 reps × 0:30 Plank');
+});
+
+test('fitness row validation flags missing target fields', () => {
+  assert.equal(item_target_validation_message({ reps_text: '', duration_text: '', distance_value_text: '' }), 'Add reps, duration, or distance.');
+  assert.equal(item_target_validation_message({ reps_text: '25', duration_text: '', distance_value_text: '' }), '');
+  assert.equal(item_target_validation_message({ reps_text: '', duration_text: '5:00', distance_value_text: '' }), '');
+  assert.equal(item_target_validation_message({ reps_text: '', duration_text: '', distance_value_text: '3' }), '');
+});
+
+test('created workouts are inserted into saved workout state immediately', () => {
+  assert.deepEqual(upsert_saved_workout([], { id: 2, name: 'Road Run' }).map((workout) => workout.name), ['Road Run']);
+  assert.deepEqual(upsert_saved_workout([
+    { id: 1, name: 'Strength' },
+    { id: 2, name: 'Old Road Run' },
+  ], { id: 2, name: 'Road Run' }).map((workout) => workout.name), ['Road Run', 'Strength']);
 });
