@@ -124,12 +124,41 @@ function work_shift_template_from_binds(values) {
 }
 
 function fitness_exercise_from_binds(values, id) {
+  if (values.length >= 14) {
+    return {
+      id,
+      user_id: values[0],
+      name: values[1],
+      normalized_name: values[2],
+      is_default: 0,
+      show_reps: values[3],
+      show_duration: values[4],
+      show_distance: values[5],
+      show_sets: values[6],
+      default_reps: values[7],
+      default_duration_seconds: values[8],
+      default_distance_value: values[9],
+      default_distance_unit: values[10],
+      default_sets: values[11],
+      created_at: values[12],
+      updated_at: values[13],
+    };
+  }
   return {
     id,
     user_id: values[0],
     name: values[1],
     normalized_name: values[2],
     is_default: values[3],
+    show_reps: 0,
+    show_duration: 0,
+    show_distance: 0,
+    show_sets: 0,
+    default_reps: null,
+    default_duration_seconds: null,
+    default_distance_value: null,
+    default_distance_unit: 'km',
+    default_sets: 1,
     created_at: values[4],
     updated_at: values[5],
   };
@@ -148,6 +177,21 @@ function fitness_workout_from_binds(values, id) {
 }
 
 function fitness_workout_block_from_binds(values, id) {
+  if (values.length >= 10) {
+    return {
+      id,
+      workout_id: values[0],
+      position: values[1],
+      block_type: values[2],
+      name: values[3],
+      repeat_count: values[4],
+      variation_mode: values[5],
+      referenced_workout_id: values[6],
+      notes: values[7],
+      created_at: values[8],
+      updated_at: values[9],
+    };
+  }
   return {
     id,
     workout_id: values[0],
@@ -156,6 +200,7 @@ function fitness_workout_block_from_binds(values, id) {
     name: values[3],
     repeat_count: values[4],
     variation_mode: values[5],
+    referenced_workout_id: null,
     notes: values[6],
     created_at: values[7],
     updated_at: values[8],
@@ -471,6 +516,75 @@ class FakeStatement {
       const id = this.db.next_fitness_exercise_id++;
       this.db.fitness_exercises.set(id, fitness_exercise_from_binds(this.values, id));
       return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('update fitness_exercises set name =')) {
+      const [
+        name,
+        normalized_name,
+        show_reps,
+        show_duration,
+        show_distance,
+        show_sets,
+        default_reps,
+        default_duration_seconds,
+        default_distance_value,
+        default_distance_unit,
+        default_sets,
+        updated_at,
+        user_id,
+        exercise_id,
+      ] = this.values;
+      const exercise = this.db.fitness_exercises.get(Number(exercise_id));
+      if (exercise && exercise.user_id === user_id) {
+        Object.assign(exercise, {
+          name,
+          normalized_name,
+          show_reps,
+          show_duration,
+          show_distance,
+          show_sets,
+          default_reps,
+          default_duration_seconds,
+          default_distance_value,
+          default_distance_unit,
+          default_sets,
+          updated_at,
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update fitness_exercises set is_default = 0')) {
+      const [
+        show_reps,
+        show_duration,
+        show_distance,
+        show_sets,
+        default_reps,
+        default_duration_seconds,
+        default_distance_value,
+        default_distance_unit,
+        default_sets,
+        updated_at,
+        user_id,
+        exercise_id,
+      ] = this.values;
+      const exercise = this.db.fitness_exercises.get(Number(exercise_id));
+      if (exercise && exercise.user_id === user_id) {
+        Object.assign(exercise, {
+          is_default: 0,
+          show_reps,
+          show_duration,
+          show_distance,
+          show_sets,
+          default_reps,
+          default_duration_seconds,
+          default_distance_value,
+          default_distance_unit,
+          default_sets,
+          updated_at,
+        });
+      }
+      return { success: true };
     }
     if (normalized.startsWith('insert into fitness_workouts')) {
       const id = this.db.next_fitness_workout_id++;
@@ -1073,7 +1187,8 @@ class FakeStatement {
       const [user_id] = this.values;
       const rows = [...this.db.fitness_exercises.values()]
         .filter((exercise) => exercise.user_id === user_id)
-        .sort((left, right) => Number(right.is_default || 0) - Number(left.is_default || 0) || String(left.name).localeCompare(String(right.name)));
+        .filter((exercise) => !normalized.includes('coalesce(is_default, 0) = 0') || Number(exercise.is_default || 0) === 0)
+        .sort((left, right) => String(left.name).localeCompare(String(right.name)));
       return { results: rows };
     }
 
@@ -1091,6 +1206,21 @@ class FakeStatement {
             || Number(left.position) - Number(right.position)
             || Number(left.id) - Number(right.id);
         });
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workout_blocks b') && normalized.includes('referenced_workout_id')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.fitness_workout_blocks.values()]
+        .filter((block) => block.block_type === 'workout_ref' && block.referenced_workout_id)
+        .filter((block) => {
+          const workout = this.db.fitness_workouts.get(Number(block.workout_id));
+          return workout?.user_id === user_id && !workout.archived_at;
+        })
+        .map((block) => ({
+          workout_id: block.workout_id,
+          referenced_workout_id: block.referenced_workout_id,
+        }));
       return { results: rows };
     }
 
