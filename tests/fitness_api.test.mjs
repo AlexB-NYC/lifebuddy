@@ -161,6 +161,74 @@ test('fitness API creates block workouts and schedules them by date range', asyn
   ]);
 });
 
+test('fitness API creates, lists, and schedules composite workout references', async () => {
+  const db = new FakeD1();
+  const push_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Push-Up', show_reps: true }), env: env(db) });
+  const plank_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Plank', show_reps: true, show_duration: true }), env: env(db) });
+  const push = (await push_response.json()).data;
+  const plank = (await plank_response.json()).data;
+
+  const calisthenics_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Calisthenics',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: push.id, reps: 25 }] }],
+    }),
+    env: env(db),
+  });
+  const isometrics_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Isometrics',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: plank.id, reps: 3, duration_seconds: 30 }] }],
+    }),
+    env: env(db),
+  });
+  const calisthenics = (await calisthenics_response.json()).data;
+  const isometrics = (await isometrics_response.json()).data;
+
+  const composite_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Bodyweight Maintenance',
+      blocks: [
+        { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+        { block_type: 'workout_ref', referenced_workout_id: isometrics.id },
+      ],
+    }),
+    env: env(db),
+  });
+  const composite = (await composite_response.json()).data;
+  assert.equal(composite_response.status, 201);
+  assert.deepEqual(composite.blocks.map((block) => [block.block_type, block.referenced_workout_name]), [
+    ['workout_ref', 'Calisthenics'],
+    ['workout_ref', 'Isometrics'],
+  ]);
+  assert.deepEqual(composite.summary_lines, [
+    'Include: Calisthenics',
+    '  Push-Up — 25 reps',
+    'Include: Isometrics',
+    '  Plank — 3 reps × 0:30',
+  ]);
+
+  const workouts_body = await (await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) })).json();
+  const listed_composite = workouts_body.data.find((workout) => workout.id === composite.id);
+  assert.equal(listed_composite.blocks[0].included_workout.name, 'Calisthenics');
+
+  const schedule_response = await scheduleWorkout({
+    request: request('/api/fitness/scheduled-workouts', {
+      workout_id: composite.id,
+      scheduled_date: '2026-06-20',
+      start_time: '07:00',
+      duration_minutes: 45,
+    }),
+    env: env(db),
+  });
+  assert.equal(schedule_response.status, 201);
+  const scheduled_body = await (await listScheduled({
+    request: request('/api/fitness/scheduled-workouts?start_date=2026-06-20&end_date=2026-06-20'),
+    env: env(db),
+  })).json();
+  assert.deepEqual(scheduled_body.data.map((item) => item.workout_name), ['Bodyweight Maintenance']);
+});
+
 test('fitness scheduled API validates ranges and payloads', async () => {
   const db = new FakeD1();
   const bad_range = await listScheduled({

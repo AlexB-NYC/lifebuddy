@@ -177,6 +177,21 @@ function fitness_workout_from_binds(values, id) {
 }
 
 function fitness_workout_block_from_binds(values, id) {
+  if (values.length >= 10) {
+    return {
+      id,
+      workout_id: values[0],
+      position: values[1],
+      block_type: values[2],
+      name: values[3],
+      repeat_count: values[4],
+      variation_mode: values[5],
+      referenced_workout_id: values[6],
+      notes: values[7],
+      created_at: values[8],
+      updated_at: values[9],
+    };
+  }
   return {
     id,
     workout_id: values[0],
@@ -185,6 +200,7 @@ function fitness_workout_block_from_binds(values, id) {
     name: values[3],
     repeat_count: values[4],
     variation_mode: values[5],
+    referenced_workout_id: null,
     notes: values[6],
     created_at: values[7],
     updated_at: values[8],
@@ -1190,6 +1206,21 @@ class FakeStatement {
             || Number(left.position) - Number(right.position)
             || Number(left.id) - Number(right.id);
         });
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workout_blocks b') && normalized.includes('referenced_workout_id')) {
+      const [user_id] = this.values;
+      const rows = [...this.db.fitness_workout_blocks.values()]
+        .filter((block) => block.block_type === 'workout_ref' && block.referenced_workout_id)
+        .filter((block) => {
+          const workout = this.db.fitness_workouts.get(Number(block.workout_id));
+          return workout?.user_id === user_id && !workout.archived_at;
+        })
+        .map((block) => ({
+          workout_id: block.workout_id,
+          referenced_workout_id: block.referenced_workout_id,
+        }));
       return { results: rows };
     }
 

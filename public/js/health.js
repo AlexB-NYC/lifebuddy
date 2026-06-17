@@ -6,6 +6,7 @@ const DEFAULT_SINGLE_SETS = 1;
 const DEFAULT_GROUP_ROUNDS = 3;
 const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 const DEFAULT_DISTANCE_UNIT = 'km';
+const MAX_INCLUDED_WORKOUT_DEPTH = 5;
 let block_sequence = 1;
 let item_sequence = 1;
 
@@ -141,6 +142,19 @@ function default_group_block() {
   };
 }
 
+export function default_workout_ref_block() {
+  return {
+    block_id: next_block_id(),
+    block_type: 'workout_ref',
+    name: '',
+    variation_mode: 'repeat',
+    repeat_count: 1,
+    referenced_workout_id: '',
+    items: [],
+    rounds: [],
+  };
+}
+
 function exercise_by_id(store, exercise_id) {
   return store.exercises.find((exercise) => String(exercise.id) === String(exercise_id)) || null;
 }
@@ -157,6 +171,19 @@ function exercise_options(store, selected_id = '') {
     options.push(`<option value="${escape_html(exercise.id)}" ${String(exercise.id) === selected ? 'selected' : ''}>${escape_html(exercise.name)}</option>`);
   });
   options.push(`<option value="${ADD_NEW_EXERCISE}">+ Add new exercise...</option>`);
+  return options.join('');
+}
+
+function workout_by_id(store, workout_id) {
+  return store.workouts.find((workout) => String(workout.id) === String(workout_id)) || null;
+}
+
+function workout_options(store, selected_id = '') {
+  const selected = String(selected_id || '');
+  const options = ['<option value="">Choose workout</option>'];
+  store.workouts.forEach((workout) => {
+    options.push(`<option value="${escape_html(workout.id)}" ${String(workout.id) === selected ? 'selected' : ''}>${escape_html(workout.name)}</option>`);
+  });
   return options.join('');
 }
 
@@ -457,6 +484,25 @@ function render_group_block(store, block, block_index) {
   `;
 }
 
+function render_workout_ref_block(store, block) {
+  const selected = workout_by_id(store, block.referenced_workout_id);
+  if (!store.workouts.length) {
+    return '<p class="fitness-empty-hint">Save a workout first, then you can include it here.</p>';
+  }
+  return `
+    <div class="fitness-block-fields">
+      <label>Included workout
+        <select data-fitness-block-field="referenced_workout_id" required>
+          ${workout_options(store, block.referenced_workout_id)}
+        </select>
+      </label>
+      <div class="fitness-included-preview">
+        ${selected ? workout_preview_html(selected, { empty_text: 'Selected workout has no blocks.' }) : '<p class="finance-empty">Choose a saved workout to include.</p>'}
+      </div>
+    </div>
+  `;
+}
+
 function render_workout_blocks(store) {
   const target = document.getElementById('fitness-block-list');
   if (!target) return;
@@ -464,14 +510,18 @@ function render_workout_blocks(store) {
   if (!store.exercises.length) {
     const hint = document.createElement('p');
     hint.className = 'fitness-empty-hint';
-    hint.textContent = 'No exercises yet. Choose + Add new exercise... in a row to create one.';
+    hint.textContent = 'No exercises yet. Choose + Add new exercise... in a row to create one, or include a saved workout.';
     target.appendChild(hint);
   }
   store.workout_blocks.forEach((block, index) => {
     const item = document.createElement('article');
     item.className = 'fitness-block';
     item.dataset.fitnessBlockIndex = String(index);
-    const type_label = block.block_type === 'single' ? 'Single Exercise' : 'Group';
+    const type_label = block.block_type === 'single'
+      ? 'Single Exercise'
+      : block.block_type === 'workout_ref'
+        ? 'Included Workout'
+        : 'Group';
     item.innerHTML = `
       <div class="fitness-block__head">
         <div class="fitness-block__title">
@@ -484,7 +534,11 @@ function render_workout_blocks(store) {
           <button class="btn-subtle" type="button" data-fitness-action="remove-block" ${store.workout_blocks.length === 1 ? 'disabled' : ''}>Remove</button>
         </div>
       </div>
-      ${block.block_type === 'single' ? render_single_block(store, block, index) : render_group_block(store, block, index)}
+      ${block.block_type === 'single'
+        ? render_single_block(store, block, index)
+        : block.block_type === 'workout_ref'
+          ? render_workout_ref_block(store, block, index)
+          : render_group_block(store, block, index)}
     `;
     target.appendChild(item);
   });
@@ -595,12 +649,50 @@ export function format_single_block_summary(block) {
   return `${item.exercise_name || 'Exercise'} — ${set_prefix}${target}`;
 }
 
-export function format_workout_summary_lines(workout) {
+function format_workout_ref_summary_lines(block, state) {
+  const name = block.referenced_workout_name || block.included_workout?.name || 'Missing workout';
+  const lines = [`Include: ${name}`];
+  const reference_id = Number(block.referenced_workout_id || block.included_workout?.id || 0);
+  if (block.reference_error) {
+    lines[0] = `${lines[0]} (${block.reference_error})`;
+    return lines;
+  }
+  if (!block.included_workout) return lines;
+  if (state.depth >= MAX_INCLUDED_WORKOUT_DEPTH) {
+    lines.push('  Included workout preview is too deep.');
+    return lines;
+  }
+  if (reference_id && state.visited.has(reference_id)) {
+    lines.push('  Circular workout reference.');
+    return lines;
+  }
+  const next_visited = new Set(state.visited);
+  if (reference_id) next_visited.add(reference_id);
+  for (const line of format_workout_summary_lines(block.included_workout, {
+    depth: state.depth + 1,
+    visited: next_visited,
+  })) {
+    lines.push(`  ${line}`);
+  }
+  return lines;
+}
+
+export function format_workout_summary_lines(workout, state = { depth: 0, visited: new Set() }) {
   const lines = [];
+  const visited = new Set(state.visited || []);
+  const workout_id = Number(workout?.id || 0);
+  if (workout_id) visited.add(workout_id);
   for (const block of workout?.blocks || []) {
     if (block.block_type === 'single') {
       const line = format_single_block_summary(block);
       if (line) lines.push(line);
+      continue;
+    }
+    if (block.block_type === 'workout_ref') {
+      lines.push(...format_workout_ref_summary_lines(block, {
+        depth: state.depth || 0,
+        visited,
+      }));
       continue;
     }
     if (block.variation_mode === 'rounds') {
@@ -623,6 +715,20 @@ export function format_workout_summary_lines(workout) {
 function workout_from_store(store, form = document.getElementById('fitness-workout-form')) {
   const name = form ? clean_form_value(form, 'name') : '';
   const blocks = store.workout_blocks.map((block) => {
+    if (block.block_type === 'workout_ref') {
+      const referenced_workout_id = Number(block.referenced_workout_id);
+      if (!Number.isInteger(referenced_workout_id) || referenced_workout_id <= 0) {
+        throw new Error('Choose a saved workout to include.');
+      }
+      const included = workout_by_id(store, referenced_workout_id);
+      return {
+        block_type: 'workout_ref',
+        name: block.name || null,
+        referenced_workout_id,
+        referenced_workout_name: included?.name || null,
+        included_workout: included || null,
+      };
+    }
     if (block.block_type === 'single') {
       return {
         block_type: 'single',
@@ -656,9 +762,31 @@ function workout_from_store(store, form = document.getElementById('fitness-worko
   return { name, blocks };
 }
 
-function preview_block_html(block) {
+function preview_block_html(block, state = { depth: 0, visited: new Set() }) {
   if (block.block_type === 'single') {
     return `<li>${escape_html(format_single_block_summary(block))}</li>`;
+  }
+  if (block.block_type === 'workout_ref') {
+    const name = block.referenced_workout_name || block.included_workout?.name || 'Missing workout';
+    const reference_id = Number(block.referenced_workout_id || block.included_workout?.id || 0);
+    let nested = '';
+    if (block.reference_error) {
+      nested = '';
+    } else if (state.depth >= MAX_INCLUDED_WORKOUT_DEPTH) {
+      nested = '<p class="finance-empty">Included workout preview is too deep.</p>';
+    } else if (reference_id && state.visited.has(reference_id)) {
+      nested = '<p class="finance-empty">Circular workout reference.</p>';
+    } else if (block.included_workout) {
+      const next_visited = new Set(state.visited);
+      if (reference_id) next_visited.add(reference_id);
+      nested = `<div class="fitness-preview__included">${workout_preview_html(block.included_workout, {
+        empty_text: 'Included workout has no blocks.',
+        depth: state.depth + 1,
+        visited: next_visited,
+      })}</div>`;
+    }
+    const warning = block.reference_error ? ` <span>${escape_html(block.reference_error)}</span>` : '';
+    return `<li><strong>${escape_html(`Include: ${name}`)}</strong>${warning}${nested}</li>`;
   }
   if (block.variation_mode === 'rounds') {
     return `<li><strong>${escape_html(block.name || 'Group')}</strong>${(block.rounds || []).map((round) => `
@@ -671,13 +799,20 @@ function preview_block_html(block) {
   return `<li><strong>${escape_html(`${block.repeat_count || 1} ${plural(block.repeat_count || 1, 'round')} of ${block.name || 'Group'}`)}</strong><ul>${(block.items || []).map((item) => `<li>${escape_html(format_workout_item_target(item, { show_sets: normalize_count(item.sets, 1) > 1 }))}</li>`).join('')}</ul></li>`;
 }
 
-function workout_preview_html(workout, { empty_text = 'Add blocks to preview the workout.' } = {}) {
+function workout_preview_html(workout, {
+  empty_text = 'Add blocks to preview the workout.',
+  depth = 0,
+  visited = new Set(),
+} = {}) {
   if (!workout?.blocks?.length) return `<p class="finance-empty">${escape_html(empty_text)}</p>`;
+  const next_visited = new Set(visited);
+  const workout_id = Number(workout?.id || 0);
+  if (workout_id) next_visited.add(workout_id);
   return `
     <div class="fitness-preview">
       <strong class="fitness-preview__title">${escape_html(workout.name || 'Workout preview')}</strong>
       <ol class="fitness-preview__blocks">
-        ${workout.blocks.map(preview_block_html).join('')}
+        ${workout.blocks.map((block) => preview_block_html(block, { depth, visited: next_visited })).join('')}
       </ol>
     </div>
   `;
@@ -967,6 +1102,13 @@ function workout_payload(form, store) {
     name: clean_form_value(form, 'name'),
     notes: clean_form_value(form, 'notes') || null,
     blocks: workout.blocks.map((block) => {
+      if (block.block_type === 'workout_ref') {
+        return {
+          block_type: 'workout_ref',
+          name: block.name || null,
+          referenced_workout_id: block.referenced_workout_id,
+        };
+      }
       if (block.block_type === 'single') {
         return {
           block_type: 'single',
@@ -1044,6 +1186,7 @@ function update_block_from_input(store, event) {
   if (!context) return false;
   if (field === 'name') context.block.name = event.target.value;
   if (field === 'repeat_count') context.block.repeat_count = event.target.value;
+  if (field === 'referenced_workout_id') context.block.referenced_workout_id = event.target.value;
   render_live_preview(store);
   return true;
 }
@@ -1084,6 +1227,12 @@ export function wire_health_controls(store, refresh_health) {
 
     if (event.target.closest('#fitness-add-group-block')) {
       store.workout_blocks.push(default_group_block());
+      render_health(store);
+      return;
+    }
+
+    if (event.target.closest('#fitness-add-workout-ref-block')) {
+      store.workout_blocks.push(default_workout_ref_block());
       render_health(store);
       return;
     }
@@ -1179,6 +1328,11 @@ export function wire_health_controls(store, refresh_health) {
     if (block_field === 'repeat_count' && block_context) {
       block_context.block.repeat_count = event.target.value;
       if (block_context.block.variation_mode === 'rounds') ensure_rounds(block_context.block);
+      render_health(store);
+      return;
+    }
+    if (block_field === 'referenced_workout_id' && block_context) {
+      block_context.block.referenced_workout_id = event.target.value;
       render_health(store);
     }
   });

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   apply_exercise_defaults_to_item,
+  default_workout_ref_block,
   exercise_target_fields,
   format_duration_seconds,
   format_single_block_summary,
@@ -75,6 +76,57 @@ test('fitness preview formatting handles singles, groups, and item-level sets', 
     '9:00 Jump Rope',
     'Round 2',
     '6:00 Jump Rope',
+  ]);
+});
+
+test('fitness preview formatting handles included workout references', () => {
+  const block = default_workout_ref_block();
+  assert.equal(block.block_type, 'workout_ref');
+  assert.equal(block.referenced_workout_id, '');
+  assert.deepEqual(block.items, []);
+
+  const calisthenics = {
+    id: 1,
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: 'Calisthenics Circuit',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_name: 'Push-Up', reps: 25, sets: 1 },
+        { exercise_name: 'Bodyweight Squat', reps: 40, sets: 1 },
+      ],
+    }],
+  };
+  assert.deepEqual(format_workout_summary_lines({
+    id: 2,
+    name: 'Bodyweight Maintenance',
+    blocks: [{
+      block_type: 'workout_ref',
+      referenced_workout_id: 1,
+      referenced_workout_name: 'Calisthenics',
+      included_workout: calisthenics,
+    }],
+  }), [
+    'Include: Calisthenics',
+    '  3 rounds of Calisthenics Circuit',
+    '  25 Push-Up',
+    '  40 Bodyweight Squat',
+  ]);
+
+  assert.deepEqual(format_workout_summary_lines({
+    id: 1,
+    name: 'Corrupted',
+    blocks: [{
+      block_type: 'workout_ref',
+      referenced_workout_id: 1,
+      referenced_workout_name: 'Corrupted',
+      included_workout: { id: 1, name: 'Corrupted', blocks: [] },
+    }],
+  }), [
+    'Include: Corrupted',
+    '  Circular workout reference.',
   ]);
 });
 
