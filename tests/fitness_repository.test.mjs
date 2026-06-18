@@ -6,6 +6,7 @@ import {
   create_fitness_exercise,
   create_fitness_workout,
   assert_workout_reference_allowed,
+  ensure_fitness_exercise_config_schema,
   format_scheduled_workout_for_calendar_day_data,
   format_workout_item_target,
   format_workout_summary_lines,
@@ -170,6 +171,50 @@ test('exercise repository creates, updates, and hides placeholder defaults', asy
   assert.equal(converted.id, 99);
   assert.equal(converted.is_default, 0);
   assert.deepEqual((await list_fitness_exercises(db, 'test-user')).map((exercise) => exercise.name), ['Road Run', 'Seed Push-Up']);
+});
+
+test('exercise config schema repair adds missing columns and normalizes defaults', async () => {
+  const db = new FakeD1();
+  for (const column of [
+    'show_reps',
+    'show_duration',
+    'show_distance',
+    'show_sets',
+    'default_reps',
+    'default_duration_seconds',
+    'default_distance_value',
+    'default_distance_unit',
+    'default_sets',
+  ]) {
+    db.fitness_exercise_columns.delete(column);
+  }
+  db.fitness_exercises.set(7, {
+    id: 7,
+    user_id: 'test-user',
+    name: 'Manual Exercise',
+    normalized_name: 'manual exercise',
+    is_default: 0,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  await ensure_fitness_exercise_config_schema(db);
+  const exercises = await list_fitness_exercises(db, 'test-user');
+
+  assert.equal(db.fitness_exercise_columns.has('show_reps'), true);
+  assert.equal(db.fitness_exercise_columns.has('default_distance_unit'), true);
+  assert.deepEqual(exercises.map((exercise) => exercise.name), ['Manual Exercise']);
+  assert.deepEqual(exercises.map((exercise) => [
+    exercise.show_reps,
+    exercise.show_duration,
+    exercise.show_distance,
+    exercise.show_sets,
+    exercise.default_reps,
+    exercise.default_duration_seconds,
+    exercise.default_distance_value,
+    exercise.default_distance_unit,
+    exercise.default_sets,
+  ]), [[false, false, false, false, null, null, null, 'km', 1]]);
 });
 
 test('valid single exercise blocks preserve sets and summary formatting', async () => {
