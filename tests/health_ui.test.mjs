@@ -9,6 +9,7 @@ import {
   format_single_block_summary,
   format_workout_item_target,
   format_workout_summary_lines,
+  health_load_error_message,
   item_target_validation_message,
   parse_duration_input,
   upsert_saved_workout,
@@ -378,4 +379,15 @@ test('created workouts are inserted into saved workout state immediately', () =>
     { id: 1, name: 'Strength' },
     { id: 2, name: 'Old Road Run' },
   ], { id: 2, name: 'Road Run' }).map((workout) => workout.name), ['Road Run', 'Strength']);
+});
+
+test('health load errors explain schema drift without hiding raw details', () => {
+  assert.equal(
+    health_load_error_message(new Error('D1_ERROR: no such column: show_reps at offset 65: SQLITE_ERROR')),
+    'Unable to load Fitness. The database schema may need to be updated. Details: D1_ERROR: no such column: show_reps at offset 65: SQLITE_ERROR',
+  );
+  assert.equal(
+    health_load_error_message(new Error('Network unavailable')),
+    'Unable to load health: Network unavailable',
+  );
 });

@@ -264,6 +264,14 @@ function set_status(message) {
   if (status) status.textContent = message || '';
 }
 
+export function health_load_error_message(error) {
+  const message = String(error?.message || error || 'Unable to load Health.');
+  if (/d1_error|sqlite_error|no such column|database schema|schema/i.test(message)) {
+    return `Unable to load Fitness. The database schema may need to be updated. Details: ${message}`;
+  }
+  return `Unable to load health: ${message}`;
+}
+
 function set_workout_message(message) {
   const status = document.getElementById('fitness-workout-message');
   if (status) status.textContent = message || '';
