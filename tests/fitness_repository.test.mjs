@@ -106,25 +106,47 @@ test('exercise config validation accepts target types and rejects invalid defaul
     show_duration: 0,
     show_distance: 0,
     show_sets: 0,
+    show_delta: 0,
     default_reps: 8,
     default_duration_seconds: null,
     default_distance_value: null,
     default_distance_unit: 'km',
     default_sets: 1,
+    default_reps_delta: null,
+    default_duration_delta_seconds: null,
+    default_distance_delta_value: null,
   });
   assert.equal(normalize_exercise_config({ show_duration: true }).show_duration, 1);
   assert.equal(normalize_exercise_config({ show_distance: true }).default_distance_unit, 'km');
   assert.equal(normalize_exercise_config({ show_reps: true, show_duration: true, show_distance: true, show_sets: true, default_sets: 3 }).default_sets, 3);
+  assert.deepEqual(normalize_exercise_config({ show_duration: true, show_delta: true, default_duration_delta_seconds: -180 }), {
+    show_reps: 0,
+    show_duration: 1,
+    show_distance: 0,
+    show_sets: 0,
+    show_delta: 1,
+    default_reps: null,
+    default_duration_seconds: null,
+    default_distance_value: null,
+    default_distance_unit: 'km',
+    default_sets: 1,
+    default_reps_delta: null,
+    default_duration_delta_seconds: -180,
+    default_distance_delta_value: null,
+  });
   assert.throws(() => normalize_exercise_config({}), /enable reps, duration, or distance/i);
   assert.throws(() => normalize_exercise_config({ show_sets: true }), /enable reps, duration, or distance/i);
   assert.throws(() => normalize_exercise_config({ show_distance: true, default_distance_unit: 'yd' }), /default_distance_unit/);
   assert.throws(() => normalize_exercise_config({ show_duration: true, default_reps: 8 }), /default_reps requires show_reps/);
   assert.throws(() => normalize_exercise_config({ show_reps: true, default_duration_seconds: 30 }), /default_duration_seconds requires show_duration/);
   assert.throws(() => normalize_exercise_config({ show_reps: true, default_distance_value: 3 }), /default_distance_value requires show_distance/);
+  assert.throws(() => normalize_exercise_config({ show_duration: true, default_duration_delta_seconds: -180 }), /default_duration_delta_seconds requires show_delta/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, show_delta: true, default_duration_delta_seconds: -180 }), /default_duration_delta_seconds requires show_duration/);
   assert.throws(() => normalize_exercise_config({ show_reps: true, default_reps: 0 }), /default_reps must be a positive integer/);
   assert.throws(() => normalize_exercise_config({ show_duration: true, default_duration_seconds: 0 }), /default_duration_seconds must be a positive integer/);
   assert.throws(() => normalize_exercise_config({ show_distance: true, default_distance_value: -1 }), /default_distance_value must be a positive number/);
   assert.throws(() => normalize_exercise_config({ show_reps: true, show_sets: true, default_sets: 0 }), /sets must be a positive integer/);
+  assert.throws(() => normalize_exercise_config({ show_reps: true, show_delta: true, default_reps_delta: 1.5 }), /default_reps_delta must be an integer/);
 });
 
 test('exercise repository creates, updates, and hides placeholder defaults', async () => {
@@ -184,11 +206,15 @@ test('exercise config schema repair adds missing columns and normalizes defaults
     'show_duration',
     'show_distance',
     'show_sets',
+    'show_delta',
     'default_reps',
     'default_duration_seconds',
     'default_distance_value',
     'default_distance_unit',
     'default_sets',
+    'default_reps_delta',
+    'default_duration_delta_seconds',
+    'default_distance_delta_value',
   ]) {
     db.fitness_exercise_columns.delete(column);
   }
@@ -213,12 +239,16 @@ test('exercise config schema repair adds missing columns and normalizes defaults
     exercise.show_duration,
     exercise.show_distance,
     exercise.show_sets,
+    exercise.show_delta,
     exercise.default_reps,
     exercise.default_duration_seconds,
     exercise.default_distance_value,
     exercise.default_distance_unit,
     exercise.default_sets,
-  ]), [[false, false, false, false, null, null, null, 'km', 1]]);
+    exercise.default_reps_delta,
+    exercise.default_duration_delta_seconds,
+    exercise.default_distance_delta_value,
+  ]), [[false, false, false, false, false, null, null, null, 'km', 1, null, null, null]]);
 });
 
 test('valid single exercise blocks preserve sets and summary formatting', async () => {
@@ -302,6 +332,107 @@ test('simple repeated groups render as compact exercise lists with list-level se
     'Bodyweight Squat — 40 reps',
     'Fist Push-Up — 25 reps',
   ]);
+});
+
+test('workout item deltas validate and format repeated exercise targets', async () => {
+  const db = new FakeD1();
+  const jump_rope = await seed_exercise(db, 'Jump Rope', {
+    show_duration: true,
+    show_delta: true,
+    default_duration_seconds: 540,
+    default_duration_delta_seconds: -180,
+  });
+  const pushups = await seed_exercise(db, 'Pushups', {
+    show_reps: true,
+    show_delta: true,
+  });
+  const run = await seed_exercise(db, 'Run', {
+    show_distance: true,
+    show_delta: true,
+    default_distance_unit: 'km',
+  });
+
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Delta Set',
+    blocks: [{
+      block_type: 'group',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_id: jump_rope.id, duration_seconds: 540, duration_delta_seconds: -180 },
+        { exercise_id: pushups.id, reps: 30, reps_delta: -5 },
+        { exercise_id: run.id, distance_value: 3, distance_unit: 'km', distance_delta_value: 0.5 },
+      ],
+    }],
+  });
+
+  assert.deepEqual(workout.summary_lines, [
+    'Exercises · 3 sets',
+    'Jump Rope — 9:00 → 6:00 → 3:00',
+    'Pushups — 30 reps → 25 reps → 20 reps',
+    'Run — 3 km → 3.5 km → 4 km',
+  ]);
+  assert.deepEqual(workout.blocks[0].items.map((item) => [
+    item.reps_delta,
+    item.duration_delta_seconds,
+    item.distance_delta_value,
+  ]), [
+    [null, -180, null],
+    [-5, null, null],
+    [null, null, 0.5],
+  ]);
+
+  const compact = await create_fitness_workout(db, 'test-user', {
+    name: 'Long Delta Set',
+    blocks: [{
+      block_type: 'group',
+      variation_mode: 'repeat',
+      repeat_count: 8,
+      items: [{ exercise_id: jump_rope.id, duration_seconds: 540, duration_delta_seconds: -30 }],
+    }],
+  });
+  assert.deepEqual(compact.summary_lines, [
+    'Exercises · 8 sets',
+    'Jump Rope — 9:00, Δ -0:30/set',
+  ]);
+
+  await assert.rejects(() => create_fitness_workout(db, 'test-user', {
+    name: 'Bad Duration Delta',
+    blocks: [{
+      block_type: 'group',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [{ exercise_id: jump_rope.id, duration_seconds: 540, duration_delta_seconds: -300 }],
+    }],
+  }), /duration delta makes an effective target non-positive/i);
+
+  await assert.rejects(() => create_fitness_workout(db, 'test-user', {
+    name: 'Bad Reps Delta',
+    blocks: [{
+      block_type: 'group',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [{ exercise_id: pushups.id, reps: 30, reps_delta: -15 }],
+    }],
+  }), /reps delta makes an effective target non-positive/i);
+
+  await assert.rejects(() => create_fitness_workout(db, 'test-user', {
+    name: 'Bad Distance Delta',
+    blocks: [{
+      block_type: 'group',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [{ exercise_id: run.id, distance_value: 3, distance_unit: 'km', distance_delta_value: -1.5 }],
+    }],
+  }), /distance delta makes an effective target non-positive/i);
+
+  await assert.rejects(() => create_fitness_workout(db, 'test-user', {
+    name: 'Delta Without Target',
+    blocks: [{
+      block_type: 'single',
+      items: [{ exercise_id: jump_rope.id, duration_delta_seconds: -30 }],
+    }],
+  }), /Every item must include reps, duration_seconds, or distance_value/);
 });
 
 test('updates existing workout in place with exercise-list set counts', async () => {

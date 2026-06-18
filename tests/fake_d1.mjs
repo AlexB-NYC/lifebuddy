@@ -124,7 +124,7 @@ function work_shift_template_from_binds(values) {
 }
 
 function fitness_exercise_from_binds(values, id) {
-  if (values.length >= 14) {
+  if (values.length >= 18) {
     return {
       id,
       user_id: values[0],
@@ -135,13 +135,17 @@ function fitness_exercise_from_binds(values, id) {
       show_duration: values[4],
       show_distance: values[5],
       show_sets: values[6],
-      default_reps: values[7],
-      default_duration_seconds: values[8],
-      default_distance_value: values[9],
-      default_distance_unit: values[10],
-      default_sets: values[11],
-      created_at: values[12],
-      updated_at: values[13],
+      show_delta: values[7],
+      default_reps: values[8],
+      default_duration_seconds: values[9],
+      default_distance_value: values[10],
+      default_distance_unit: values[11],
+      default_sets: values[12],
+      default_reps_delta: values[13],
+      default_duration_delta_seconds: values[14],
+      default_distance_delta_value: values[15],
+      created_at: values[16],
+      updated_at: values[17],
     };
   }
   return {
@@ -154,11 +158,15 @@ function fitness_exercise_from_binds(values, id) {
     show_duration: 0,
     show_distance: 0,
     show_sets: 0,
+    show_delta: 0,
     default_reps: null,
     default_duration_seconds: null,
     default_distance_value: null,
     default_distance_unit: 'km',
     default_sets: 1,
+    default_reps_delta: null,
+    default_duration_delta_seconds: null,
+    default_distance_delta_value: null,
     created_at: values[4],
     updated_at: values[5],
   };
@@ -179,11 +187,37 @@ const FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS = {
   show_duration: 0,
   show_distance: 0,
   show_sets: 0,
+  show_delta: 0,
   default_reps: null,
   default_duration_seconds: null,
   default_distance_value: null,
   default_distance_unit: 'km',
   default_sets: 1,
+  default_reps_delta: null,
+  default_duration_delta_seconds: null,
+  default_distance_delta_value: null,
+};
+
+const FITNESS_WORKOUT_BLOCK_ITEM_BASE_COLUMNS = [
+  'id',
+  'block_id',
+  'round_number',
+  'position',
+  'exercise_id',
+  'reps',
+  'duration_seconds',
+  'distance_value',
+  'distance_unit',
+  'sets',
+  'notes',
+  'created_at',
+  'updated_at',
+];
+
+const FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS = {
+  reps_delta: null,
+  duration_delta_seconds: null,
+  distance_delta_value: null,
 };
 
 function fitness_workout_from_binds(values, id) {
@@ -240,10 +274,13 @@ function fitness_workout_block_item_from_binds(values, id) {
     duration_seconds: values[5],
     distance_value: values[6],
     distance_unit: values[7],
-    sets: values[8],
-    notes: values[9],
-    created_at: values[10],
-    updated_at: values[11],
+    reps_delta: values.length >= 15 ? values[8] : null,
+    duration_delta_seconds: values.length >= 15 ? values[9] : null,
+    distance_delta_value: values.length >= 15 ? values[10] : null,
+    sets: values.length >= 15 ? values[11] : values[8],
+    notes: values.length >= 15 ? values[12] : values[9],
+    created_at: values.length >= 15 ? values[13] : values[10],
+    updated_at: values.length >= 15 ? values[14] : values[11],
   };
 }
 
@@ -547,11 +584,15 @@ class FakeStatement {
         show_duration,
         show_distance,
         show_sets,
+        show_delta,
         default_reps,
         default_duration_seconds,
         default_distance_value,
         default_distance_unit,
         default_sets,
+        default_reps_delta,
+        default_duration_delta_seconds,
+        default_distance_delta_value,
         updated_at,
         user_id,
         exercise_id,
@@ -565,11 +606,15 @@ class FakeStatement {
           show_duration,
           show_distance,
           show_sets,
+          show_delta,
           default_reps,
           default_duration_seconds,
           default_distance_value,
           default_distance_unit,
           default_sets,
+          default_reps_delta,
+          default_duration_delta_seconds,
+          default_distance_delta_value,
           updated_at,
         });
       }
@@ -581,11 +626,15 @@ class FakeStatement {
         show_duration,
         show_distance,
         show_sets,
+        show_delta,
         default_reps,
         default_duration_seconds,
         default_distance_value,
         default_distance_unit,
         default_sets,
+        default_reps_delta,
+        default_duration_delta_seconds,
+        default_distance_delta_value,
         updated_at,
         user_id,
         exercise_id,
@@ -598,11 +647,15 @@ class FakeStatement {
           show_duration,
           show_distance,
           show_sets,
+          show_delta,
           default_reps,
           default_duration_seconds,
           default_distance_value,
           default_distance_unit,
           default_sets,
+          default_reps_delta,
+          default_duration_delta_seconds,
+          default_distance_delta_value,
           updated_at,
         });
       }
@@ -621,6 +674,22 @@ class FakeStatement {
         : null;
       for (const exercise of this.db.fitness_exercises.values()) {
         if (exercise[column] === undefined) exercise[column] = fallback;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('alter table fitness_workout_block_items add column')) {
+      const match = normalized.match(/^alter table fitness_workout_block_items add column\s+([a-z_]+)/);
+      const column = match?.[1];
+      if (!column) throw new Error(`Unsupported ALTER SQL: ${this.sql}`);
+      if (this.db.fitness_workout_block_item_columns.has(column)) {
+        throw new Error(`duplicate column name: ${column}`);
+      }
+      this.db.fitness_workout_block_item_columns.add(column);
+      const fallback = Object.prototype.hasOwnProperty.call(FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS, column)
+        ? FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS[column]
+        : null;
+      for (const item of this.db.fitness_workout_block_items.values()) {
+        if (item[column] === undefined) item[column] = fallback;
       }
       return { success: true };
     }
@@ -1178,6 +1247,14 @@ class FakeStatement {
         })),
       };
     }
+    if (normalized === 'pragma table_info(fitness_workout_block_items)') {
+      return {
+        results: [...this.db.fitness_workout_block_item_columns].map((name, index) => ({
+          cid: index,
+          name,
+        })),
+      };
+    }
 
     if (normalized.includes('from calendar_days')) {
       const [user_id, start_date, end_date] = this.values;
@@ -1503,6 +1580,10 @@ export class FakeD1 {
     this.fitness_workouts = new Map();
     this.fitness_workout_blocks = new Map();
     this.fitness_workout_block_items = new Map();
+    this.fitness_workout_block_item_columns = new Set([
+      ...FITNESS_WORKOUT_BLOCK_ITEM_BASE_COLUMNS,
+      ...Object.keys(FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS),
+    ]);
     this.fitness_scheduled_workouts = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
