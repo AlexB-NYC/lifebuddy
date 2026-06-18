@@ -437,6 +437,35 @@ test('compact AM/PM markers work with timezone suffixes and tags', () => {
   assert.deepEqual(pm.tags, ['GOAT']);
 });
 
+test('preserves explicit time when tonight follows AM/PM due phrases', () => {
+  const tonight_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-06-18T18:00:00.000Z'),
+  };
+  const tagged = parse_todo_input('Need to Generate List of Existing S3 Buckets for GOAT by 9pm tonight', tonight_options);
+  assert.equal(tagged.title, 'Generate List of Existing S3 Buckets');
+  assert.equal(tagged.due_date, '2026-06-18');
+  assert.equal(tagged.due_time, '21:00');
+  assert.equal(tagged.needs_meridiem, false);
+  assert.deepEqual(tagged.tags, ['GOAT']);
+
+  const cases = [
+    ['Finish report by 9 pm tonight', '21:00', '2026-06-18'],
+    ['Finish report by 9:30pm tonight', '21:30', '2026-06-18'],
+    ['Finish report by 9:00pm tonight', '21:00', '2026-06-18'],
+    ['Finish report by 9:00 PM tonight', '21:00', '2026-06-18'],
+    ['Finish report by 9pm today', '21:00', '2026-06-18'],
+    ['Finish report by 9pm tomorrow', '21:00', '2026-06-19'],
+  ];
+  for (const [input, due_time, due_date] of cases) {
+    const parsed = parse_todo_input(input, tonight_options);
+    assert.equal(parsed.title, 'Finish report', input);
+    assert.equal(parsed.due_date, due_date, input);
+    assert.equal(parsed.due_time, due_time, input);
+    assert.equal(parsed.needs_meridiem, false, input);
+  }
+});
+
 test('recognizes expanded city and country timezone phrases', () => {
   const london = parse_todo_input('Meeting with client at 3pm London time tomorrow', alaska_options);
   assert.equal(london.title, 'Meeting with client');

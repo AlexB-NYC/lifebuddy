@@ -142,6 +142,24 @@ test('creates multiple todo tags from comma-separated final for phrase', async (
   assert.equal([...db.tags.values()].some((tag) => tag.name === 'conditioning, running'), false);
 });
 
+test('telegram by time tonight creates a timed todo today', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Need to Generate List of Existing S3 Buckets for GOAT by 9pm tonight', 'tonight-time'),
+    now: new Date('2026-06-18T18:00:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(todos.length, 1);
+  assert.equal(todos[0].title, 'Generate List of Existing S3 Buckets');
+  assert.equal(todos[0].due_date, '2026-06-18');
+  assert.equal(todos[0].due_time, '21:00');
+  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+});
+
 test('telegram ambiguous tomorrow time prompts and waits before creating todo', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({

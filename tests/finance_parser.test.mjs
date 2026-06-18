@@ -19,6 +19,11 @@ test('parses one-off Telegram expense phrases', () => {
     amount_cents: 2310,
     description: 'groceries',
   });
+  assert.deepEqual(parse_finance_message('spent $14 on 3 Bears (Groceries)'), {
+    entry_kind: 'expense',
+    amount_cents: 1400,
+    description: '3 Bears (Groceries)',
+  });
 });
 
 test('parses one-off Telegram income phrases', () => {

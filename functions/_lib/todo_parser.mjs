@@ -100,6 +100,31 @@ function cleanup_tag_fragment(input) {
     .trim();
 }
 
+function split_trailing_due_phrase_from_tag(input) {
+  const text = clean_spaces(input);
+  if (!text) return { tag_text: text, due_phrase: '' };
+
+  const meridiem_time = `(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\\d)?\\s*${MERIDIEM_MARKER_PATTERN})`;
+  const relative_date = '(?:today|tonight|tomorrow|tmrw|tmr|tmw)';
+  const patterns = [
+    new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time}(?:\\s+${relative_date})?)\\s*$`, 'i'),
+    new RegExp(`\\s+((?:by|on)\\s+${relative_date})\\s*$`, 'i'),
+  ];
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (!match) continue;
+    const tag_text = clean_spaces(text.slice(0, match.index));
+    if (!tag_text) continue;
+    return {
+      tag_text,
+      due_phrase: clean_spaces(match[1]),
+    };
+  }
+
+  return { tag_text: text, due_phrase: '' };
+}
+
 function extract_for_tag(input) {
   const matches = [...input.matchAll(/\bfor\b/gi)];
   if (!matches.length) return { text: input, tags: [] };
@@ -108,9 +133,10 @@ function extract_for_tag(input) {
   const raw_tag = input.slice(match.index + match[0].length);
   if (!raw_tag.trim()) return { text: input, tags: [] };
 
-  const tag_names = parse_tag_names(cleanup_tag_fragment(raw_tag), { strip_trailing_project: true });
+  const split_tag = split_trailing_due_phrase_from_tag(raw_tag);
+  const tag_names = parse_tag_names(cleanup_tag_fragment(split_tag.tag_text), { strip_trailing_project: true });
   return {
-    text: clean_spaces(input.slice(0, match.index)),
+    text: clean_spaces([input.slice(0, match.index), split_tag.due_phrase].filter(Boolean).join(' ')),
     tags: tag_names,
   };
 }
