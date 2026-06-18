@@ -653,6 +653,16 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('update fitness_workouts set name =')) {
+      const [name, notes, updated_at, user_id, workout_id] = this.values;
+      const workout = this.db.fitness_workouts.get(Number(workout_id));
+      if (workout && workout.user_id === user_id && !workout.archived_at) {
+        workout.name = name;
+        workout.notes = notes;
+        workout.updated_at = updated_at;
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('update fitness_workouts set updated_at =')) {
       const [updated_at, user_id, workout_id] = this.values;
       const workout = this.db.fitness_workouts.get(Number(workout_id));
