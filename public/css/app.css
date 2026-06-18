@@ -565,8 +565,11 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-builder-section--singles { padding-top: .6rem; padding-bottom: .4rem; }
 .fitness-builder-section__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .fitness-builder-section__title { display: grid; gap: .12rem; min-width: 0; }
+.fitness-builder-section__controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .fitness-builder-section__title span, .fitness-builder-section__head > strong { color: var(--color-muted); font-size: .76rem; font-weight: 800; text-transform: uppercase; }
 .fitness-builder-section__title strong, .fitness-round__head strong { color: var(--color-text); }
+.fitness-builder-list-sets { display: flex; align-items: center; gap: .45rem; color: var(--color-muted); font-size: .82rem; font-weight: 800; }
+.fitness-builder-list-sets input { width: 4.5rem; }
 .fitness-builder-list, .fitness-block-fields, .fitness-rounds, .fitness-round { display: grid; gap: .5rem; }
 .fitness-item-row { display: grid; gap: .4rem; border-top: 1px solid rgba(148, 163, 184, .18); padding-top: .55rem; }
 .fitness-builder-list .fitness-item-row:first-child, .fitness-item-list .fitness-item-row:first-child { border-top: 0; padding-top: 0; }
@@ -587,9 +590,10 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-form--modal { gap: var(--space-3); }
 .fitness-live-preview, .fitness-preview { display: grid; gap: .65rem; }
 .fitness-preview__title { color: var(--color-text); }
-.fitness-preview__blocks, .fitness-preview__blocks ul { margin: 0; padding-left: 1.25rem; }
+.fitness-preview__blocks, .fitness-preview__blocks ul, .fitness-preview-list { margin: 0; padding-left: 1.25rem; }
 .fitness-preview__blocks { display: grid; gap: .65rem; color: var(--color-muted); font-size: .86rem; }
 .fitness-preview__blocks strong { color: var(--color-text); }
+.fitness-preview-list { display: grid; gap: .25rem; margin-top: .35rem; }
 .fitness-preview--nested .fitness-preview__blocks { gap: .35rem; }
 .fitness-preview__included, .fitness-included-preview { margin-top: .5rem; }
 .fitness-preview__included { border-left: 1px solid var(--color-border); padding-left: .75rem; }

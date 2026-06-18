@@ -134,6 +134,7 @@ test('fitness API creates block workouts and schedules them by date range', asyn
     '5:00 Heavy Bag',
     '40 Bodyweight Squat',
     '45:00 / 3 mi Road Run',
+    'Exercises',
     'Bench Press — 3 sets × 8 reps',
   ]);
 
@@ -205,8 +206,10 @@ test('fitness API creates, lists, and schedules composite workout references', a
   ]);
   assert.deepEqual(composite.summary_lines, [
     'Include: Calisthenics',
+    '  Exercises',
     '  Push-Up — 25 reps',
     'Include: Isometrics',
+    '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
 

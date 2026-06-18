@@ -193,7 +193,7 @@ test('valid single exercise blocks preserve sets and summary formatting', async 
   assert.deepEqual(workout.blocks[0].items.map((item) => [item.exercise_name, item.sets, item.reps, item.duration_seconds, item.distance_value]), [
     ['Bench Press', 3, 8, null, null],
   ]);
-  assert.deepEqual(workout.summary_lines, ['Bench Press — 3 sets × 8 reps']);
+  assert.deepEqual(workout.summary_lines, ['Exercises', 'Bench Press — 3 sets × 8 reps']);
 });
 
 test('valid repeated group blocks preserve item order and hide default item sets', async () => {
@@ -230,6 +230,32 @@ test('valid repeated group blocks preserve item order and hide default item sets
   ]);
   assert.equal(format_workout_item_target(workout.blocks[0].items[1], { show_sets: true }), '40 Bodyweight Squat');
   assert.equal(format_workout_item_target(workout.blocks[0].items[2], { show_sets: true }), '2 sets × 25 Push-Up');
+});
+
+test('simple repeated groups render as compact exercise lists with list-level sets', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Bodyweight Squat', 'Fist Push-Up']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_id: exercises['Bodyweight Squat'].id, reps: 40 },
+        { exercise_id: exercises['Fist Push-Up'].id, reps: 25 },
+      ],
+    }],
+  });
+
+  assert.equal(workout.blocks[0].block_type, 'group');
+  assert.equal(workout.blocks[0].repeat_count, 3);
+  assert.deepEqual(format_workout_summary_lines(workout), [
+    'Exercises · 3 sets',
+    'Bodyweight Squat — 40 reps',
+    'Fist Push-Up — 25 reps',
+  ]);
 });
 
 test('valid varied-round group blocks require and preserve each round', async () => {
@@ -312,6 +338,7 @@ test('items support distance and useful target combinations', async () => {
   });
 
   assert.deepEqual(format_workout_summary_lines(workout), [
+    'Exercises',
     'Run — 45:00 / 3 mi',
     '2 rounds of Core',
     '3 reps × 0:30 Plank',
@@ -350,6 +377,7 @@ test('workout_ref blocks can compose saved workouts and resolve nested summaries
     '  40 Bodyweight Squat',
     '  15 Leg Raise',
     'Include: Isometrics',
+    '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
 
@@ -391,10 +419,12 @@ test('mixed workout_ref, single, and group blocks save without copying child wor
     '  25 Push-Up',
     '  40 Bodyweight Squat',
     '  15 Leg Raise',
+    'Exercises',
     'Road Run — 5 km',
     '3 rounds of Tire Dummy Rounds',
     '3:00 Heavy Bag',
     'Include: Isometrics',
+    '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
 });
@@ -425,7 +455,7 @@ test('deleting an unreferenced workout soft archives it while scheduled instance
     end_date: '2026-06-20',
   });
   assert.deepEqual(scheduled.map((item) => [item.workout_name, item.summary_lines[0]]), [
-    ['Push Pull', 'Bench Press — 3 sets × 8 reps'],
+    ['Push Pull', 'Exercises'],
   ]);
   await assert.rejects(
     () => schedule_fitness_workout(db, 'test-user', {
@@ -495,7 +525,7 @@ test('delete_references removes include blocks, renumbers parents, and can leave
 
   const updated_mixed = await get_fitness_workout(db, 'test-user', mixed_parent.id);
   assert.deepEqual(updated_mixed.blocks.map((block) => [block.block_type, block.position]), [['single', 1]]);
-  assert.deepEqual(format_workout_summary_lines(updated_mixed), ['Road Run — 5 km']);
+  assert.deepEqual(format_workout_summary_lines(updated_mixed), ['Exercises', 'Road Run — 5 km']);
 
   const updated_empty = await get_fitness_workout(db, 'test-user', empty_parent.id);
   assert.deepEqual(updated_empty.blocks, []);
@@ -539,6 +569,7 @@ test('keep_standalone replaces references with cloned standalone blocks and pres
     '25 Push-Up',
     '40 Bodyweight Squat',
     '15 Leg Raise',
+    'Exercises',
     'Road Run — 8 km',
     '3 rounds of Calisthenics Circuit',
     '25 Push-Up',
@@ -811,6 +842,7 @@ test('scheduled workouts format for calendar day payloads', async () => {
   assert.equal(calendar_item.start_time, '07:00');
   assert.equal(calendar_item.end_time, '08:00');
   assert.deepEqual(calendar_item.summary_lines, [
+    'Exercises',
     'Bench Press — 3 sets × 8 reps',
     'Bent-Over Row — 4 sets × 10 reps',
   ]);
@@ -871,6 +903,7 @@ test('calendar range includes scheduled workouts separately from todos and entri
   assert.equal(days[0].workouts[0].start_time, '07:00');
   assert.equal(days[0].workouts[0].end_time, '08:00');
   assert.deepEqual(days[0].workouts[0].summary_lines, [
+    'Exercises',
     'Bench Press — 3 sets × 8 reps',
     'Bent-Over Row — 4 sets × 10 reps',
   ]);

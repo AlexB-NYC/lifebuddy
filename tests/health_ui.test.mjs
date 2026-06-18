@@ -12,6 +12,7 @@ import {
   item_target_validation_message,
   parse_duration_input,
   upsert_saved_workout,
+  workout_from_store,
   workout_preview_html,
 } from '../public/js/health.js';
 
@@ -67,6 +68,7 @@ test('fitness preview formatting handles singles, groups, and item-level sets', 
       },
     ],
   }), [
+    'Exercises',
     'Bench Press — 3 sets × 8 reps',
     '3 rounds of Heavy Bag Circuit',
     '5:00 Heavy Bag',
@@ -185,9 +187,94 @@ test('fitness preview html preserves mixed workout order with compact groups and
   assert.ok(run_index > include_index);
   assert.ok(group_index > run_index);
   assert.ok(second_include_index > group_index);
-  assert.match(html, /3:00 Tire Dummy/);
-  assert.match(html, /5:00 Heavy Bag/);
+  assert.match(html, /Tire Dummy — 3:00/);
+  assert.match(html, /Heavy Bag — 5:00/);
   assert.doesNotMatch(html, /Single Exercise/);
+});
+
+test('fitness preview html renders repeat exercise lists without collapsing named groups', () => {
+  const repeated_html = workout_preview_html({
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 },
+        { exercise_name: 'Fist Push-Ups', reps: 25, sets: 1 },
+      ],
+    }],
+  });
+  assert.match(repeated_html, /Exercises · 3 sets/);
+  assert.match(repeated_html, /Bodyweight Squats — 40 reps/);
+  assert.doesNotMatch(repeated_html, /3 rounds of Group/);
+
+  const named_group_html = workout_preview_html({
+    name: 'Conditioning',
+    blocks: [{
+      block_type: 'group',
+      name: 'Heavy Bag Circuit',
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [{ exercise_name: 'Heavy Bag', duration_seconds: 300, sets: 1 }],
+    }],
+  });
+  assert.match(named_group_html, /Heavy Bag Circuit · 3 rounds/);
+  assert.doesNotMatch(named_group_html, /Exercises · 3 sets/);
+});
+
+test('fitness workout store serializes list-level sets as repeat groups', () => {
+  const store = {
+    exercises: [
+      { id: 1, name: 'Bodyweight Squats', show_reps: true, show_duration: false, show_distance: false, show_sets: false },
+      { id: 2, name: 'Fist Push-Ups', show_reps: true, show_duration: false, show_distance: false, show_sets: false },
+    ],
+    saved_workouts: [],
+    workout_blocks: [
+      {
+        block_type: 'single',
+        exercise_list_sets: '3',
+        items: [{ exercise_id: 1, reps_text: '40', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 2, reps_text: '25', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 }],
+      },
+    ],
+  };
+
+  assert.deepEqual(workout_from_store(store, null).blocks, [{
+    block_type: 'group',
+    name: null,
+    repeat_count: 3,
+    variation_mode: 'repeat',
+    items: [
+      { exercise_id: 1, exercise_name: 'Bodyweight Squats', reps: 40, duration_seconds: null, distance_value: null, distance_unit: null, sets: 1 },
+      { exercise_id: 2, exercise_name: 'Fist Push-Ups', reps: 25, duration_seconds: null, distance_value: null, distance_unit: null, sets: 1 },
+    ],
+  }]);
+
+  store.workout_blocks[0].exercise_list_sets = '0';
+  assert.throws(() => workout_from_store(store, null), /Exercise list sets must be a positive integer/);
+
+  const group_store = {
+    exercises: store.exercises,
+    saved_workouts: [],
+    workout_blocks: [{
+      block_type: 'group',
+      name: null,
+      repeat_count: '2',
+      variation_mode: 'repeat',
+      items: [
+        { exercise_id: 1, reps_text: '40', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 },
+        { exercise_id: 2, reps_text: '25', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 },
+      ],
+    }],
+  };
+  assert.equal(workout_from_store(group_store, null).blocks[0].repeat_count, 2);
+  group_store.workout_blocks[0].repeat_count = '0';
+  assert.throws(() => workout_from_store(group_store, null), /Exercise list sets must be a positive integer/);
 });
 
 test('fitness preview formatter outputs required multi-target examples', () => {
