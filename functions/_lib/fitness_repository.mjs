@@ -27,6 +27,7 @@ const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 const MAX_WORKOUT_REFERENCE_DEPTH = 5;
 const VALID_WORKOUT_DELETE_REFERENCE_ACTIONS = new Set(['delete_references', 'keep_standalone']);
 const WORKOUT_DELETE_REFERENCE_ACTIONS = ['delete_references', 'keep_standalone', 'cancel'];
+const GENERIC_EXERCISE_LIST_NAMES = new Set(['', 'exercise list', 'exercises']);
 const EXERCISE_CONFIG_COLUMN_DEFINITIONS = [
   ['show_reps', 'INTEGER NOT NULL DEFAULT 0'],
   ['show_duration', 'INTEGER NOT NULL DEFAULT 0'],
@@ -269,6 +270,22 @@ function plural(value, singular, plural_value = `${singular}s`) {
   return Number(value) === 1 ? singular : plural_value;
 }
 
+function generic_exercise_list_name(value) {
+  return GENERIC_EXERCISE_LIST_NAMES.has(String(value || '').trim().toLowerCase());
+}
+
+function is_simple_exercise_list_group(block) {
+  return block?.block_type === 'group'
+    && block.variation_mode === 'repeat'
+    && generic_exercise_list_name(block.name)
+    && Array.isArray(block.items);
+}
+
+function exercise_list_heading(repeat_count = 1) {
+  const count = Number(repeat_count || 1);
+  return count > 1 ? `Exercises · ${count} ${plural(count, 'set')}` : 'Exercises';
+}
+
 function optional_number(value) {
   if (value === undefined || value === null || value === '') return null;
   const number = Number(value);
@@ -324,6 +341,13 @@ export function format_single_block_summary(block) {
   return `${exercise_name} — ${set_prefix}${target}`;
 }
 
+function format_exercise_list_lines(items = [], repeat_count = 1) {
+  return [
+    exercise_list_heading(repeat_count),
+    ...(items || []).map((item) => format_single_block_summary({ items: [item] })).filter(Boolean),
+  ];
+}
+
 function format_workout_ref_summary_lines(block, state) {
   const name = block.referenced_workout_name || block.included_workout?.name || 'Missing workout';
   const lines = [`Include: ${name}`];
@@ -356,6 +380,7 @@ export function format_workout_block_summary_lines(block, state = { depth: 0, vi
   if (!block) return [];
   if (block.block_type === 'single') return [format_single_block_summary(block)].filter(Boolean);
   if (block.block_type === 'workout_ref') return format_workout_ref_summary_lines(block, state);
+  if (is_simple_exercise_list_group(block)) return format_exercise_list_lines(block.items || [], block.repeat_count || 1);
   const name = block.name || 'Group';
   if (block.variation_mode === 'rounds') {
     const lines = [];
@@ -378,12 +403,28 @@ export function format_workout_summary_lines(workout, state = { depth: 0, visite
   const visited = new Set(state.visited || []);
   const workout_id = Number(workout?.id || 0);
   if (workout_id) visited.add(workout_id);
-  return (workout?.blocks || [])
-    .flatMap((block) => format_workout_block_summary_lines(block, {
+  const lines = [];
+  const blocks = workout?.blocks || [];
+  let index = 0;
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block?.block_type === 'single') {
+      const items = [];
+      while (blocks[index]?.block_type === 'single') {
+        const item = (blocks[index].items || [])[0];
+        if (item) items.push(item);
+        index += 1;
+      }
+      lines.push(...format_exercise_list_lines(items, 1));
+      continue;
+    }
+    lines.push(...format_workout_block_summary_lines(block, {
       depth: state.depth || 0,
       visited,
-    }))
-    .filter(Boolean);
+    }));
+    index += 1;
+  }
+  return lines.filter(Boolean);
 }
 
 export function format_workout_summary(workout) {
