@@ -560,19 +560,25 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-form__actions, .fitness-builder-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .fitness-builder-actions { justify-content: flex-start; }
 .fitness-block-list, .fitness-item-list, .fitness-workout-list, .fitness-scheduled-list { display: grid; gap: .75rem; }
-.fitness-block, .fitness-item-row, .fitness-workout-item, .fitness-scheduled-item, .fitness-round { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; }
-.fitness-block { display: grid; gap: .75rem; background: rgba(7, 18, 34, .56); }
-.fitness-block__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.fitness-block__title { display: grid; gap: .12rem; }
-.fitness-block__title span { color: var(--color-muted); font-size: .76rem; font-weight: 800; text-transform: uppercase; }
-.fitness-block__title strong, .fitness-round__head strong { color: var(--color-text); }
-.fitness-block__actions { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; }
-.fitness-block-fields, .fitness-rounds, .fitness-round { display: grid; gap: .65rem; }
-.fitness-item-row { display: grid; gap: .65rem; }
+.fitness-workout-item, .fitness-scheduled-item, .fitness-builder-section { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; }
+.fitness-builder-section { display: grid; gap: .65rem; background: rgba(7, 18, 34, .42); }
+.fitness-builder-section--singles { padding-top: .6rem; padding-bottom: .4rem; }
+.fitness-builder-section__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.fitness-builder-section__title { display: grid; gap: .12rem; min-width: 0; }
+.fitness-builder-section__title span, .fitness-builder-section__head > strong { color: var(--color-muted); font-size: .76rem; font-weight: 800; text-transform: uppercase; }
+.fitness-builder-section__title strong, .fitness-round__head strong { color: var(--color-text); }
+.fitness-builder-list, .fitness-block-fields, .fitness-rounds, .fitness-round { display: grid; gap: .5rem; }
+.fitness-item-row { display: grid; gap: .4rem; border-top: 1px solid rgba(148, 163, 184, .18); padding-top: .55rem; }
+.fitness-builder-list .fitness-item-row:first-child, .fitness-item-list .fitness-item-row:first-child { border-top: 0; padding-top: 0; }
 .fitness-item-row__main { display: flex; align-items: end; gap: var(--space-2); flex-wrap: wrap; }
 .fitness-item-row__main label { flex: 0 1 9rem; }
 .fitness-item-row__main label:first-child { flex-basis: 13rem; }
 .fitness-config-button { flex: 0 0 auto; }
+.fitness-builder-row__actions { display: flex; align-items: center; gap: .35rem; margin-left: auto; }
+.fitness-builder-row__actions button { min-width: 2.15rem; padding-left: .55rem; padding-right: .55rem; }
+.fitness-builder-row--include { border-top: 0; padding-top: 0; }
+.fitness-builder-row__main { display: flex; align-items: end; gap: var(--space-2); flex-wrap: wrap; }
+.fitness-builder-row__main label { flex: 1 1 13rem; }
 .fitness-sets-field input { max-width: 7rem; }
 .fitness-item-row__error { margin: -.25rem 0 0; color: var(--color-danger); font-size: .8rem; }
 .fitness-empty-hint { margin: 0; color: var(--color-muted); font-size: .86rem; }
@@ -584,6 +590,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-preview__blocks, .fitness-preview__blocks ul { margin: 0; padding-left: 1.25rem; }
 .fitness-preview__blocks { display: grid; gap: .65rem; color: var(--color-muted); font-size: .86rem; }
 .fitness-preview__blocks strong { color: var(--color-text); }
+.fitness-preview--nested .fitness-preview__blocks { gap: .35rem; }
 .fitness-preview__included, .fitness-included-preview { margin-top: .5rem; }
 .fitness-preview__included { border-left: 1px solid var(--color-border); padding-left: .75rem; }
 .fitness-included-preview { display: grid; gap: .5rem; }
@@ -715,8 +722,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .work-range { width: 100%; grid-template-columns: 1fr 1fr auto; }
   .work-add-shift-button { width: 100%; }
   .health-grid { grid-template-columns: 1fr; }
-  .fitness-block__head, .fitness-scheduled-item { flex-direction: column; }
-  .fitness-block__actions { justify-content: flex-start; }
+  .fitness-builder-section__head, .fitness-scheduled-item { flex-direction: column; }
+  .fitness-builder-row__actions { margin-left: 0; }
   .fitness-item-row__main label, .fitness-config-grid { flex-basis: 100%; grid-template-columns: 1fr; }
   .fitness-form__actions { justify-content: stretch; }
   .fitness-form__actions button { flex: 1 1 8rem; }

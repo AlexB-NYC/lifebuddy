@@ -13,6 +13,7 @@ import {
   item_target_validation_message,
   parse_duration_input,
   upsert_saved_workout,
+  workout_preview_html,
 } from '../public/js/health.js';
 
 test('fitness duration parsing accepts friendly deterministic inputs', () => {
@@ -129,6 +130,65 @@ test('fitness preview formatting handles included workout references', () => {
     'Include: Corrupted',
     '  Circular workout reference.',
   ]);
+});
+
+test('fitness preview html keeps simple single-exercise workouts minimal', () => {
+  const html = workout_preview_html({
+    name: 'Calisthenics',
+    blocks: [
+      { block_type: 'single', items: [{ exercise_name: 'Fist Push-Ups', reps: 25, sets: 1 }] },
+      { block_type: 'single', items: [{ exercise_name: 'Squats', reps: 40, sets: 1 }] },
+      { block_type: 'single', items: [{ exercise_name: 'Dead Hang Pull-Ups', reps: 5, sets: 1 }] },
+    ],
+  });
+
+  assert.match(html, /Calisthenics/);
+  assert.match(html, /Fist Push-Ups — 25 reps/);
+  assert.match(html, /Squats — 40 reps/);
+  assert.match(html, /Dead Hang Pull-Ups — 5 reps/);
+  assert.doesNotMatch(html, /Single Exercise/);
+  assert.doesNotMatch(html, /Block 1/);
+});
+
+test('fitness preview html preserves mixed workout order with compact groups and includes', () => {
+  const html = workout_preview_html({
+    name: 'Otto Lake Conditioning',
+    blocks: [
+      {
+        block_type: 'workout_ref',
+        referenced_workout_id: 1,
+        referenced_workout_name: 'Calisthenics',
+      },
+      { block_type: 'single', items: [{ exercise_name: 'Road Run', distance_value: 8, distance_unit: 'km', sets: 1 }] },
+      {
+        block_type: 'group',
+        name: 'Tire Dummy Rounds',
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [
+          { exercise_name: 'Tire Dummy', duration_seconds: 180, sets: 1 },
+          { exercise_name: 'Heavy Bag', duration_seconds: 300, sets: 1 },
+        ],
+      },
+      {
+        block_type: 'workout_ref',
+        referenced_workout_id: 2,
+        referenced_workout_name: 'Isometrics',
+      },
+    ],
+  });
+
+  const include_index = html.indexOf('Include: Calisthenics');
+  const run_index = html.indexOf('Road Run — 8 km');
+  const group_index = html.indexOf('Tire Dummy Rounds · 3 rounds');
+  const second_include_index = html.indexOf('Include: Isometrics');
+  assert.ok(include_index > -1);
+  assert.ok(run_index > include_index);
+  assert.ok(group_index > run_index);
+  assert.ok(second_include_index > group_index);
+  assert.match(html, /3:00 Tire Dummy/);
+  assert.match(html, /5:00 Heavy Bag/);
+  assert.doesNotMatch(html, /Single Exercise/);
 });
 
 test('fitness preview formatter outputs required multi-target examples', () => {

@@ -409,12 +409,19 @@ function render_target_fields(exercise, item) {
   return fields.join('');
 }
 
-function render_item_row(store, item, { block_index, item_index, round_index = null, single = false } = {}) {
+function render_item_row(store, item, {
+  block_index,
+  item_index,
+  round_index = null,
+  single = false,
+  compact = false,
+  row_actions = '',
+} = {}) {
   const round_attr = round_index === null ? '' : ` data-fitness-round-index="${round_index}"`;
   const selected_exercise = exercise_by_id(store, item.exercise_id);
   const validation_message = item_target_validation_message(item, selected_exercise);
   return `
-    <article class="fitness-item-row" data-fitness-block-index="${block_index}" data-fitness-item-index="${item_index}"${round_attr}>
+    <article class="fitness-item-row ${compact ? 'fitness-builder-row' : ''}" data-fitness-block-index="${block_index}" data-fitness-item-index="${item_index}"${round_attr}>
       <div class="fitness-item-row__main">
         <label>Exercise
           <select data-fitness-exercise-select required>
@@ -424,20 +431,33 @@ function render_item_row(store, item, { block_index, item_index, round_index = n
         ${selected_exercise ? `<button class="btn-subtle fitness-config-button" type="button" data-fitness-action="configure-exercise" aria-label="Configure ${escape_html(selected_exercise.name)}" title="Configure exercise">✎</button>` : ''}
         ${render_target_fields(selected_exercise, item)}
         ${single ? '' : `<button class="btn-subtle" type="button" data-fitness-action="remove-item" ${item_list_for_block(store.workout_blocks[block_index], round_index).length === 1 ? 'disabled' : ''}>Remove</button>`}
+        ${row_actions}
       </div>
       <p class="fitness-item-row__error" ${validation_message ? '' : 'hidden'}>${escape_html(validation_message)}</p>
     </article>
   `;
 }
 
-function render_single_block(store, block, block_index) {
-  const item = block.items[0] || default_item({ sets: DEFAULT_SINGLE_SETS });
-  block.items = [item];
+function block_action_buttons(block_index, block_count) {
   return `
-    <div class="fitness-block-fields">
-      ${render_item_row(store, item, { block_index, item_index: 0, single: true })}
+    <div class="fitness-builder-row__actions">
+      <button class="btn-subtle" type="button" data-fitness-action="move-block-up" aria-label="Move block up" title="Move up" ${block_index === 0 ? 'disabled' : ''}>↑</button>
+      <button class="btn-subtle" type="button" data-fitness-action="move-block-down" aria-label="Move block down" title="Move down" ${block_index === block_count - 1 ? 'disabled' : ''}>↓</button>
+      <button class="btn-subtle" type="button" data-fitness-action="remove-block" aria-label="Remove block" title="Remove" ${block_count === 1 ? 'disabled' : ''}>×</button>
     </div>
   `;
+}
+
+function render_single_block_row(store, block, block_index) {
+  const item = block.items[0] || default_item({ sets: DEFAULT_SINGLE_SETS });
+  block.items = [item];
+  return render_item_row(store, item, {
+    block_index,
+    item_index: 0,
+    single: true,
+    compact: true,
+    row_actions: block_action_buttons(block_index, store.workout_blocks.length),
+  });
 }
 
 function render_repeat_group(store, block, block_index) {
@@ -493,23 +513,86 @@ function render_group_block(store, block, block_index) {
   `;
 }
 
-function render_workout_ref_block(store, block) {
+function render_workout_ref_block(store, block, block_index) {
   const selected = workout_by_id(store, block.referenced_workout_id);
   if (!store.workouts.length) {
     return '<p class="fitness-empty-hint">Save a workout first, then you can include it here.</p>';
   }
   return `
     <div class="fitness-block-fields">
-      <label>Included workout
-        <select data-fitness-block-field="referenced_workout_id" required>
-          ${workout_options(store, block.referenced_workout_id)}
-        </select>
-      </label>
+      <div class="fitness-builder-row fitness-builder-row--include" data-fitness-block-index="${block_index}">
+        <div class="fitness-builder-row__main">
+          <label>Include
+            <select data-fitness-block-field="referenced_workout_id" required>
+              ${workout_options(store, block.referenced_workout_id)}
+            </select>
+          </label>
+          ${block_action_buttons(block_index, store.workout_blocks.length)}
+        </div>
+      </div>
       <div class="fitness-included-preview">
-        ${selected ? workout_preview_html(selected, { empty_text: 'Selected workout has no blocks.' }) : '<p class="finance-empty">Choose a saved workout to include.</p>'}
+        ${selected ? workout_preview_html(selected, { empty_text: 'Selected workout has no blocks.', show_title: false }) : '<p class="finance-empty">Choose a saved workout to include.</p>'}
       </div>
     </div>
   `;
+}
+
+function render_single_block_run(store, start_index) {
+  let end_index = start_index;
+  while (store.workout_blocks[end_index]?.block_type === 'single') end_index += 1;
+  const section = document.createElement('section');
+  section.className = 'fitness-builder-section fitness-builder-section--singles';
+  section.innerHTML = `
+    <div class="fitness-builder-section__head">
+      <strong>Exercises</strong>
+    </div>
+    <div class="fitness-builder-list">
+      ${store.workout_blocks.slice(start_index, end_index)
+        .map((block, offset) => render_single_block_row(store, block, start_index + offset))
+        .join('')}
+    </div>
+  `;
+  return { section, next_index: end_index };
+}
+
+function group_section_title(block) {
+  const name = block.name || 'Group';
+  if (block.variation_mode === 'rounds') return `${name} · custom rounds`;
+  const rounds = normalize_count(block.repeat_count, DEFAULT_GROUP_ROUNDS);
+  return `${name} · ${rounds} ${plural(rounds, 'round')}`;
+}
+
+function render_group_section(store, block, block_index) {
+  const section = document.createElement('article');
+  section.className = 'fitness-builder-section fitness-builder-section--group';
+  section.dataset.fitnessBlockIndex = String(block_index);
+  section.innerHTML = `
+    <div class="fitness-builder-section__head">
+      <div class="fitness-builder-section__title">
+        <span>Group</span>
+        <strong>${escape_html(group_section_title(block))}</strong>
+      </div>
+      ${block_action_buttons(block_index, store.workout_blocks.length)}
+    </div>
+    ${render_group_block(store, block, block_index)}
+  `;
+  return section;
+}
+
+function render_workout_ref_section(store, block, block_index) {
+  const section = document.createElement('article');
+  section.className = 'fitness-builder-section fitness-builder-section--include';
+  section.dataset.fitnessBlockIndex = String(block_index);
+  section.innerHTML = `
+    <div class="fitness-builder-section__head">
+      <div class="fitness-builder-section__title">
+        <span>Included workout</span>
+        <strong>${escape_html(workout_by_id(store, block.referenced_workout_id)?.name || 'Choose a workout')}</strong>
+      </div>
+    </div>
+    ${render_workout_ref_block(store, block, block_index)}
+  `;
+  return section;
 }
 
 function render_workout_blocks(store) {
@@ -522,35 +605,20 @@ function render_workout_blocks(store) {
     hint.textContent = 'No exercises yet. Choose + Add new exercise... in a row to create one, or include a saved workout.';
     target.appendChild(hint);
   }
-  store.workout_blocks.forEach((block, index) => {
-    const item = document.createElement('article');
-    item.className = 'fitness-block';
-    item.dataset.fitnessBlockIndex = String(index);
-    const type_label = block.block_type === 'single'
-      ? 'Single Exercise'
-      : block.block_type === 'workout_ref'
-        ? 'Included Workout'
-        : 'Group';
-    item.innerHTML = `
-      <div class="fitness-block__head">
-        <div class="fitness-block__title">
-          <span>Block ${index + 1}</span>
-          <strong>${type_label}</strong>
-        </div>
-        <div class="fitness-block__actions">
-          <button class="btn-subtle" type="button" data-fitness-action="move-block-up" ${index === 0 ? 'disabled' : ''}>Up</button>
-          <button class="btn-subtle" type="button" data-fitness-action="move-block-down" ${index === store.workout_blocks.length - 1 ? 'disabled' : ''}>Down</button>
-          <button class="btn-subtle" type="button" data-fitness-action="remove-block" ${store.workout_blocks.length === 1 ? 'disabled' : ''}>Remove</button>
-        </div>
-      </div>
-      ${block.block_type === 'single'
-        ? render_single_block(store, block, index)
-        : block.block_type === 'workout_ref'
-          ? render_workout_ref_block(store, block, index)
-          : render_group_block(store, block, index)}
-    `;
-    target.appendChild(item);
-  });
+  let index = 0;
+  while (index < store.workout_blocks.length) {
+    const block = store.workout_blocks[index];
+    if (block.block_type === 'single') {
+      const rendered = render_single_block_run(store, index);
+      target.appendChild(rendered.section);
+      index = rendered.next_index;
+      continue;
+    }
+    target.appendChild(block.block_type === 'workout_ref'
+      ? render_workout_ref_section(store, block, index)
+      : render_group_section(store, block, index));
+    index += 1;
+  }
 }
 
 function optional_positive_integer(value, label) {
@@ -792,34 +860,38 @@ function preview_block_html(block, state = { depth: 0, visited: new Set() }) {
         empty_text: 'Included workout has no blocks.',
         depth: state.depth + 1,
         visited: next_visited,
+        show_title: false,
       })}</div>`;
     }
     const warning = block.reference_error ? ` <span>${escape_html(block.reference_error)}</span>` : '';
     return `<li><strong>${escape_html(`Include: ${name}`)}</strong>${warning}${nested}</li>`;
   }
   if (block.variation_mode === 'rounds') {
-    return `<li><strong>${escape_html(block.name || 'Group')}</strong>${(block.rounds || []).map((round) => `
+    const heading = `${block.name || 'Group'} · custom rounds`;
+    return `<li><strong>${escape_html(heading)}</strong>${(block.rounds || []).map((round) => `
       <div class="fitness-preview__round">
         <span>Round ${escape_html(round.round_number)}</span>
         <ul>${(round.items || []).map((item) => `<li>${escape_html(format_workout_item_target(item, { show_sets: normalize_count(item.sets, 1) > 1 }))}</li>`).join('')}</ul>
       </div>
     `).join('')}</li>`;
   }
-  return `<li><strong>${escape_html(`${block.repeat_count || 1} ${plural(block.repeat_count || 1, 'round')} of ${block.name || 'Group'}`)}</strong><ul>${(block.items || []).map((item) => `<li>${escape_html(format_workout_item_target(item, { show_sets: normalize_count(item.sets, 1) > 1 }))}</li>`).join('')}</ul></li>`;
+  const rounds = normalize_count(block.repeat_count, 1);
+  return `<li><strong>${escape_html(`${block.name || 'Group'} · ${rounds} ${plural(rounds, 'round')}`)}</strong><ul>${(block.items || []).map((item) => `<li>${escape_html(format_workout_item_target(item, { show_sets: normalize_count(item.sets, 1) > 1 }))}</li>`).join('')}</ul></li>`;
 }
 
-function workout_preview_html(workout, {
+export function workout_preview_html(workout, {
   empty_text = 'Add blocks to preview the workout.',
   depth = 0,
   visited = new Set(),
+  show_title = true,
 } = {}) {
   if (!workout?.blocks?.length) return `<p class="finance-empty">${escape_html(empty_text)}</p>`;
   const next_visited = new Set(visited);
   const workout_id = Number(workout?.id || 0);
   if (workout_id) next_visited.add(workout_id);
   return `
-    <div class="fitness-preview">
-      <strong class="fitness-preview__title">${escape_html(workout.name || 'Workout preview')}</strong>
+    <div class="fitness-preview ${show_title ? '' : 'fitness-preview--nested'}">
+      ${show_title ? `<strong class="fitness-preview__title">${escape_html(workout.name || 'Workout preview')}</strong>` : ''}
       <ol class="fitness-preview__blocks">
         ${workout.blocks.map((block) => preview_block_html(block, { depth, visited: next_visited })).join('')}
       </ol>
