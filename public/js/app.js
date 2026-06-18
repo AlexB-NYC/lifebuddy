@@ -11,7 +11,7 @@ import {
 } from './calendar.js';
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
-import { create_health_store, load_health_data, render_health, wire_health_controls } from './health.js';
+import { create_health_store, health_load_error_message, load_health_data, render_health, wire_health_controls } from './health.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
 import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
@@ -125,7 +125,8 @@ async function refresh_health({ refresh_calendar = false } = {}) {
     if (refresh_calendar && calendar_store.initialized) await reload_calendar_data(calendar_store);
     persist_current_cache();
   } catch (error) {
-    document.getElementById('health-status').textContent = `Unable to load health: ${error.message}`;
+    console.error('[lifebuddy:health]', error);
+    document.getElementById('health-status').textContent = health_load_error_message(error);
   }
 }
 

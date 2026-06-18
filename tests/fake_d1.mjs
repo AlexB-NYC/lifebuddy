@@ -164,6 +164,28 @@ function fitness_exercise_from_binds(values, id) {
   };
 }
 
+const FITNESS_EXERCISE_BASE_COLUMNS = [
+  'id',
+  'user_id',
+  'name',
+  'normalized_name',
+  'is_default',
+  'created_at',
+  'updated_at',
+];
+
+const FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS = {
+  show_reps: 0,
+  show_duration: 0,
+  show_distance: 0,
+  show_sets: 0,
+  default_reps: null,
+  default_duration_seconds: null,
+  default_distance_value: null,
+  default_distance_unit: 'km',
+  default_sets: 1,
+};
+
 function fitness_workout_from_binds(values, id) {
   return {
     id,
@@ -583,6 +605,22 @@ class FakeStatement {
           default_sets,
           updated_at,
         });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('alter table fitness_exercises add column')) {
+      const match = normalized.match(/^alter table fitness_exercises add column\s+([a-z_]+)/);
+      const column = match?.[1];
+      if (!column) throw new Error(`Unsupported ALTER SQL: ${this.sql}`);
+      if (this.db.fitness_exercise_columns.has(column)) {
+        throw new Error(`duplicate column name: ${column}`);
+      }
+      this.db.fitness_exercise_columns.add(column);
+      const fallback = Object.prototype.hasOwnProperty.call(FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS, column)
+        ? FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS[column]
+        : null;
+      for (const exercise of this.db.fitness_exercises.values()) {
+        if (exercise[column] === undefined) exercise[column] = fallback;
       }
       return { success: true };
     }
@@ -1085,6 +1123,15 @@ class FakeStatement {
 
   async all() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized === 'pragma table_info(fitness_exercises)') {
+      return {
+        results: [...this.db.fitness_exercise_columns].map((name, index) => ({
+          cid: index,
+          name,
+        })),
+      };
+    }
+
     if (normalized.includes('from calendar_days')) {
       const [user_id, start_date, end_date] = this.values;
       const rows = [...this.db.calendar_days.values()]
@@ -1357,6 +1404,10 @@ export class FakeD1 {
     this.work_shift_templates = new Map();
     this.work_shift_skips = new Map();
     this.fitness_exercises = new Map();
+    this.fitness_exercise_columns = new Set([
+      ...FITNESS_EXERCISE_BASE_COLUMNS,
+      ...Object.keys(FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS),
+    ]);
     this.fitness_workouts = new Map();
     this.fitness_workout_blocks = new Map();
     this.fitness_workout_block_items = new Map();
