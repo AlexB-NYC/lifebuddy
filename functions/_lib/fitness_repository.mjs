@@ -27,6 +27,17 @@ const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 const MAX_WORKOUT_REFERENCE_DEPTH = 5;
 const VALID_WORKOUT_DELETE_REFERENCE_ACTIONS = new Set(['delete_references', 'keep_standalone']);
 const WORKOUT_DELETE_REFERENCE_ACTIONS = ['delete_references', 'keep_standalone', 'cancel'];
+const EXERCISE_CONFIG_COLUMN_DEFINITIONS = [
+  ['show_reps', 'INTEGER NOT NULL DEFAULT 0'],
+  ['show_duration', 'INTEGER NOT NULL DEFAULT 0'],
+  ['show_distance', 'INTEGER NOT NULL DEFAULT 0'],
+  ['show_sets', 'INTEGER NOT NULL DEFAULT 0'],
+  ['default_reps', 'INTEGER'],
+  ['default_duration_seconds', 'INTEGER'],
+  ['default_distance_value', 'REAL'],
+  ['default_distance_unit', "TEXT NOT NULL DEFAULT 'km'"],
+  ['default_sets', 'INTEGER NOT NULL DEFAULT 1'],
+];
 
 function now_iso(now = new Date()) {
   return now.toISOString();
@@ -42,6 +53,10 @@ function clean_required_text(value, label, max_length) {
   if (!text) throw new Error(`${label} is required.`);
   if (text.length > max_length) throw new Error(`${label} must be ${max_length} characters or fewer.`);
   return text;
+}
+
+function duplicate_column_error(error) {
+  return /duplicate column name/i.test(String(error?.message || error || ''));
 }
 
 function clean_optional_text(value, label, max_length = MAX_NOTES_LENGTH) {
@@ -510,7 +525,23 @@ function health_sync_scope() {
   return { modules: ['health'], dates: [] };
 }
 
+export async function ensure_fitness_exercise_config_schema(db) {
+  const result = await db.prepare('PRAGMA table_info(fitness_exercises)').all();
+  const columns = new Set((result.results || []).map((row) => String(row.name || '').toLowerCase()).filter(Boolean));
+  for (const [column, definition] of EXERCISE_CONFIG_COLUMN_DEFINITIONS) {
+    if (columns.has(column)) continue;
+    try {
+      await db.prepare(`ALTER TABLE fitness_exercises ADD COLUMN ${column} ${definition}`).run();
+      columns.add(column);
+    } catch (error) {
+      if (!duplicate_column_error(error)) throw error;
+      columns.add(column);
+    }
+  }
+}
+
 export async function list_fitness_exercises(db, user_id) {
+  await ensure_fitness_exercise_config_schema(db);
   const result = await db.prepare(`
     SELECT ${EXERCISE_FIELDS}
     FROM fitness_exercises
@@ -522,6 +553,7 @@ export async function list_fitness_exercises(db, user_id) {
 }
 
 export async function get_fitness_exercise(db, user_id, exercise_id) {
+  await ensure_fitness_exercise_config_schema(db);
   return normalize_exercise(await db.prepare(`
     SELECT ${EXERCISE_FIELDS}
     FROM fitness_exercises
@@ -532,6 +564,7 @@ export async function get_fitness_exercise(db, user_id, exercise_id) {
 export async function get_fitness_exercise_by_name(db, user_id, name) {
   const normalized_name = normalize_exercise_name(name);
   if (!normalized_name) return null;
+  await ensure_fitness_exercise_config_schema(db);
   return normalize_exercise(await db.prepare(`
     SELECT ${EXERCISE_FIELDS}
     FROM fitness_exercises
