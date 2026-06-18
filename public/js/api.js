@@ -104,6 +104,7 @@ export const create_fitness_exercise = (exercise) => request_json('/api/fitness/
 export const update_fitness_exercise = (id, exercise) => request_json(`/api/fitness/exercises/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(exercise) });
 export const list_fitness_workouts = () => request_json('/api/fitness/workouts');
 export const create_fitness_workout = (workout) => request_json('/api/fitness/workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const update_fitness_workout = (id, workout) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(workout) });
 export const delete_fitness_workout = (id) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const delete_fitness_workout_with_action = (id, reference_action) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}/delete`, {
   method: 'POST',
@@ -118,6 +119,7 @@ export const fitness_api = {
   update_fitness_exercise,
   list_fitness_workouts,
   create_fitness_workout,
+  update_fitness_workout,
   delete_fitness_workout,
   delete_fitness_workout_with_action,
   list_scheduled_workouts,

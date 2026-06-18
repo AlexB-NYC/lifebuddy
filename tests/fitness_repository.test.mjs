@@ -21,6 +21,7 @@ import {
   normalize_exercise_config,
   schedule_fitness_workout,
   scheduled_workout_end_time,
+  update_fitness_workout,
   update_fitness_exercise,
   would_create_workout_cycle,
 } from '../functions/_lib/fitness_repository.mjs';
@@ -303,6 +304,88 @@ test('simple repeated groups render as compact exercise lists with list-level se
   ]);
 });
 
+test('updates existing workout in place with exercise-list set counts', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Bodyweight Squat', 'Fist Push-Up']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Draft Calisthenics',
+    blocks: [{ block_type: 'single', items: [{ exercise_id: exercises['Bodyweight Squat'].id, reps: 30 }] }],
+  }, new Date('2026-06-01T00:00:00.000Z'));
+
+  const updated = await update_fitness_workout(db, 'test-user', workout.id, {
+    name: 'Calisthenics',
+    notes: 'Do the full list three times',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_id: exercises['Bodyweight Squat'].id, reps: 40 },
+        { exercise_id: exercises['Fist Push-Up'].id, reps: 25 },
+      ],
+    }],
+  }, new Date('2026-06-02T00:00:00.000Z'));
+
+  assert.equal(updated.id, workout.id);
+  assert.equal(updated.created_at, '2026-06-01T00:00:00.000Z');
+  assert.equal(updated.updated_at, '2026-06-02T00:00:00.000Z');
+  assert.equal(updated.name, 'Calisthenics');
+  assert.equal(updated.notes, 'Do the full list three times');
+  assert.deepEqual(format_workout_summary_lines(updated), [
+    'Exercises · 3 sets',
+    'Bodyweight Squat — 40 reps',
+    'Fist Push-Up — 25 reps',
+  ]);
+  assert.equal(db.fitness_workouts.size, 1);
+});
+
+test('updates named repeat and varied-round group workouts', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Heavy Bag', 'Jump Rope', 'Push-Up']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Conditioning',
+    blocks: [{ block_type: 'single', items: [{ exercise_id: exercises['Push-Up'].id, reps: 10 }] }],
+  });
+
+  const updated = await update_fitness_workout(db, 'test-user', workout.id, {
+    name: 'Conditioning',
+    blocks: [
+      {
+        block_type: 'group',
+        name: 'Heavy Bag Circuit',
+        variation_mode: 'repeat',
+        repeat_count: 2,
+        items: [{ exercise_id: exercises['Heavy Bag'].id, duration_seconds: 300 }],
+      },
+      {
+        block_type: 'group',
+        name: 'Jump Rope Ladder',
+        variation_mode: 'rounds',
+        repeat_count: 2,
+        rounds: [
+          { round_number: 1, items: [{ exercise_id: exercises['Jump Rope'].id, duration_seconds: 540 }] },
+          { round_number: 2, items: [{ exercise_id: exercises['Jump Rope'].id, duration_seconds: 360 }] },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(updated.id, workout.id);
+  assert.deepEqual(updated.blocks.map((block) => [block.block_type, block.name, block.repeat_count, block.variation_mode]), [
+    ['group', 'Heavy Bag Circuit', 2, 'repeat'],
+    ['group', 'Jump Rope Ladder', 2, 'rounds'],
+  ]);
+  assert.deepEqual(format_workout_summary_lines(updated), [
+    '2 rounds of Heavy Bag Circuit',
+    '5:00 Heavy Bag',
+    'Round 1',
+    '9:00 Jump Rope',
+    'Round 2',
+    '6:00 Jump Rope',
+  ]);
+});
+
 test('valid varied-round group blocks require and preserve each round', async () => {
   const db = new FakeD1();
   const exercises = await seed_exercises(db, ['Jump Rope', 'Push-Up']);
@@ -472,6 +555,117 @@ test('mixed workout_ref, single, and group blocks save without copying child wor
     '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
+});
+
+test('updates workouts with included workout blocks and keeps references live', async () => {
+  const db = new FakeD1();
+  const { exercises, calisthenics, isometrics } = await seed_component_workouts(db);
+  const parent = await create_fitness_workout(db, 'test-user', {
+    name: 'Bodyweight Maintenance',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: calisthenics.id }],
+  });
+
+  const updated_parent = await update_fitness_workout(db, 'test-user', parent.id, {
+    name: 'Bodyweight Maintenance',
+    notes: 'Components only',
+    blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'workout_ref', referenced_workout_id: isometrics.id },
+    ],
+  });
+  assert.equal(updated_parent.id, parent.id);
+  assert.deepEqual(updated_parent.blocks.map((block) => [block.block_type, block.referenced_workout_name]), [
+    ['workout_ref', 'Calisthenics'],
+    ['workout_ref', 'Isometrics'],
+  ]);
+
+  await update_fitness_workout(db, 'test-user', calisthenics.id, {
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: 'Calisthenics Circuit',
+      variation_mode: 'repeat',
+      repeat_count: 4,
+      items: [
+        { exercise_id: exercises['Push-Up'].id, reps: 30 },
+        { exercise_id: exercises['Bodyweight Squat'].id, reps: 45 },
+      ],
+    }],
+  });
+  const refreshed_parent = await get_fitness_workout(db, 'test-user', parent.id);
+  assert.deepEqual(format_workout_summary_lines(refreshed_parent).slice(0, 4), [
+    'Include: Calisthenics',
+    '  4 rounds of Calisthenics Circuit',
+    '  30 Push-Up',
+    '  45 Bodyweight Squat',
+  ]);
+});
+
+test('scheduled workout resolution uses updated template values', async () => {
+  const db = new FakeD1();
+  const exercises = await seed_exercises(db, ['Bench Press']);
+  const workout = await create_fitness_workout(db, 'test-user', {
+    name: 'Strength',
+    blocks: [{ block_type: 'single', items: [{ exercise_id: exercises['Bench Press'].id, reps: 8, sets: 3 }] }],
+  });
+  await schedule_fitness_workout(db, 'test-user', {
+    workout_id: workout.id,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 60,
+  });
+
+  await update_fitness_workout(db, 'test-user', workout.id, {
+    name: 'Strength Updated',
+    blocks: [{ block_type: 'single', items: [{ exercise_id: exercises['Bench Press'].id, reps: 10, sets: 4 }] }],
+  });
+  const [scheduled] = await list_scheduled_workouts(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-20',
+  });
+  assert.equal(scheduled.workout_name, 'Strength Updated');
+  assert.deepEqual(scheduled.summary_lines, [
+    'Exercises',
+    'Bench Press — 4 sets × 10 reps',
+  ]);
+});
+
+test('workout update rejects nonexistent archived self and indirect cycle payloads', async () => {
+  const db = new FakeD1();
+  const { calisthenics } = await seed_component_workouts(db);
+  const wrapper = await create_fitness_workout(db, 'test-user', {
+    name: 'Wrapper',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: calisthenics.id }],
+  });
+
+  await assert.rejects(
+    () => update_fitness_workout(db, 'test-user', 999, { name: 'Missing', blocks: [] }),
+    /Workout not found/,
+  );
+  await assert.rejects(
+    () => update_fitness_workout(db, 'test-user', calisthenics.id, {
+      name: 'Self',
+      blocks: [{ block_type: 'workout_ref', referenced_workout_id: calisthenics.id }],
+    }),
+    /cannot include itself/,
+  );
+  await assert.rejects(
+    () => update_fitness_workout(db, 'test-user', calisthenics.id, {
+      name: 'Cycle',
+      blocks: [{ block_type: 'workout_ref', referenced_workout_id: wrapper.id }],
+    }),
+    /would create a cycle/,
+  );
+
+  await delete_fitness_workout(db, 'test-user', wrapper.id, { now: new Date('2026-06-02T00:00:00.000Z') });
+  await assert.rejects(
+    () => update_fitness_workout(db, 'test-user', wrapper.id, {
+      name: 'Archived',
+      blocks: [{ block_type: 'workout_ref', referenced_workout_id: calisthenics.id }],
+    }),
+    /deleted workout/,
+  );
 });
 
 test('deleting an unreferenced workout soft archives it while scheduled instances still render', async () => {

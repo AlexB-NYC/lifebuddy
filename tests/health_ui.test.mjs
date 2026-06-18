@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   apply_exercise_defaults_to_item,
+  builder_blocks_from_workout,
   default_workout_ref_block,
   exercise_target_fields,
   format_duration_seconds,
@@ -223,6 +225,70 @@ test('fitness preview html renders repeat exercise lists without collapsing name
   });
   assert.match(named_group_html, /Heavy Bag Circuit · 3 rounds/);
   assert.doesNotMatch(named_group_html, /Exercises · 3 sets/);
+});
+
+test('saved workout preview body omits duplicate workout title', () => {
+  const html = workout_preview_html({
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [{ exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 }],
+    }],
+  }, { show_title: false });
+
+  assert.doesNotMatch(html, /fitness-preview__title/);
+  assert.doesNotMatch(html, /Calisthenics/);
+  assert.match(html, /Exercises · 3 sets/);
+});
+
+test('fitness builder can hydrate saved workout blocks for editing', () => {
+  const blocks = builder_blocks_from_workout({
+    name: 'Mixed',
+    blocks: [
+      { block_type: 'single', items: [{ exercise_id: 1, reps: 25, sets: 1 }] },
+      {
+        block_type: 'group',
+        name: null,
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [{ exercise_id: 2, reps: 40, sets: 1 }],
+      },
+      {
+        block_type: 'group',
+        name: 'Jump Rope Ladder',
+        variation_mode: 'rounds',
+        repeat_count: 2,
+        rounds: [
+          { round_number: 1, items: [{ exercise_id: 3, duration_seconds: 540, sets: 1 }] },
+          { round_number: 2, items: [{ exercise_id: 3, duration_seconds: 360, sets: 1 }] },
+        ],
+      },
+      { block_type: 'workout_ref', referenced_workout_id: 9 },
+    ],
+  });
+
+  assert.deepEqual(blocks.map((block) => [block.block_type, block.name, block.variation_mode, block.repeat_count]), [
+    ['single', '', 'repeat', 1],
+    ['group', '', 'repeat', 3],
+    ['group', 'Jump Rope Ladder', 'rounds', 2],
+    ['workout_ref', '', 'repeat', 1],
+  ]);
+  assert.equal(blocks[0].items[0].reps_text, '25');
+  assert.equal(blocks[1].items[0].reps_text, '40');
+  assert.equal(blocks[2].rounds[0].items[0].duration_text, '9:00');
+  assert.equal(blocks[3].referenced_workout_id, 9);
+});
+
+test('fitness page layout removes live preview and places schedule before saved workouts', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /Live Preview/);
+  assert.doesNotMatch(html, /fitness-live-preview/);
+  assert.ok(html.indexOf('fitness-schedule-title') < html.indexOf('fitness-saved-title'));
+  assert.match(html, /id="fitness-workout-submit">Save workout/);
+  assert.match(html, /id="fitness-cancel-edit"/);
 });
 
 test('fitness workout store serializes list-level sets as repeat groups', () => {

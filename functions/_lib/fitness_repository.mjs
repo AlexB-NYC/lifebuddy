@@ -1181,50 +1181,7 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
   `).bind(user_id, name, notes, timestamp, timestamp).run();
   const workout_id = last_row_id(result);
 
-  for (const block of blocks) {
-    const block_result = await db.prepare(`
-      INSERT INTO fitness_workout_blocks (
-        workout_id, position, block_type, name, repeat_count, variation_mode,
-        referenced_workout_id, notes, created_at, updated_at
-      )
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-    `).bind(
-      workout_id,
-      block.position,
-      block.block_type,
-      block.name,
-      block.repeat_count,
-      block.variation_mode,
-      block.referenced_workout_id || null,
-      block.notes,
-      timestamp,
-      timestamp,
-    ).run();
-    const block_id = last_row_id(block_result);
-
-    for (const item of items_for_block(block)) {
-      await db.prepare(`
-        INSERT INTO fitness_workout_block_items (
-          block_id, round_number, position, exercise_id, reps, duration_seconds,
-          distance_value, distance_unit, sets, notes, created_at, updated_at
-        )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-      `).bind(
-        block_id,
-        item.round_number,
-        item.position,
-        item.exercise_id,
-        item.reps,
-        item.duration_seconds,
-        item.distance_value,
-        item.distance_unit,
-        item.sets,
-        item.notes,
-        timestamp,
-        timestamp,
-      ).run();
-    }
-  }
+  for (const block of blocks) await insert_workout_block_template(db, workout_id, block.position, block, timestamp);
 
   const workout = await get_fitness_workout(db, user_id, workout_id);
   await record_sync_change(db, {
@@ -1232,6 +1189,45 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
     entity_type: 'fitness_workout',
     entity_id: workout.id,
     operation: 'create',
+    record_json: workout,
+    scope_json: health_sync_scope(),
+    source: 'api',
+  });
+  return workout;
+}
+
+export async function replace_workout_blocks(db, workout_id, blocks, timestamp = now_iso()) {
+  const current_blocks = await raw_workout_blocks(db, workout_id);
+  for (const block of current_blocks) await delete_block(db, block.id);
+  for (const block of blocks) await insert_workout_block_template(db, workout_id, block.position, block, timestamp);
+}
+
+export async function update_fitness_workout(db, user_id, workout_id, input, now = new Date()) {
+  const id = validate_positive_integer(workout_id, 'workout_id');
+  const current = await get_fitness_workout_row_including_archived(db, user_id, id);
+  if (!current) throw new Error('Workout not found.');
+  if (current.archived_at) throw new Error('Cannot update a deleted workout.');
+
+  const name = validate_workout_name(input?.name);
+  const notes = clean_optional_text(input?.notes, 'Workout notes');
+  const blocks = await validate_block_arrays(db, user_id, input?.blocks, { workout_id: id });
+  const timestamp = now_iso(now);
+
+  await replace_workout_blocks(db, id, blocks, timestamp);
+  await db.prepare(`
+    UPDATE fitness_workouts
+    SET name = ?1,
+        notes = ?2,
+        updated_at = ?3
+    WHERE user_id = ?4 AND id = ?5 AND archived_at IS NULL
+  `).bind(name, notes, timestamp, user_id, id).run();
+
+  const workout = await get_fitness_workout(db, user_id, id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'fitness_workout',
+    entity_id: workout.id,
+    operation: 'update',
     record_json: workout,
     scope_json: health_sync_scope(),
     source: 'api',
@@ -1417,7 +1413,7 @@ async function insert_workout_block_template(db, workout_id, position, template,
     template.name || null,
     Number(template.repeat_count || 1),
     template.variation_mode || 'repeat',
-    null,
+    template.referenced_workout_id || null,
     template.notes || null,
     timestamp,
     timestamp,
