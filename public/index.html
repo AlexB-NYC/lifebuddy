@@ -341,10 +341,11 @@
               <label class="todo-toggle"><input type="checkbox" name="show_duration"> Duration</label>
               <label class="todo-toggle"><input type="checkbox" name="show_distance"> Distance</label>
               <label class="todo-toggle"><input type="checkbox" name="show_sets"> Sets</label>
+              <label class="todo-toggle"><input type="checkbox" name="show_delta"> Delta</label>
             </div>
             <div class="fitness-config-defaults">
               <label data-exercise-default="reps" hidden>Default reps <input name="default_reps" type="number" min="1" step="1" placeholder="8"></label>
-              <label data-exercise-default="duration" hidden>Default duration <input name="default_duration_text" inputmode="numeric" placeholder="0:30"></label>
+              <label data-exercise-default="duration" hidden>Default duration <input name="default_duration_text" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="9:00, 9m, 90s"></label>
               <div class="todo-form__row" data-exercise-default="distance" hidden>
                 <label>Default distance <input name="default_distance_value" type="number" min="0" step="any" placeholder="8"></label>
                 <label>Default unit
@@ -356,6 +357,9 @@
                 </label>
               </div>
               <label data-exercise-default="sets" hidden>Default sets <input name="default_sets" type="number" min="1" step="1" value="1" placeholder="3"></label>
+              <label data-exercise-default="reps-delta" hidden>Default reps delta <input name="default_reps_delta" type="number" step="1" placeholder="-5"></label>
+              <label data-exercise-default="duration-delta" hidden>Default duration delta <input name="default_duration_delta_text" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="-3:00"></label>
+              <label data-exercise-default="distance-delta" hidden>Default distance delta <input name="default_distance_delta_value" type="number" step="any" placeholder="0.5"></label>
             </div>
             <div class="modal-actions">
               <button class="btn-subtle" type="button" id="cancel-fitness-exercise-modal">Cancel</button>
