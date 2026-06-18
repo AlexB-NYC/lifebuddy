@@ -270,6 +270,7 @@ export function create_health_store() {
     is_loading: false,
     active_tab: 'fitness',
     exercise_modal: null,
+    workout_delete_modal: null,
   };
 }
 
@@ -841,8 +842,11 @@ function render_saved_workouts(store) {
     item.className = 'fitness-workout-item';
     item.innerHTML = `
       <div class="fitness-workout-item__head">
-        <strong>${escape_html(workout.name)}</strong>
-        ${workout.notes ? `<span>${escape_html(workout.notes)}</span>` : ''}
+        <div class="fitness-workout-item__title">
+          <strong>${escape_html(workout.name)}</strong>
+          ${workout.notes ? `<span>${escape_html(workout.notes)}</span>` : ''}
+        </div>
+        <button class="btn-subtle" type="button" data-fitness-action="delete-workout" data-workout-id="${escape_html(workout.id)}">Delete</button>
       </div>
       ${workout_preview_html(workout)}
     `;
@@ -879,7 +883,8 @@ function render_schedule_form(store) {
         select.appendChild(option);
       });
     }
-    select.value = current || select.options[0]?.value || '';
+    const option_values = [...select.options].map((option) => option.value);
+    select.value = current && option_values.includes(current) ? current : select.options[0]?.value || '';
   }
   if (date && !date.value) date.value = today_string();
   if (time && !time.value) time.value = '07:00';
@@ -1085,6 +1090,90 @@ async function save_exercise_modal(store, modal_controller, form) {
   set_workout_message('Exercise saved.');
 }
 
+function set_workout_delete_modal_message(message) {
+  const target = document.getElementById('fitness-delete-workout-message');
+  if (target) target.textContent = message || '';
+}
+
+function clear_deleted_workout_refs(store, workout_id) {
+  const deleted_id = String(workout_id || '');
+  if (!deleted_id) return;
+  for (const block of store.workout_blocks || []) {
+    if (block.block_type === 'workout_ref' && String(block.referenced_workout_id || '') === deleted_id) {
+      block.referenced_workout_id = '';
+    }
+  }
+}
+
+function open_workout_delete_modal(store, modal_controller, { workout, response }) {
+  const referenced_by = response?.referenced_by || [];
+  store.workout_delete_modal = {
+    workout_id: workout?.id,
+    workout_name: workout?.name || 'This workout',
+    referenced_by,
+  };
+  const title = document.getElementById('fitness-delete-workout-title');
+  if (title) title.textContent = 'Delete included workout';
+  const body = document.getElementById('fitness-delete-workout-body');
+  if (body) {
+    const parent_list = referenced_by.length
+      ? `<ul>${referenced_by.map((parent) => `<li>${escape_html(parent.name)}${Number(parent.reference_count || 0) > 1 ? ` (${escape_html(parent.reference_count)} includes)` : ''}</li>`).join('')}</ul>`
+      : '<p>No active parent workouts were returned.</p>';
+    body.innerHTML = `
+      <p><strong>${escape_html(store.workout_delete_modal.workout_name)}</strong> is included in other workouts.</p>
+      <p>Included in:</p>
+      ${parent_list}
+      <p>What should happen to those included-workout blocks?</p>
+    `;
+  }
+  set_workout_delete_modal_message('');
+  modal_controller?.open();
+}
+
+async function after_workout_deleted(store, refresh_health, result) {
+  clear_deleted_workout_refs(store, result?.workout_id);
+  await refresh_health({ refresh_calendar: true });
+  set_workout_message('Workout deleted.');
+}
+
+async function delete_saved_workout(store, refresh_health, modal_controller, workout_id) {
+  const workout = workout_by_id(store, workout_id);
+  if (!workout) {
+    set_workout_message('Workout not found.');
+    return;
+  }
+  const confirmed = window.confirm('Delete this workout?\n\nIt will be removed from saved workouts and scheduling options.');
+  if (!confirmed) return;
+  set_workout_message('Deleting workout...');
+  try {
+    const result = await fitness_api.delete_fitness_workout(workout_id);
+    await after_workout_deleted(store, refresh_health, result);
+  } catch (error) {
+    if (error.payload?.error === 'WORKOUT_REFERENCED') {
+      set_workout_message('');
+      open_workout_delete_modal(store, modal_controller, { workout, response: error.payload });
+      return;
+    }
+    console.error(error);
+    set_workout_message(error.message || 'Unable to delete workout.');
+  }
+}
+
+async function confirm_workout_delete_reference_action(store, refresh_health, modal_controller, reference_action) {
+  const state = store.workout_delete_modal;
+  if (!state?.workout_id) return;
+  set_workout_delete_modal_message(reference_action === 'keep_standalone' ? 'Replacing references with standalone blocks...' : 'Deleting references...');
+  try {
+    const result = await fitness_api.delete_fitness_workout_with_action(state.workout_id, reference_action);
+    store.workout_delete_modal = null;
+    modal_controller?.close({ return_focus: false });
+    await after_workout_deleted(store, refresh_health, result);
+  } catch (error) {
+    console.error(error);
+    set_workout_delete_modal_message(error.message || 'Unable to delete workout.');
+  }
+}
+
 function item_payload(item) {
   return {
     exercise_id: item.exercise_id,
@@ -1208,7 +1297,27 @@ export function wire_health_controls(store, refresh_health) {
       set_exercise_modal_message('');
     },
   });
+  const workout_delete_modal_controller = setup_modal({
+    modal: document.getElementById('fitness-delete-workout-modal'),
+    close_button: document.getElementById('close-fitness-delete-workout-modal'),
+    cancel_button: document.getElementById('cancel-fitness-delete-workout-modal'),
+    on_close: () => {
+      store.workout_delete_modal = null;
+      set_workout_delete_modal_message('');
+    },
+  });
   if (!health_view) return;
+
+  document.getElementById('fitness-delete-workout-modal')?.addEventListener('click', async (event) => {
+    const action_button = event.target.closest('[data-fitness-delete-reference-action]');
+    if (!action_button) return;
+    await confirm_workout_delete_reference_action(
+      store,
+      refresh_health,
+      workout_delete_modal_controller,
+      action_button.dataset.fitnessDeleteReferenceAction,
+    );
+  });
 
   health_view.addEventListener('click', async (event) => {
     const tab = event.target.closest('[data-health-tab]')?.dataset.healthTab;
@@ -1238,6 +1347,12 @@ export function wire_health_controls(store, refresh_health) {
     }
 
     if (!action) return;
+
+    if (action === 'delete-workout') {
+      const workout_id = event.target.closest('[data-workout-id]')?.dataset.workoutId;
+      await delete_saved_workout(store, refresh_health, workout_delete_modal_controller, workout_id);
+      return;
+    }
 
     const block_context = block_from_event(store, event);
     if (action === 'remove-block' && block_context) {

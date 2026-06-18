@@ -25,6 +25,8 @@ const VALID_BLOCK_TYPES = new Set(['single', 'group', 'workout_ref']);
 const VALID_GROUP_VARIATION_MODES = new Set(['repeat', 'rounds']);
 const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 const MAX_WORKOUT_REFERENCE_DEPTH = 5;
+const VALID_WORKOUT_DELETE_REFERENCE_ACTIONS = new Set(['delete_references', 'keep_standalone']);
+const WORKOUT_DELETE_REFERENCE_ACTIONS = ['delete_references', 'keep_standalone', 'cancel'];
 
 function now_iso(now = new Date()) {
   return now.toISOString();
@@ -690,12 +692,17 @@ export async function update_fitness_exercise(db, user_id, exercise_id, input, n
   return exercise;
 }
 
-async function get_fitness_workout_row(db, user_id, workout_id) {
+async function get_fitness_workout_row_including_archived(db, user_id, workout_id) {
   return db.prepare(`
     SELECT ${WORKOUT_FIELDS}
     FROM fitness_workouts
-    WHERE user_id = ?1 AND id = ?2 AND archived_at IS NULL
+    WHERE user_id = ?1 AND id = ?2
   `).bind(user_id, Number(workout_id)).first();
+}
+
+async function get_fitness_workout_row(db, user_id, workout_id) {
+  const row = await get_fitness_workout_row_including_archived(db, user_id, workout_id);
+  return row?.archived_at ? null : row;
 }
 
 export function get_referenced_workout_ids(blocks = []) {
@@ -722,6 +729,32 @@ export async function list_workout_reference_edges(db, user_id) {
     }))
     .filter((edge) => Number.isInteger(edge.workout_id) && edge.workout_id > 0
       && Number.isInteger(edge.referenced_workout_id) && edge.referenced_workout_id > 0);
+}
+
+export async function list_active_workout_references(db, user_id, workout_id) {
+  const target_id = validate_positive_integer(workout_id, 'workout_id');
+  const result = await db.prepare(`
+    SELECT w.id, w.name, COUNT(b.id) AS reference_count
+    FROM fitness_workout_blocks b
+    JOIN fitness_workouts w ON w.id = b.workout_id
+    WHERE w.user_id = ?1
+      AND w.archived_at IS NULL
+      AND b.block_type = 'workout_ref'
+      AND b.referenced_workout_id = ?2
+    GROUP BY w.id, w.name
+    ORDER BY lower(w.name) ASC, w.id ASC
+  `).bind(user_id, target_id).all();
+  return (result.results || []).map((row) => ({
+    id: Number(row.id),
+    name: row.name,
+    reference_count: Number(row.reference_count || 0),
+  })).filter((row) => row.id > 0 && row.reference_count > 0);
+}
+
+export async function get_workout_delete_blockers(db, user_id, workout_id) {
+  return {
+    referenced_by: await list_active_workout_references(db, user_id, workout_id),
+  };
 }
 
 export async function would_create_workout_cycle(db, user_id, {
@@ -1132,6 +1165,351 @@ export async function create_fitness_workout(db, user_id, input, now = new Date(
   return workout;
 }
 
+async function list_active_reference_blocks(db, user_id, workout_id) {
+  const target_id = validate_positive_integer(workout_id, 'workout_id');
+  const result = await db.prepare(`
+    SELECT b.id, b.workout_id, b.position, w.name AS workout_name
+    FROM fitness_workout_blocks b
+    JOIN fitness_workouts w ON w.id = b.workout_id
+    WHERE w.user_id = ?1
+      AND w.archived_at IS NULL
+      AND b.block_type = 'workout_ref'
+      AND b.referenced_workout_id = ?2
+    ORDER BY w.id ASC, b.position ASC, b.id ASC
+  `).bind(user_id, target_id).all();
+  return (result.results || []).map((row) => ({
+    id: Number(row.id),
+    workout_id: Number(row.workout_id),
+    position: Number(row.position),
+    workout_name: row.workout_name,
+  })).filter((row) => row.id > 0 && row.workout_id > 0);
+}
+
+async function raw_workout_blocks(db, workout_id) {
+  const rows = await workout_blocks_for_workouts(db, [workout_id], { user_id: null });
+  return rows.get(Number(workout_id)) || [];
+}
+
+async function delete_block(db, block_id) {
+  await db.prepare('DELETE FROM fitness_workout_block_items WHERE block_id = ?1').bind(Number(block_id)).run();
+  await db.prepare('DELETE FROM fitness_workout_blocks WHERE id = ?1').bind(Number(block_id)).run();
+}
+
+async function touch_workout(db, user_id, workout_id, timestamp) {
+  await db.prepare(`
+    UPDATE fitness_workouts
+    SET updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(timestamp, user_id, Number(workout_id)).run();
+}
+
+export async function renumber_workout_blocks(db, workout_id, timestamp = now_iso()) {
+  const blocks = await raw_workout_blocks(db, workout_id);
+  for (const [index, block] of blocks.entries()) {
+    const position = index + 1;
+    if (Number(block.position) !== position) {
+      await db.prepare(`
+        UPDATE fitness_workout_blocks
+        SET position = ?1, updated_at = ?2
+        WHERE id = ?3
+      `).bind(position, timestamp, block.id).run();
+    }
+  }
+  return blocks.length;
+}
+
+function grouped_reference_blocks(reference_blocks) {
+  const by_parent = new Map();
+  for (const block of reference_blocks || []) {
+    if (!by_parent.has(block.workout_id)) {
+      by_parent.set(block.workout_id, {
+        workout_id: block.workout_id,
+        workout_name: block.workout_name,
+        blocks: [],
+      });
+    }
+    by_parent.get(block.workout_id).blocks.push(block);
+  }
+  return [...by_parent.values()];
+}
+
+export async function remove_workout_reference_blocks(db, user_id, workout_id, timestamp = now_iso()) {
+  const references = await list_active_reference_blocks(db, user_id, workout_id);
+  const updated = [];
+  for (const group of grouped_reference_blocks(references)) {
+    for (const block of group.blocks) await delete_block(db, block.id);
+    await renumber_workout_blocks(db, group.workout_id, timestamp);
+    await touch_workout(db, user_id, group.workout_id, timestamp);
+    updated.push({
+      id: group.workout_id,
+      name: group.workout_name,
+      removed_references: group.blocks.length,
+      inserted_blocks: 0,
+    });
+  }
+  return updated;
+}
+
+function clone_item_template(item) {
+  return {
+    round_number: Number(item.round_number || 1),
+    position: Number(item.position || 1),
+    exercise_id: Number(item.exercise_id),
+    reps: item.reps === null || item.reps === undefined ? null : Number(item.reps),
+    duration_seconds: item.duration_seconds === null || item.duration_seconds === undefined ? null : Number(item.duration_seconds),
+    distance_value: item.distance_value === null || item.distance_value === undefined ? null : Number(item.distance_value),
+    distance_unit: item.distance_unit || null,
+    sets: Number(item.sets || 1),
+    notes: item.notes || null,
+  };
+}
+
+function clone_direct_block_template(block) {
+  const template = {
+    block_type: block.block_type,
+    name: block.name || null,
+    repeat_count: Number(block.repeat_count || 1),
+    variation_mode: block.variation_mode || 'repeat',
+    referenced_workout_id: null,
+    notes: block.notes || null,
+    items: [],
+    rounds: [],
+  };
+  if (block.block_type === 'group' && block.variation_mode === 'rounds') {
+    template.rounds = (block.rounds || []).map((round) => ({
+      round_number: Number(round.round_number || 1),
+      items: (round.items || []).map(clone_item_template),
+    }));
+  } else {
+    template.items = (block.items || []).map(clone_item_template);
+  }
+  return template;
+}
+
+function clone_standalone_templates(templates = []) {
+  return templates.map((template) => ({
+    ...template,
+    items: (template.items || []).map((item) => ({ ...item })),
+    rounds: (template.rounds || []).map((round) => ({
+      round_number: round.round_number,
+      items: (round.items || []).map((item) => ({ ...item })),
+    })),
+  }));
+}
+
+export async function resolve_workout_to_standalone_block_templates(db, user_id, workout_id, {
+  depth = 0,
+  visited = new Set(),
+} = {}) {
+  const id = validate_positive_integer(workout_id, 'workout_id');
+  if (depth > MAX_WORKOUT_REFERENCE_DEPTH) {
+    throw new Error('Included workout expansion is too deep.');
+  }
+  if (visited.has(id)) {
+    throw new Error('Included workout expansion contains a cycle.');
+  }
+  const row = await get_fitness_workout_row(db, user_id, id);
+  if (!row) throw new Error('Included workout is unavailable.');
+
+  const next_visited = new Set(visited);
+  next_visited.add(id);
+  const templates = [];
+  const blocks = await raw_workout_blocks(db, id);
+  for (const block of blocks) {
+    if (block.block_type === 'workout_ref') {
+      if (!block.referenced_workout_id) throw new Error('Included workout reference is missing.');
+      templates.push(...await resolve_workout_to_standalone_block_templates(db, user_id, block.referenced_workout_id, {
+        depth: depth + 1,
+        visited: next_visited,
+      }));
+    } else {
+      templates.push(clone_direct_block_template(block));
+    }
+  }
+  return templates;
+}
+
+async function insert_workout_block_template(db, workout_id, position, template, timestamp) {
+  const result = await db.prepare(`
+    INSERT INTO fitness_workout_blocks (
+      workout_id, position, block_type, name, repeat_count, variation_mode,
+      referenced_workout_id, notes, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+  `).bind(
+    Number(workout_id),
+    Number(position),
+    template.block_type,
+    template.name || null,
+    Number(template.repeat_count || 1),
+    template.variation_mode || 'repeat',
+    null,
+    template.notes || null,
+    timestamp,
+    timestamp,
+  ).run();
+  const block_id = last_row_id(result);
+  for (const item of items_for_block(template)) {
+    await db.prepare(`
+      INSERT INTO fitness_workout_block_items (
+        block_id, round_number, position, exercise_id, reps, duration_seconds,
+        distance_value, distance_unit, sets, notes, created_at, updated_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    `).bind(
+      block_id,
+      item.round_number,
+      item.position,
+      item.exercise_id,
+      item.reps,
+      item.duration_seconds,
+      item.distance_value,
+      item.distance_unit,
+      item.sets,
+      item.notes,
+      timestamp,
+      timestamp,
+    ).run();
+  }
+  return block_id;
+}
+
+export async function replace_workout_references_with_standalone_blocks(db, user_id, workout_id, timestamp = now_iso()) {
+  const references = await list_active_reference_blocks(db, user_id, workout_id);
+  if (!references.length) return [];
+  const templates = await resolve_workout_to_standalone_block_templates(db, user_id, workout_id);
+  const updated = [];
+  for (const group of grouped_reference_blocks(references)) {
+    const blocks = await raw_workout_blocks(db, group.workout_id);
+    const replacement_ids = new Set(group.blocks.map((block) => Number(block.id)));
+    const sequence = [];
+    let removed_references = 0;
+    let inserted_blocks = 0;
+    for (const block of blocks) {
+      if (replacement_ids.has(Number(block.id))) {
+        removed_references += 1;
+        const clones = clone_standalone_templates(templates);
+        inserted_blocks += clones.length;
+        sequence.push(...clones.map((template) => ({ type: 'new', template })));
+      } else {
+        sequence.push({ type: 'existing', block });
+      }
+    }
+
+    for (const block of group.blocks) await delete_block(db, block.id);
+    for (const [index, entry] of sequence.entries()) {
+      const position = index + 1;
+      if (entry.type === 'existing') {
+        await db.prepare(`
+          UPDATE fitness_workout_blocks
+          SET position = ?1, updated_at = ?2
+          WHERE id = ?3
+        `).bind(position, timestamp, entry.block.id).run();
+      } else {
+        await insert_workout_block_template(db, group.workout_id, position, entry.template, timestamp);
+      }
+    }
+    await touch_workout(db, user_id, group.workout_id, timestamp);
+    updated.push({
+      id: group.workout_id,
+      name: group.workout_name,
+      removed_references,
+      inserted_blocks,
+    });
+  }
+  return updated;
+}
+
+export async function get_fitness_workout_by_id_including_archived(db, user_id, workout_id, options = {}) {
+  const row = await get_fitness_workout_row_including_archived(db, user_id, workout_id);
+  if (!row) return null;
+  const rows = await workout_blocks_for_workouts(db, [row.id], {
+    user_id,
+    depth: options.depth || 0,
+    visited: options.visited || new Set(),
+  });
+  return normalize_workout(row, rows.get(Number(row.id)) || []);
+}
+
+export async function archive_workout(db, user_id, workout_id, timestamp = now_iso()) {
+  const id = validate_positive_integer(workout_id, 'workout_id');
+  const current = await get_fitness_workout_row_including_archived(db, user_id, id);
+  if (!current) throw new Error('Workout not found.');
+  if (current.archived_at) throw new Error('Workout already deleted.');
+  await db.prepare(`
+    UPDATE fitness_workouts
+    SET archived_at = ?1,
+        updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3 AND archived_at IS NULL
+  `).bind(timestamp, user_id, id).run();
+  return timestamp;
+}
+
+function workout_referenced_error(referenced_by) {
+  const error = new Error('This workout is included in other workouts.');
+  error.code = 'WORKOUT_REFERENCED';
+  error.status = 409;
+  error.referenced_by = referenced_by;
+  error.actions = WORKOUT_DELETE_REFERENCE_ACTIONS;
+  return error;
+}
+
+export async function delete_fitness_workout(db, user_id, workout_id, {
+  reference_action = null,
+  now = new Date(),
+} = {}) {
+  const id = validate_positive_integer(workout_id, 'workout_id');
+  const current = await get_fitness_workout_row_including_archived(db, user_id, id);
+  if (!current) throw new Error('Workout not found.');
+  if (current.archived_at) throw new Error('Workout already deleted.');
+
+  const referenced_by = await list_active_workout_references(db, user_id, id);
+  const action = reference_action === undefined || reference_action === '' ? null : reference_action;
+  if (!action && referenced_by.length) throw workout_referenced_error(referenced_by);
+  if (action && !VALID_WORKOUT_DELETE_REFERENCE_ACTIONS.has(action)) throw new Error('reference_action must be delete_references or keep_standalone.');
+
+  const timestamp = now_iso(now);
+  let updated_workouts = [];
+  if (action === 'delete_references') {
+    updated_workouts = await remove_workout_reference_blocks(db, user_id, id, timestamp);
+  } else if (action === 'keep_standalone') {
+    updated_workouts = await replace_workout_references_with_standalone_blocks(db, user_id, id, timestamp);
+  }
+
+  const archived_at = await archive_workout(db, user_id, id, timestamp);
+  const archived = await get_fitness_workout_by_id_including_archived(db, user_id, id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'fitness_workout',
+    entity_id: id,
+    operation: 'update',
+    record_json: archived,
+    scope_json: health_sync_scope(),
+    source: 'api',
+  });
+
+  for (const workout of updated_workouts) {
+    const parent = await get_fitness_workout(db, user_id, workout.id);
+    await record_sync_change(db, {
+      user_id,
+      entity_type: 'fitness_workout',
+      entity_id: workout.id,
+      operation: 'update',
+      record_json: parent || workout,
+      scope_json: health_sync_scope(),
+      source: 'api',
+    });
+  }
+
+  return {
+    ok: true,
+    workout_id: id,
+    archived_at,
+    reference_action: action,
+    updated_workouts,
+  };
+}
+
 function normalize_scheduled_workout(row, blocks = []) {
   if (!row) return null;
   const duration_minutes = Number(row.duration_minutes || 60);
@@ -1208,7 +1586,6 @@ export async function list_scheduled_workouts(db, { user_id, start_date, end_dat
     WHERE s.user_id = ?1
       AND s.scheduled_date >= ?2
       AND s.scheduled_date <= ?3
-      AND w.archived_at IS NULL
     ORDER BY s.scheduled_date ASC, s.start_time ASC, s.id ASC
   `).bind(user_id, start, end).all();
 

@@ -5,7 +5,10 @@ async function request_json(path, options = {}) {
   });
   const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
   if (!_response.ok || !_payload.success) {
-    throw new Error(_payload.error || `Request failed: ${_response.status}`);
+    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+    error.status = _response.status;
+    error.payload = _payload;
+    throw error;
   }
   return _payload.data;
 }
@@ -18,7 +21,10 @@ async function request_form(path, form_data, options = {}) {
   });
   const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
   if (!_response.ok || !_payload.success) {
-    throw new Error(_payload.error || `Request failed: ${_response.status}`);
+    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+    error.status = _response.status;
+    error.payload = _payload;
+    throw error;
   }
   return _payload.data;
 }
@@ -98,6 +104,11 @@ export const create_fitness_exercise = (exercise) => request_json('/api/fitness/
 export const update_fitness_exercise = (id, exercise) => request_json(`/api/fitness/exercises/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(exercise) });
 export const list_fitness_workouts = () => request_json('/api/fitness/workouts');
 export const create_fitness_workout = (workout) => request_json('/api/fitness/workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const delete_fitness_workout = (id) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const delete_fitness_workout_with_action = (id, reference_action) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}/delete`, {
+  method: 'POST',
+  body: JSON.stringify({ reference_action }),
+});
 export const list_scheduled_workouts = (start_date, end_date) => request_json(`/api/fitness/scheduled-workouts?start_date=${encodeURIComponent(start_date)}&end_date=${encodeURIComponent(end_date)}`);
 export const schedule_workout = (workout) => request_json('/api/fitness/scheduled-workouts', { method: 'POST', body: JSON.stringify(workout) });
 
@@ -107,6 +118,8 @@ export const fitness_api = {
   update_fitness_exercise,
   list_fitness_workouts,
   create_fitness_workout,
+  delete_fitness_workout,
+  delete_fitness_workout_with_action,
   list_scheduled_workouts,
   schedule_workout,
 };
