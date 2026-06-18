@@ -7,6 +7,7 @@ import {
   create_fitness_workout,
   assert_workout_reference_allowed,
   delete_fitness_workout,
+  ensure_fitness_exercise_config_schema,
   format_scheduled_workout_for_calendar_day_data,
   format_workout_item_target,
   format_workout_summary_lines,
