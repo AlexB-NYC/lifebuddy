@@ -371,6 +371,31 @@
         </div>
       </div>
 
+      <div class="modal-backdrop" id="fitness-delete-workout-modal" hidden>
+        <div class="modal-card fitness-delete-workout-modal-card" role="dialog" aria-modal="true" aria-labelledby="fitness-delete-workout-title">
+          <div class="modal-card__head">
+            <h3 id="fitness-delete-workout-title">Delete workout</h3>
+            <button class="modal-close" type="button" id="close-fitness-delete-workout-modal" aria-label="Close workout delete dialog">x</button>
+          </div>
+          <div class="fitness-delete-workout-body" id="fitness-delete-workout-body"></div>
+          <div class="fitness-delete-workout-actions">
+            <button class="btn-subtle" type="button" data-fitness-delete-reference-action="delete_references">
+              <strong>Delete references</strong>
+              <span>Remove this include from those workouts.</span>
+            </button>
+            <button class="btn-primary" type="button" data-fitness-delete-reference-action="keep_standalone">
+              <strong>Keep as standalone</strong>
+              <span>Replace each include with copied blocks and exercises.</span>
+            </button>
+            <button class="btn-subtle" type="button" id="cancel-fitness-delete-workout-modal">
+              <strong>Cancel</strong>
+              <span>Do nothing.</span>
+            </button>
+          </div>
+          <p class="form-message" id="fitness-delete-workout-message" aria-live="polite"></p>
+        </div>
+      </div>
+
       <div class="modal-backdrop" id="calendar-day-modal" hidden>
         <div class="modal-card calendar-day-modal-card" role="dialog" aria-modal="true" aria-labelledby="calendar-day-modal-title">
           <div class="modal-card__head">

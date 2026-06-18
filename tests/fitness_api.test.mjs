@@ -5,6 +5,8 @@ import { onRequestGet as listExercises, onRequestPost as createExercise } from '
 import { onRequestPatch as updateExercise } from '../functions/api/fitness/exercises/[id].js';
 import { onRequestGet as listScheduled, onRequestPost as scheduleWorkout } from '../functions/api/fitness/scheduled-workouts/index.js';
 import { onRequestGet as listWorkouts, onRequestPost as createWorkout } from '../functions/api/fitness/workouts/index.js';
+import { onRequestDelete as deleteWorkout } from '../functions/api/fitness/workouts/[id].js';
+import { onRequestPost as confirmDeleteWorkout } from '../functions/api/fitness/workouts/[id]/delete.js';
 import { FakeD1 } from './fake_d1.mjs';
 
 function env(db) {
@@ -227,6 +229,71 @@ test('fitness API creates, lists, and schedules composite workout references', a
     env: env(db),
   })).json();
   assert.deepEqual(scheduled_body.data.map((item) => item.workout_name), ['Bodyweight Maintenance']);
+});
+
+test('fitness API returns referenced delete blockers and confirms delete actions', async () => {
+  const db = new FakeD1();
+  const push_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Push-Up', show_reps: true }), env: env(db) });
+  const squat_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bodyweight Squat', show_reps: true }), env: env(db) });
+  const push = (await push_response.json()).data;
+  const squat = (await squat_response.json()).data;
+
+  const calisthenics_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Calisthenics',
+      blocks: [{
+        block_type: 'group',
+        name: 'Circuit',
+        repeat_count: 3,
+        items: [
+          { exercise_id: push.id, reps: 25 },
+          { exercise_id: squat.id, reps: 40 },
+        ],
+      }],
+    }),
+    env: env(db),
+  });
+  const calisthenics = (await calisthenics_response.json()).data;
+
+  const parent_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Bodyweight Maintenance',
+      blocks: [
+        { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+        { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      ],
+    }),
+    env: env(db),
+  });
+  const parent = (await parent_response.json()).data;
+
+  const delete_response = await deleteWorkout({
+    request: new Request(`https://example.com/api/fitness/workouts/${calisthenics.id}`, { method: 'DELETE' }),
+    env: env(db),
+    params: { id: String(calisthenics.id) },
+  });
+  const delete_body = await delete_response.json();
+  assert.equal(delete_response.status, 409);
+  assert.equal(delete_body.error, 'WORKOUT_REFERENCED');
+  assert.deepEqual(delete_body.referenced_by.map((workout) => [workout.name, workout.reference_count]), [
+    ['Bodyweight Maintenance', 2],
+  ]);
+
+  const confirm_response = await confirmDeleteWorkout({
+    request: request(`/api/fitness/workouts/${calisthenics.id}/delete`, { reference_action: 'delete_references' }),
+    env: env(db),
+    params: { id: String(calisthenics.id) },
+  });
+  const confirm_body = await confirm_response.json();
+  assert.equal(confirm_response.status, 200);
+  assert.deepEqual(confirm_body.data.updated_workouts.map((workout) => [workout.name, workout.removed_references]), [
+    ['Bodyweight Maintenance', 2],
+  ]);
+
+  const workouts_body = await (await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) })).json();
+  assert.deepEqual(workouts_body.data.map((workout) => workout.name), ['Bodyweight Maintenance']);
+  const updated_parent = workouts_body.data.find((workout) => workout.id === parent.id);
+  assert.deepEqual(updated_parent.blocks, []);
 });
 
 test('fitness scheduled API validates ranges and payloads', async () => {

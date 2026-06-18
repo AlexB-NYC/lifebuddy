@@ -6,11 +6,13 @@ import {
   create_fitness_exercise,
   create_fitness_workout,
   assert_workout_reference_allowed,
-  ensure_fitness_exercise_config_schema,
+  delete_fitness_workout,
   format_scheduled_workout_for_calendar_day_data,
   format_workout_item_target,
   format_workout_summary_lines,
   get_fitness_workout,
+  get_fitness_workout_by_id_including_archived,
+  list_active_workout_references,
   list_fitness_exercises,
   list_fitness_workouts,
   list_scheduled_workouts,
@@ -439,6 +441,200 @@ test('mixed workout_ref, single, and group blocks save without copying child wor
     'Include: Isometrics',
     '  Plank — 3 reps × 0:30',
   ]);
+});
+
+test('deleting an unreferenced workout soft archives it while scheduled instances still render', async () => {
+  const db = new FakeD1();
+  const workout = await seed_workout(db);
+  await schedule_fitness_workout(db, 'test-user', {
+    workout_id: workout.id,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 60,
+  });
+
+  const result = await delete_fitness_workout(db, 'test-user', workout.id, {
+    now: new Date('2026-06-02T00:00:00.000Z'),
+  });
+  assert.deepEqual(result.updated_workouts, []);
+  assert.equal(result.archived_at, '2026-06-02T00:00:00.000Z');
+
+  const archived = await get_fitness_workout_by_id_including_archived(db, 'test-user', workout.id);
+  assert.equal(archived.archived_at, '2026-06-02T00:00:00.000Z');
+  assert.deepEqual((await list_fitness_workouts(db, 'test-user')).map((item) => item.name), []);
+
+  const scheduled = await list_scheduled_workouts(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-20',
+  });
+  assert.deepEqual(scheduled.map((item) => [item.workout_name, item.summary_lines[0]]), [
+    ['Push Pull', 'Bench Press — 3 sets × 8 reps'],
+  ]);
+  await assert.rejects(
+    () => schedule_fitness_workout(db, 'test-user', {
+      workout_id: workout.id,
+      scheduled_date: '2026-06-21',
+      start_time: '07:00',
+      duration_minutes: 60,
+    }),
+    /existing workout/,
+  );
+});
+
+test('initial delete of a referenced workout returns reference blockers', async () => {
+  const db = new FakeD1();
+  const { calisthenics, isometrics } = await seed_component_workouts(db);
+  await create_fitness_workout(db, 'test-user', {
+    name: 'Bodyweight Maintenance',
+    blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'workout_ref', referenced_workout_id: isometrics.id },
+    ],
+  });
+
+  const references = await list_active_workout_references(db, 'test-user', calisthenics.id);
+  assert.deepEqual(references, [{ id: 3, name: 'Bodyweight Maintenance', reference_count: 2 }]);
+  await assert.rejects(
+    () => delete_fitness_workout(db, 'test-user', calisthenics.id),
+    (error) => {
+      assert.equal(error.code, 'WORKOUT_REFERENCED');
+      assert.equal(error.status, 409);
+      assert.deepEqual(error.referenced_by.map((parent) => [parent.name, parent.reference_count]), [
+        ['Bodyweight Maintenance', 2],
+      ]);
+      return true;
+    },
+  );
+});
+
+test('delete_references removes include blocks, renumbers parents, and can leave an empty workout', async () => {
+  const db = new FakeD1();
+  const { exercises, calisthenics } = await seed_component_workouts(db);
+  const mixed_parent = await create_fitness_workout(db, 'test-user', {
+    name: 'Otto Lake Conditioning (full)',
+    blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'single', items: [{ exercise_id: exercises['Road Run'].id, distance_value: 5, distance_unit: 'km' }] },
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+    ],
+  });
+  const empty_parent = await create_fitness_workout(db, 'test-user', {
+    name: 'Calisthenics Only',
+    blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+    ],
+  });
+
+  const result = await delete_fitness_workout(db, 'test-user', calisthenics.id, {
+    reference_action: 'delete_references',
+    now: new Date('2026-06-02T00:00:00.000Z'),
+  });
+  assert.deepEqual(result.updated_workouts.map((workout) => [workout.name, workout.removed_references, workout.inserted_blocks]), [
+    ['Otto Lake Conditioning (full)', 2, 0],
+    ['Calisthenics Only', 2, 0],
+  ]);
+
+  const updated_mixed = await get_fitness_workout(db, 'test-user', mixed_parent.id);
+  assert.deepEqual(updated_mixed.blocks.map((block) => [block.block_type, block.position]), [['single', 1]]);
+  assert.deepEqual(format_workout_summary_lines(updated_mixed), ['Road Run — 5 km']);
+
+  const updated_empty = await get_fitness_workout(db, 'test-user', empty_parent.id);
+  assert.deepEqual(updated_empty.blocks, []);
+  assert.deepEqual(format_workout_summary_lines(updated_empty), []);
+  assert.equal((await get_fitness_workout_by_id_including_archived(db, 'test-user', calisthenics.id)).archived_at, '2026-06-02T00:00:00.000Z');
+});
+
+test('keep_standalone replaces references with cloned standalone blocks and preserves item values', async () => {
+  const db = new FakeD1();
+  const { exercises, calisthenics } = await seed_component_workouts(db);
+  const parent = await create_fitness_workout(db, 'test-user', {
+    name: 'Otto Lake Conditioning (full)',
+    blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+      { block_type: 'single', items: [{ exercise_id: exercises['Road Run'].id, distance_value: 8, distance_unit: 'km' }] },
+      { block_type: 'workout_ref', referenced_workout_id: calisthenics.id },
+    ],
+  });
+
+  const result = await delete_fitness_workout(db, 'test-user', calisthenics.id, {
+    reference_action: 'keep_standalone',
+    now: new Date('2026-06-02T00:00:00.000Z'),
+  });
+  assert.deepEqual(result.updated_workouts.map((workout) => [workout.name, workout.removed_references, workout.inserted_blocks]), [
+    ['Otto Lake Conditioning (full)', 2, 2],
+  ]);
+
+  const updated = await get_fitness_workout(db, 'test-user', parent.id);
+  assert.deepEqual(updated.blocks.map((block) => [block.block_type, block.name, block.repeat_count, block.variation_mode, block.referenced_workout_id]), [
+    ['group', 'Calisthenics Circuit', 3, 'repeat', null],
+    ['single', null, 1, 'repeat', null],
+    ['group', 'Calisthenics Circuit', 3, 'repeat', null],
+  ]);
+  assert.deepEqual(updated.blocks[0].items.map((item) => [item.exercise_name, item.reps, item.sets]), [
+    ['Push-Up', 25, 1],
+    ['Bodyweight Squat', 40, 1],
+    ['Leg Raise', 15, 1],
+  ]);
+  assert.deepEqual(format_workout_summary_lines(updated), [
+    '3 rounds of Calisthenics Circuit',
+    '25 Push-Up',
+    '40 Bodyweight Squat',
+    '15 Leg Raise',
+    'Road Run — 8 km',
+    '3 rounds of Calisthenics Circuit',
+    '25 Push-Up',
+    '40 Bodyweight Squat',
+    '15 Leg Raise',
+  ]);
+});
+
+test('keep_standalone expands nested references and rejects corrupted cycles without archiving', async () => {
+  const db = new FakeD1();
+  const { calisthenics } = await seed_component_workouts(db);
+  const wrapper = await create_fitness_workout(db, 'test-user', {
+    name: 'Calisthenics Wrapper',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: calisthenics.id }],
+  });
+  const parent = await create_fitness_workout(db, 'test-user', {
+    name: 'Parent',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: wrapper.id }],
+  });
+
+  await delete_fitness_workout(db, 'test-user', wrapper.id, {
+    reference_action: 'keep_standalone',
+    now: new Date('2026-06-02T00:00:00.000Z'),
+  });
+  const updated_parent = await get_fitness_workout(db, 'test-user', parent.id);
+  assert.deepEqual(updated_parent.blocks.map((block) => [block.block_type, block.name]), [
+    ['group', 'Calisthenics Circuit'],
+  ]);
+
+  const bad_db = new FakeD1();
+  const { calisthenics: bad_calisthenics } = await seed_component_workouts(bad_db);
+  const bad_wrapper = await create_fitness_workout(bad_db, 'test-user', {
+    name: 'Bad Wrapper',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: bad_calisthenics.id }],
+  });
+  await create_fitness_workout(bad_db, 'test-user', {
+    name: 'Bad Parent',
+    blocks: [{ block_type: 'workout_ref', referenced_workout_id: bad_wrapper.id }],
+  });
+  const calisthenics_block = [...bad_db.fitness_workout_blocks.values()]
+    .find((block) => Number(block.workout_id) === Number(bad_calisthenics.id));
+  Object.assign(calisthenics_block, {
+    block_type: 'workout_ref',
+    referenced_workout_id: bad_wrapper.id,
+    name: null,
+  });
+
+  await assert.rejects(
+    () => delete_fitness_workout(bad_db, 'test-user', bad_wrapper.id, { reference_action: 'keep_standalone' }),
+    /cycle/,
+  );
+  assert.equal((await get_fitness_workout_by_id_including_archived(bad_db, 'test-user', bad_wrapper.id)).archived_at, null);
 });
 
 test('workout_ref validation rejects missing, foreign, nonexistent, item, and cycle payloads', async () => {

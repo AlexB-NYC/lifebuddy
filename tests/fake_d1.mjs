@@ -644,6 +644,41 @@ class FakeStatement {
       this.db.fitness_scheduled_workouts.set(id, fitness_scheduled_workout_from_binds(this.values, id));
       return { success: true, meta: { last_row_id: id } };
     }
+    if (normalized.startsWith('update fitness_workouts set archived_at =')) {
+      const [archived_at, user_id, workout_id] = this.values;
+      const workout = this.db.fitness_workouts.get(Number(workout_id));
+      if (workout && workout.user_id === user_id && !workout.archived_at) {
+        workout.archived_at = archived_at;
+        workout.updated_at = archived_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update fitness_workouts set updated_at =')) {
+      const [updated_at, user_id, workout_id] = this.values;
+      const workout = this.db.fitness_workouts.get(Number(workout_id));
+      if (workout && workout.user_id === user_id) workout.updated_at = updated_at;
+      return { success: true };
+    }
+    if (normalized.startsWith('update fitness_workout_blocks set position =')) {
+      const [position, updated_at, block_id] = this.values;
+      const block = this.db.fitness_workout_blocks.get(Number(block_id));
+      if (block) {
+        block.position = position;
+        block.updated_at = updated_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from fitness_workout_block_items where block_id =')) {
+      const block_id = Number(this.values[0]);
+      for (const [id, item] of [...this.db.fitness_workout_block_items.entries()]) {
+        if (Number(item.block_id) === block_id) this.db.fitness_workout_block_items.delete(id);
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from fitness_workout_blocks where id =')) {
+      this.db.fitness_workout_blocks.delete(Number(this.values[0]));
+      return { success: true };
+    }
     if (normalized.startsWith('update work_shift_templates set employer_id =')) {
       const [employer_id, title, job_title_override, start_date, end_date, start_time, end_time, weekdays_json, notes, updated_at, user_id, shift_id] = this.values;
       const template = this.db.work_shift_templates.get(shift_id);
@@ -1106,7 +1141,9 @@ class FakeStatement {
     if (normalized.includes('from fitness_workouts') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, workout_id] = this.values;
       const workout = this.db.fitness_workouts.get(Number(workout_id));
-      return workout?.user_id === user_id && !workout.archived_at ? workout : null;
+      if (workout?.user_id !== user_id) return null;
+      if (normalized.includes('archived_at is null') && workout.archived_at) return null;
+      return workout;
     }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
@@ -1256,6 +1293,50 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from fitness_workout_blocks b') && normalized.includes('count(b.id) as reference_count')) {
+      const [user_id, target_id] = this.values;
+      const grouped = new Map();
+      for (const block of this.db.fitness_workout_blocks.values()) {
+        const workout = this.db.fitness_workouts.get(Number(block.workout_id));
+        if (
+          workout?.user_id === user_id
+          && !workout.archived_at
+          && block.block_type === 'workout_ref'
+          && Number(block.referenced_workout_id) === Number(target_id)
+        ) {
+          const current = grouped.get(Number(workout.id)) || { id: workout.id, name: workout.name, reference_count: 0 };
+          current.reference_count += 1;
+          grouped.set(Number(workout.id), current);
+        }
+      }
+      const rows = [...grouped.values()]
+        .sort((left, right) => String(left.name).localeCompare(String(right.name)) || Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from fitness_workout_blocks b') && normalized.includes('select b.id, b.workout_id')) {
+      const [user_id, target_id] = this.values;
+      const rows = [...this.db.fitness_workout_blocks.values()]
+        .filter((block) => {
+          const workout = this.db.fitness_workouts.get(Number(block.workout_id));
+          return workout?.user_id === user_id
+            && !workout.archived_at
+            && block.block_type === 'workout_ref'
+            && Number(block.referenced_workout_id) === Number(target_id);
+        })
+        .map((block) => {
+          const workout = this.db.fitness_workouts.get(Number(block.workout_id));
+          return {
+            id: block.id,
+            workout_id: block.workout_id,
+            position: block.position,
+            workout_name: workout?.name || null,
+          };
+        })
+        .sort((left, right) => Number(left.workout_id) - Number(right.workout_id) || Number(left.position) - Number(right.position) || Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
+
     if (normalized.includes('from fitness_workout_blocks b') && normalized.includes('referenced_workout_id')) {
       const [user_id] = this.values;
       const rows = [...this.db.fitness_workout_blocks.values()]
@@ -1285,7 +1366,7 @@ class FakeStatement {
         .filter((row) => row.user_id === user_id && row.scheduled_date >= start_date && row.scheduled_date <= end_date)
         .filter((row) => {
           const workout = this.db.fitness_workouts.get(Number(row.workout_id));
-          return workout?.user_id === row.user_id && !workout.archived_at;
+          return workout?.user_id === row.user_id;
         })
         .map((row) => join_scheduled_fitness_workout(this.db, row))
         .sort((left, right) => String(left.scheduled_date).localeCompare(String(right.scheduled_date)) || String(left.start_time).localeCompare(String(right.start_time)) || Number(left.id) - Number(right.id));
@@ -1295,7 +1376,8 @@ class FakeStatement {
     if (normalized.includes('from fitness_workouts')) {
       const [user_id] = this.values;
       const rows = [...this.db.fitness_workouts.values()]
-        .filter((workout) => workout.user_id === user_id && !workout.archived_at)
+        .filter((workout) => workout.user_id === user_id)
+        .filter((workout) => !normalized.includes('archived_at is null') || !workout.archived_at)
         .sort((left, right) => String(left.name).localeCompare(String(right.name)) || String(left.created_at).localeCompare(String(right.created_at)));
       return { results: rows };
     }
