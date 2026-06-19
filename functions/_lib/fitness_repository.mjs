@@ -3,9 +3,10 @@ import { record_sync_change } from './sync_repository.mjs';
 
 const EXERCISE_FIELDS = `
   id, user_id, name, normalized_name, is_default,
-  show_reps, show_duration, show_distance, show_sets,
+  show_reps, show_duration, show_distance, show_sets, show_delta,
   default_reps, default_duration_seconds, default_distance_value,
   default_distance_unit, default_sets,
+  default_reps_delta, default_duration_delta_seconds, default_distance_delta_value,
   created_at, updated_at
 `;
 const WORKOUT_FIELDS = 'id, user_id, name, notes, archived_at, created_at, updated_at';
@@ -33,11 +34,20 @@ const EXERCISE_CONFIG_COLUMN_DEFINITIONS = [
   ['show_duration', 'INTEGER NOT NULL DEFAULT 0'],
   ['show_distance', 'INTEGER NOT NULL DEFAULT 0'],
   ['show_sets', 'INTEGER NOT NULL DEFAULT 0'],
+  ['show_delta', 'INTEGER NOT NULL DEFAULT 0'],
   ['default_reps', 'INTEGER'],
   ['default_duration_seconds', 'INTEGER'],
   ['default_distance_value', 'REAL'],
   ['default_distance_unit', "TEXT NOT NULL DEFAULT 'km'"],
   ['default_sets', 'INTEGER NOT NULL DEFAULT 1'],
+  ['default_reps_delta', 'INTEGER'],
+  ['default_duration_delta_seconds', 'INTEGER'],
+  ['default_distance_delta_value', 'REAL'],
+];
+const WORKOUT_ITEM_DELTA_COLUMN_DEFINITIONS = [
+  ['reps_delta', 'INTEGER'],
+  ['duration_delta_seconds', 'INTEGER'],
+  ['distance_delta_value', 'REAL'],
 ];
 
 function now_iso(now = new Date()) {
@@ -168,6 +178,20 @@ function validate_default_distance_value(value) {
   return number;
 }
 
+function validate_optional_integer_delta(value, label) {
+  if (value === undefined || value === null || value === '') return null;
+  const number = Number(value);
+  if (!Number.isInteger(number)) throw new Error(`${label} must be an integer.`);
+  return number;
+}
+
+function validate_optional_number_delta(value, label) {
+  if (value === undefined || value === null || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error(`${label} must be a finite number.`);
+  return number;
+}
+
 function validate_default_distance_unit(value = 'km') {
   const unit = String(value || 'km').trim();
   if (!VALID_DISTANCE_UNITS.has(unit)) throw new Error('default_distance_unit must be km, mi, or m.');
@@ -179,6 +203,7 @@ export function normalize_exercise_config(input = {}) {
   const show_duration = normalize_flag(input.show_duration);
   const show_distance = normalize_flag(input.show_distance);
   const show_sets = normalize_flag(input.show_sets);
+  const show_delta = normalize_flag(input.show_delta);
   if (!show_reps && !show_duration && !show_distance) {
     throw new Error('Exercise must enable reps, duration, or distance.');
   }
@@ -188,21 +213,34 @@ export function normalize_exercise_config(input = {}) {
   const default_distance_value = validate_default_distance_value(input.default_distance_value);
   const default_distance_unit = validate_default_distance_unit(input.default_distance_unit);
   const default_sets = validate_positive_sets(input.default_sets);
+  const default_reps_delta = validate_optional_integer_delta(input.default_reps_delta, 'default_reps_delta');
+  const default_duration_delta_seconds = validate_optional_integer_delta(input.default_duration_delta_seconds, 'default_duration_delta_seconds');
+  const default_distance_delta_value = validate_optional_number_delta(input.default_distance_delta_value, 'default_distance_delta_value');
 
   if (default_reps !== null && !show_reps) throw new Error('default_reps requires show_reps.');
   if (default_duration_seconds !== null && !show_duration) throw new Error('default_duration_seconds requires show_duration.');
   if (default_distance_value !== null && !show_distance) throw new Error('default_distance_value requires show_distance.');
+  if (default_reps_delta !== null && !show_delta) throw new Error('default_reps_delta requires show_delta.');
+  if (default_duration_delta_seconds !== null && !show_delta) throw new Error('default_duration_delta_seconds requires show_delta.');
+  if (default_distance_delta_value !== null && !show_delta) throw new Error('default_distance_delta_value requires show_delta.');
+  if (default_reps_delta !== null && !show_reps) throw new Error('default_reps_delta requires show_reps.');
+  if (default_duration_delta_seconds !== null && !show_duration) throw new Error('default_duration_delta_seconds requires show_duration.');
+  if (default_distance_delta_value !== null && !show_distance) throw new Error('default_distance_delta_value requires show_distance.');
 
   return {
     show_reps,
     show_duration,
     show_distance,
     show_sets,
+    show_delta,
     default_reps,
     default_duration_seconds,
     default_distance_value,
     default_distance_unit,
     default_sets: show_sets ? default_sets : 1,
+    default_reps_delta: show_delta && show_reps ? default_reps_delta : null,
+    default_duration_delta_seconds: show_delta && show_duration ? default_duration_delta_seconds : null,
+    default_distance_delta_value: show_delta && show_distance ? default_distance_delta_value : null,
   };
 }
 
@@ -308,6 +346,20 @@ function format_distance_target(item) {
   return `${format_decimal(value)} ${unit}`.trim();
 }
 
+function format_signed_number(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return '0';
+  return `${number > 0 ? '+' : ''}${format_decimal(number)}`;
+}
+
+export function format_signed_duration_delta(seconds) {
+  const total = Number(seconds);
+  if (!Number.isInteger(total)) throw new Error('duration_delta_seconds must be an integer.');
+  if (total === 0) return '0:00';
+  const sign = total > 0 ? '+' : '-';
+  return `${sign}${format_duration_seconds(Math.abs(total))}`;
+}
+
 function item_target_text(item, { reps_suffix = false } = {}) {
   const duration = optional_number(item?.duration_seconds) !== null
     ? format_duration_seconds(item.duration_seconds)
@@ -322,29 +374,73 @@ function item_target_text(item, { reps_suffix = false } = {}) {
   return endurance_target;
 }
 
-export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
+function delta_fields(item) {
+  const fields = [];
+  if (optional_number(item?.reps) !== null && optional_number(item?.reps_delta) !== null && Number(item.reps_delta) !== 0) fields.push('reps');
+  if (optional_number(item?.duration_seconds) !== null && optional_number(item?.duration_delta_seconds) !== null && Number(item.duration_delta_seconds) !== 0) fields.push('duration');
+  if (optional_number(item?.distance_value) !== null && optional_number(item?.distance_delta_value) !== null && Number(item.distance_delta_value) !== 0) fields.push('distance');
+  return fields;
+}
+
+function item_has_delta(item) {
+  return delta_fields(item).length > 0;
+}
+
+function effective_item_at(item, index) {
+  return {
+    ...item,
+    reps: optional_number(item?.reps) === null ? item?.reps : Number(item.reps) + (index * Number(item.reps_delta || 0)),
+    duration_seconds: optional_number(item?.duration_seconds) === null ? item?.duration_seconds : Number(item.duration_seconds) + (index * Number(item.duration_delta_seconds || 0)),
+    distance_value: optional_number(item?.distance_value) === null ? item?.distance_value : Number(item.distance_value) + (index * Number(item.distance_delta_value || 0)),
+  };
+}
+
+function compact_delta_text(item) {
+  const fields = delta_fields(item);
+  if (!fields.length) return '';
+  const parts = fields.map((field) => {
+    if (field === 'reps') return { label: 'reps', text: format_signed_number(item.reps_delta) };
+    if (field === 'duration') return { label: 'time', text: format_signed_duration_delta(item.duration_delta_seconds) };
+    return { label: 'distance', text: `${format_signed_number(item.distance_delta_value)} ${item.distance_unit || ''}`.trim() };
+  });
+  if (parts.length === 1) return `Δ ${parts[0].text}/set`;
+  return `Δ ${parts.map((part) => `${part.label} ${part.text}/set`).join(', ')}`;
+}
+
+function item_target_text_with_delta(item, { reps_suffix = false, repeat_count = 1 } = {}) {
+  const count = Number(repeat_count || 1);
+  if (!item_has_delta(item)) return item_target_text(item, { reps_suffix });
+  if (count > 1 && count <= 6) {
+    return Array.from({ length: count }, (_, index) => item_target_text(effective_item_at(item, index), { reps_suffix })).join(' → ');
+  }
+  return `${item_target_text(item, { reps_suffix })}, ${compact_delta_text(item)}`;
+}
+
+export function format_workout_item_target(item, { show_sets = false, reps_suffix = false, repeat_count = 1 } = {}) {
   if (!item) return '';
   const exercise_name = item.exercise_name || item.name || 'Exercise';
-  const target = item_target_text(item, { reps_suffix });
+  const delta_count = Number(repeat_count || 1) > 1 ? Number(repeat_count || 1) : Number(item.sets || 1);
+  const target = item_target_text_with_delta(item, { reps_suffix, repeat_count: delta_count });
   const sets = Number(item.sets || 1);
-  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise_name}`;
+  if (show_sets && sets > 1 && !item_has_delta(item)) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise_name}`;
   return `${target} ${exercise_name}`;
 }
 
-export function format_single_block_summary(block) {
+export function format_single_block_summary(block, { repeat_count = 1 } = {}) {
   const item = (block?.items || [])[0];
   if (!item) return '';
   const exercise_name = item.exercise_name || item.name || block?.name || 'Exercise';
   const sets = Number(item.sets || 1);
-  const target = item_target_text(item, { reps_suffix: true });
-  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} × ` : '';
+  const delta_count = Number(repeat_count || 1) > 1 ? Number(repeat_count || 1) : sets;
+  const target = item_target_text_with_delta(item, { reps_suffix: true, repeat_count: delta_count });
+  const set_prefix = sets > 1 && !item_has_delta(item) ? `${sets} ${plural(sets, 'set')} × ` : '';
   return `${exercise_name} — ${set_prefix}${target}`;
 }
 
 function format_exercise_list_lines(items = [], repeat_count = 1) {
   return [
     exercise_list_heading(repeat_count),
-    ...(items || []).map((item) => format_single_block_summary({ items: [item] })).filter(Boolean),
+    ...(items || []).map((item) => format_single_block_summary({ items: [item] }, { repeat_count })).filter(Boolean),
   ];
 }
 
@@ -394,7 +490,10 @@ export function format_workout_block_summary_lines(block, state = { depth: 0, vi
   }
   const lines = [`${block.repeat_count} ${plural(block.repeat_count, 'round')} of ${name}`];
   for (const item of block.items || []) {
-    lines.push(format_workout_item_target(item, { show_sets: Number(item.sets || 1) > 1 }));
+    lines.push(format_workout_item_target(item, {
+      show_sets: Number(item.sets || 1) > 1,
+      repeat_count: block.repeat_count || 1,
+    }));
   }
   return lines;
 }
@@ -453,11 +552,15 @@ function normalize_exercise(row) {
     show_duration: Boolean(Number(row.show_duration || 0)),
     show_distance: Boolean(Number(row.show_distance || 0)),
     show_sets: Boolean(Number(row.show_sets || 0)),
+    show_delta: Boolean(Number(row.show_delta || 0)),
     default_reps: row.default_reps === null || row.default_reps === undefined ? null : Number(row.default_reps),
     default_duration_seconds: row.default_duration_seconds === null || row.default_duration_seconds === undefined ? null : Number(row.default_duration_seconds),
     default_distance_value: row.default_distance_value === null || row.default_distance_value === undefined ? null : Number(row.default_distance_value),
     default_distance_unit: row.default_distance_unit || 'km',
     default_sets: Number(row.default_sets || 1),
+    default_reps_delta: row.default_reps_delta === null || row.default_reps_delta === undefined ? null : Number(row.default_reps_delta),
+    default_duration_delta_seconds: row.default_duration_delta_seconds === null || row.default_duration_delta_seconds === undefined ? null : Number(row.default_duration_delta_seconds),
+    default_distance_delta_value: row.default_distance_delta_value === null || row.default_distance_delta_value === undefined ? null : Number(row.default_distance_delta_value),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -477,6 +580,9 @@ function normalize_workout_item(row) {
     duration_seconds: row.duration_seconds === null || row.duration_seconds === undefined ? null : Number(row.duration_seconds),
     distance_value: row.distance_value === null || row.distance_value === undefined ? null : Number(row.distance_value),
     distance_unit: row.distance_unit || null,
+    reps_delta: row.reps_delta === null || row.reps_delta === undefined ? null : Number(row.reps_delta),
+    duration_delta_seconds: row.duration_delta_seconds === null || row.duration_delta_seconds === undefined ? null : Number(row.duration_delta_seconds),
+    distance_delta_value: row.distance_delta_value === null || row.distance_delta_value === undefined ? null : Number(row.distance_delta_value),
     sets: Number(row.sets || 1),
     notes: row.notes || null,
     created_at: row.created_at,
@@ -582,6 +688,21 @@ export async function ensure_fitness_exercise_config_schema(db) {
   }
 }
 
+export async function ensure_fitness_workout_item_delta_schema(db) {
+  const result = await db.prepare('PRAGMA table_info(fitness_workout_block_items)').all();
+  const columns = new Set((result.results || []).map((row) => String(row.name || '').toLowerCase()).filter(Boolean));
+  for (const [column, definition] of WORKOUT_ITEM_DELTA_COLUMN_DEFINITIONS) {
+    if (columns.has(column)) continue;
+    try {
+      await db.prepare(`ALTER TABLE fitness_workout_block_items ADD COLUMN ${column} ${definition}`).run();
+      columns.add(column);
+    } catch (error) {
+      if (!duplicate_column_error(error)) throw error;
+      columns.add(column);
+    }
+  }
+}
+
 export async function list_fitness_exercises(db, user_id) {
   await ensure_fitness_exercise_config_schema(db);
   const result = await db.prepare(`
@@ -630,23 +751,31 @@ export async function create_fitness_exercise(db, user_id, input, now = new Date
           show_duration = ?2,
           show_distance = ?3,
           show_sets = ?4,
-          default_reps = ?5,
-          default_duration_seconds = ?6,
-          default_distance_value = ?7,
-          default_distance_unit = ?8,
-          default_sets = ?9,
-          updated_at = ?10
-      WHERE user_id = ?11 AND id = ?12
+          show_delta = ?5,
+          default_reps = ?6,
+          default_duration_seconds = ?7,
+          default_distance_value = ?8,
+          default_distance_unit = ?9,
+          default_sets = ?10,
+          default_reps_delta = ?11,
+          default_duration_delta_seconds = ?12,
+          default_distance_delta_value = ?13,
+          updated_at = ?14
+      WHERE user_id = ?15 AND id = ?16
     `).bind(
       config.show_reps,
       config.show_duration,
       config.show_distance,
       config.show_sets,
+      config.show_delta,
       config.default_reps,
       config.default_duration_seconds,
       config.default_distance_value,
       config.default_distance_unit,
       config.default_sets,
+      config.default_reps_delta,
+      config.default_duration_delta_seconds,
+      config.default_distance_delta_value,
       timestamp,
       user_id,
       current.id,
@@ -668,12 +797,13 @@ export async function create_fitness_exercise(db, user_id, input, now = new Date
     const result = await db.prepare(`
       INSERT INTO fitness_exercises (
         user_id, name, normalized_name, is_default,
-        show_reps, show_duration, show_distance, show_sets,
+        show_reps, show_duration, show_distance, show_sets, show_delta,
         default_reps, default_duration_seconds, default_distance_value,
         default_distance_unit, default_sets,
+        default_reps_delta, default_duration_delta_seconds, default_distance_delta_value,
         created_at, updated_at
       )
-      VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+      VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
     `).bind(
       user_id,
       name,
@@ -682,11 +812,15 @@ export async function create_fitness_exercise(db, user_id, input, now = new Date
       config.show_duration,
       config.show_distance,
       config.show_sets,
+      config.show_delta,
       config.default_reps,
       config.default_duration_seconds,
       config.default_distance_value,
       config.default_distance_unit,
       config.default_sets,
+      config.default_reps_delta,
+      config.default_duration_delta_seconds,
+      config.default_distance_delta_value,
       timestamp,
       timestamp,
     ).run();
@@ -730,13 +864,17 @@ export async function update_fitness_exercise(db, user_id, exercise_id, input, n
         show_duration = ?4,
         show_distance = ?5,
         show_sets = ?6,
-        default_reps = ?7,
-        default_duration_seconds = ?8,
-        default_distance_value = ?9,
-        default_distance_unit = ?10,
-        default_sets = ?11,
-        updated_at = ?12
-    WHERE user_id = ?13 AND id = ?14
+        show_delta = ?7,
+        default_reps = ?8,
+        default_duration_seconds = ?9,
+        default_distance_value = ?10,
+        default_distance_unit = ?11,
+        default_sets = ?12,
+        default_reps_delta = ?13,
+        default_duration_delta_seconds = ?14,
+        default_distance_delta_value = ?15,
+        updated_at = ?16
+    WHERE user_id = ?17 AND id = ?18
   `).bind(
     name,
     normalized_name,
@@ -744,11 +882,15 @@ export async function update_fitness_exercise(db, user_id, exercise_id, input, n
     config.show_duration,
     config.show_distance,
     config.show_sets,
+    config.show_delta,
     config.default_reps,
     config.default_duration_seconds,
     config.default_distance_value,
     config.default_distance_unit,
     config.default_sets,
+    config.default_reps_delta,
+    config.default_duration_delta_seconds,
+    config.default_distance_delta_value,
     timestamp,
     user_id,
     Number(exercise_id),
@@ -886,7 +1028,24 @@ export async function assert_workout_reference_allowed(db, user_id, {
   return normalize_workout(referenced, []);
 }
 
-async function normalize_workout_item_input(db, user_id, row, { round_number, position }) {
+function validate_effective_delta_target(base_value, delta_value, repeat_count, label) {
+  if (base_value === null || base_value === undefined || delta_value === null || delta_value === undefined || Number(delta_value) === 0) return;
+  const count = Number(repeat_count || 1);
+  for (let index = 0; index < count; index += 1) {
+    const effective = Number(base_value) + (index * Number(delta_value));
+    if (!Number.isFinite(effective) || effective <= 0) {
+      throw new Error(`${label} delta makes an effective target non-positive.`);
+    }
+  }
+}
+
+function validate_effective_item_delta_targets(item, repeat_count) {
+  validate_effective_delta_target(item.reps, item.reps_delta, repeat_count, 'reps');
+  validate_effective_delta_target(item.duration_seconds, item.duration_delta_seconds, repeat_count, 'duration');
+  validate_effective_delta_target(item.distance_value, item.distance_delta_value, repeat_count, 'distance');
+}
+
+async function normalize_workout_item_input(db, user_id, row, { round_number, position, delta_repeat_count = null }) {
   const exercise_id = validate_positive_integer(row?.exercise_id, 'exercise_id');
   const exercise = await get_fitness_exercise(db, user_id, exercise_id);
   if (!exercise) throw new Error('Every item must reference an existing exercise.');
@@ -897,8 +1056,19 @@ async function normalize_workout_item_input(db, user_id, row, { round_number, po
   if (reps === null && duration_seconds === null && distance_value === null) {
     throw new Error('Every item must include reps, duration_seconds, or distance_value.');
   }
-
-  return {
+  const reps_delta = exercise.show_delta && exercise.show_reps ? validate_optional_integer_delta(row?.reps_delta, 'reps_delta') : null;
+  const duration_delta_seconds = exercise.show_delta && exercise.show_duration
+    ? validate_optional_integer_delta(row?.duration_delta_seconds, 'duration_delta_seconds')
+    : null;
+  const distance_delta_value = exercise.show_delta && exercise.show_distance
+    ? validate_optional_number_delta(row?.distance_delta_value, 'distance_delta_value')
+    : null;
+  if (reps_delta !== null && reps === null) throw new Error('reps_delta requires reps.');
+  if (duration_delta_seconds !== null && duration_seconds === null) throw new Error('duration_delta_seconds requires duration_seconds.');
+  if (distance_delta_value !== null && distance_value === null) throw new Error('distance_delta_value requires distance_value.');
+  const sets = exercise.show_sets ? validate_positive_sets(row?.sets) : 1;
+  const effective_repeat_count = Number(delta_repeat_count || 0) > 1 ? Number(delta_repeat_count) : sets;
+  const item = {
     round_number,
     position,
     exercise_id,
@@ -907,18 +1077,25 @@ async function normalize_workout_item_input(db, user_id, row, { round_number, po
     duration_seconds,
     distance_value,
     distance_unit,
-    sets: exercise.show_sets ? validate_positive_sets(row?.sets) : 1,
+    reps_delta,
+    duration_delta_seconds,
+    distance_delta_value,
+    sets,
     notes: clean_optional_text(row?.notes, 'Exercise item notes'),
   };
+  validate_effective_item_delta_targets(item, effective_repeat_count);
+
+  return item;
 }
 
-async function normalize_item_sequence(db, user_id, items, { round_number }) {
+async function normalize_item_sequence(db, user_id, items, { round_number, delta_repeat_count = null }) {
   if (!Array.isArray(items) || !items.length) throw new Error('Each block sequence must include at least one item.');
   const normalized = [];
   for (const [index, row] of items.entries()) {
     normalized.push(await normalize_workout_item_input(db, user_id, row, {
       round_number,
       position: index + 1,
+      delta_repeat_count,
     }));
   }
   return normalized;
@@ -1000,7 +1177,10 @@ export async function validate_block_arrays(db, user_id, blocks, { workout_id = 
       if (items.some((item) => item?.round_number !== undefined && Number(item.round_number) !== 1)) {
         throw new Error('Repeat groups only accept items for round 1.');
       }
-      const normalized_items = await normalize_item_sequence(db, user_id, items, { round_number: 1 });
+      const normalized_items = await normalize_item_sequence(db, user_id, items, {
+        round_number: 1,
+        delta_repeat_count: repeat_count,
+      });
       normalized_blocks.push({
         position,
         block_type,
@@ -1094,6 +1274,7 @@ async function resolve_workout_blocks(db, user_id, blocks, { depth = 0, visited 
 }
 
 async function workout_blocks_for_workouts(db, workout_ids, { user_id = null, depth = 0, visited = new Set() } = {}) {
+  await ensure_fitness_workout_item_delta_schema(db);
   const ids = [...new Set((workout_ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
   if (!ids.length) return new Map();
   const placeholders = ids.map((_, index) => `?${index + 1}`).join(', ');
@@ -1109,6 +1290,7 @@ async function workout_blocks_for_workouts(db, workout_ids, { user_id = null, de
   const item_result = await db.prepare(`
     SELECT i.id, i.block_id, b.workout_id, i.round_number, i.position, i.exercise_id,
            i.reps, i.duration_seconds, i.distance_value, i.distance_unit,
+           i.reps_delta, i.duration_delta_seconds, i.distance_delta_value,
            i.sets, i.notes, i.created_at, i.updated_at,
            e.name AS exercise_name
     FROM fitness_workout_block_items i
@@ -1330,6 +1512,9 @@ function clone_item_template(item) {
     duration_seconds: item.duration_seconds === null || item.duration_seconds === undefined ? null : Number(item.duration_seconds),
     distance_value: item.distance_value === null || item.distance_value === undefined ? null : Number(item.distance_value),
     distance_unit: item.distance_unit || null,
+    reps_delta: item.reps_delta === null || item.reps_delta === undefined ? null : Number(item.reps_delta),
+    duration_delta_seconds: item.duration_delta_seconds === null || item.duration_delta_seconds === undefined ? null : Number(item.duration_delta_seconds),
+    distance_delta_value: item.distance_delta_value === null || item.distance_delta_value === undefined ? null : Number(item.distance_delta_value),
     sets: Number(item.sets || 1),
     notes: item.notes || null,
   };
@@ -1401,6 +1586,7 @@ export async function resolve_workout_to_standalone_block_templates(db, user_id,
 }
 
 async function insert_workout_block_template(db, workout_id, position, template, timestamp) {
+  await ensure_fitness_workout_item_delta_schema(db);
   const result = await db.prepare(`
     INSERT INTO fitness_workout_blocks (
       workout_id, position, block_type, name, repeat_count, variation_mode,
@@ -1424,9 +1610,10 @@ async function insert_workout_block_template(db, workout_id, position, template,
     await db.prepare(`
       INSERT INTO fitness_workout_block_items (
         block_id, round_number, position, exercise_id, reps, duration_seconds,
-        distance_value, distance_unit, sets, notes, created_at, updated_at
+        distance_value, distance_unit, reps_delta, duration_delta_seconds,
+        distance_delta_value, sets, notes, created_at, updated_at
       )
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
     `).bind(
       block_id,
       item.round_number,
@@ -1436,6 +1623,9 @@ async function insert_workout_block_template(db, workout_id, position, template,
       item.duration_seconds,
       item.distance_value,
       item.distance_unit,
+      item.reps_delta,
+      item.duration_delta_seconds,
+      item.distance_delta_value,
       item.sets,
       item.notes,
       timestamp,

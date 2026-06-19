@@ -102,12 +102,43 @@ export function format_duration_seconds(seconds) {
   return `${Math.floor(total / 60)}:${pad2(total % 60)}`;
 }
 
+function parse_zero_duration_input(value) {
+  const raw = String(value ?? '').trim();
+  if (/^0+(?::00)?$/.test(raw)) return 0;
+  if (/^0+\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes)$/i.test(raw)) return 0;
+  return parse_duration_input(raw);
+}
+
+export function parse_signed_duration_delta(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) throw new Error('Duration delta is required.');
+  const match = raw.match(/^([+-])?\s*(.+)$/);
+  const sign = match?.[1] === '-' ? -1 : 1;
+  const body = match?.[2] || raw;
+  return sign * parse_zero_duration_input(body);
+}
+
+export function format_signed_duration_delta(seconds) {
+  const total = Number(seconds);
+  if (!Number.isInteger(total)) throw new Error('Duration delta seconds must be an integer.');
+  if (total === 0) return '0:00';
+  const sign = total > 0 ? '+' : '-';
+  return `${sign}${format_duration_seconds(Math.abs(total))}`;
+}
+
+function duration_text_input_attrs() {
+  return 'type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"';
+}
+
 function default_item({
   sets = 1,
   reps_text = '',
   duration_text = '',
   distance_value_text = '',
   distance_unit = DEFAULT_DISTANCE_UNIT,
+  reps_delta_text = '',
+  duration_delta_text = '',
+  distance_delta_value_text = '',
 } = {}) {
   return {
     item_id: next_item_id(),
@@ -117,6 +148,9 @@ function default_item({
     duration_text,
     distance_value_text,
     distance_unit,
+    reps_delta_text,
+    duration_delta_text,
+    distance_delta_value_text,
     sets,
   };
 }
@@ -129,6 +163,9 @@ function clone_item(item) {
       duration_text: item?.duration_text ?? (item?.duration_seconds ? format_duration_seconds(item.duration_seconds) : ''),
       distance_value_text: item?.distance_value_text ?? (item?.distance_value ? String(item.distance_value) : ''),
       distance_unit: item?.distance_unit || DEFAULT_DISTANCE_UNIT,
+      reps_delta_text: item?.reps_delta_text ?? (item?.reps_delta || item?.reps_delta === 0 ? String(item.reps_delta) : ''),
+      duration_delta_text: item?.duration_delta_text ?? (item?.duration_delta_seconds || item?.duration_delta_seconds === 0 ? format_signed_duration_delta(item.duration_delta_seconds) : ''),
+      distance_delta_value_text: item?.distance_delta_value_text ?? (item?.distance_delta_value || item?.distance_delta_value === 0 ? String(item.distance_delta_value) : ''),
     }),
     exercise_id: item?.exercise_id || '',
     previous_exercise_id: item?.exercise_id || '',
@@ -262,11 +299,27 @@ export function apply_exercise_defaults_to_item(item, exercise, { preserve_value
   } else {
     item.reps_text = '';
   }
+  if (exercise.show_delta && exercise.show_reps) {
+    if (!preserve_values || is_blank(item.reps_delta_text)) {
+      item.reps_delta_text = exercise.default_reps_delta || exercise.default_reps_delta === 0 ? String(exercise.default_reps_delta) : '';
+    }
+  } else {
+    item.reps_delta_text = '';
+  }
 
   if (exercise.show_duration) {
     if (!preserve_values || is_blank(item.duration_text)) item.duration_text = default_duration_text(exercise);
   } else {
     item.duration_text = '';
+  }
+  if (exercise.show_delta && exercise.show_duration) {
+    if (!preserve_values || is_blank(item.duration_delta_text)) {
+      item.duration_delta_text = exercise.default_duration_delta_seconds || exercise.default_duration_delta_seconds === 0
+        ? format_signed_duration_delta(exercise.default_duration_delta_seconds)
+        : '';
+    }
+  } else {
+    item.duration_delta_text = '';
   }
 
   if (exercise.show_distance) {
@@ -279,6 +332,15 @@ export function apply_exercise_defaults_to_item(item, exercise, { preserve_value
   } else {
     item.distance_value_text = '';
     item.distance_unit = exercise.default_distance_unit || DEFAULT_DISTANCE_UNIT;
+  }
+  if (exercise.show_delta && exercise.show_distance) {
+    if (!preserve_values || is_blank(item.distance_delta_value_text)) {
+      item.distance_delta_value_text = exercise.default_distance_delta_value || exercise.default_distance_delta_value === 0
+        ? String(exercise.default_distance_delta_value)
+        : '';
+    }
+  } else {
+    item.distance_delta_value_text = '';
   }
 
   if (exercise.show_sets) {
@@ -417,6 +479,14 @@ export function item_target_validation_message(item, exercise = null) {
   return item_has_target_input(item, exercise) ? '' : 'Add reps, duration, or distance.';
 }
 
+function enabled_target_count(exercise) {
+  return ['show_reps', 'show_duration', 'show_distance'].filter((field) => Boolean(exercise?.[field])).length;
+}
+
+function delta_label(exercise, label) {
+  return enabled_target_count(exercise) > 1 ? `Δ ${label}` : 'Δ';
+}
+
 function render_target_fields(exercise, item) {
   if (!exercise) return '';
   const fields = [];
@@ -426,13 +496,27 @@ function render_target_fields(exercise, item) {
         <input data-fitness-item-field="reps_text" type="number" min="1" step="1" value="${escape_html(item.reps_text)}" placeholder="reps, e.g. 25">
       </label>
     `);
+    if (exercise.show_delta) {
+      fields.push(`
+        <label>${delta_label(exercise, 'reps')}
+          <input data-fitness-item-field="reps_delta_text" type="number" step="1" value="${escape_html(item.reps_delta_text)}" placeholder="-5">
+        </label>
+      `);
+    }
   }
   if (exercise.show_duration) {
     fields.push(`
       <label>Duration
-        <input data-fitness-item-field="duration_text" inputmode="numeric" value="${escape_html(item.duration_text)}" placeholder="time, e.g. 5:00">
+        <input data-fitness-item-field="duration_text" ${duration_text_input_attrs()} value="${escape_html(item.duration_text)}" placeholder="9:00, 9m, 90s">
       </label>
     `);
+    if (exercise.show_delta) {
+      fields.push(`
+        <label>${delta_label(exercise, 'time')}
+          <input data-fitness-item-field="duration_delta_text" ${duration_text_input_attrs()} value="${escape_html(item.duration_delta_text)}" placeholder="-3:00">
+        </label>
+      `);
+    }
   }
   if (exercise.show_distance) {
     fields.push(`
@@ -447,6 +531,13 @@ function render_target_fields(exercise, item) {
         </select>
       </label>
     `);
+    if (exercise.show_delta) {
+      fields.push(`
+        <label>${delta_label(exercise, 'distance')}
+          <input data-fitness-item-field="distance_delta_value_text" type="number" step="any" value="${escape_html(item.distance_delta_value_text)}" placeholder="0.5">
+        </label>
+      `);
+    }
   }
   if (exercise.show_sets) {
     fields.push(`
@@ -748,11 +839,32 @@ function optional_duration_seconds(value) {
   return raw ? parse_duration_input(raw) : null;
 }
 
+function optional_integer_delta(value, label) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const number = Number(raw);
+  if (!Number.isInteger(number)) throw new Error(`${label} must be an integer.`);
+  return number;
+}
+
+function optional_duration_delta_seconds(value) {
+  const raw = String(value ?? '').trim();
+  return raw ? parse_signed_duration_delta(raw) : null;
+}
+
 function optional_distance_value(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return null;
   const number = Number(raw);
   if (!Number.isFinite(number) || number <= 0) throw new Error('Distance must be a positive number.');
+  return number;
+}
+
+function optional_distance_delta_value(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const number = Number(raw);
+  if (!Number.isFinite(number)) throw new Error('Distance delta must be a finite number.');
   return number;
 }
 
@@ -769,7 +881,7 @@ function exercise_list_sets_value(value) {
 }
 
 function normalize_distance_unit(value) {
-  const unit = String(value || 'mi').trim();
+  const unit = String(value || DEFAULT_DISTANCE_UNIT).trim();
   if (!VALID_DISTANCE_UNITS.has(unit)) throw new Error('Distance unit must be mi, km, or m.');
   return unit;
 }
@@ -786,6 +898,18 @@ function preview_item(store, item) {
   if (reps === null && duration_seconds === null && distance_value === null) {
     throw new Error('Each exercise item needs reps, duration, or distance.');
   }
+  const reps_delta = selected_exercise.show_delta && selected_exercise.show_reps
+    ? optional_integer_delta(item.reps_delta_text ?? item.reps_delta, 'Reps delta')
+    : null;
+  const duration_delta_seconds = selected_exercise.show_delta && selected_exercise.show_duration
+    ? optional_duration_delta_seconds(item.duration_delta_text ?? item.duration_delta_seconds)
+    : null;
+  const distance_delta_value = selected_exercise.show_delta && selected_exercise.show_distance
+    ? optional_distance_delta_value(item.distance_delta_value_text ?? item.distance_delta_value)
+    : null;
+  if (reps_delta !== null && reps === null) throw new Error('Reps delta requires reps.');
+  if (duration_delta_seconds !== null && duration_seconds === null) throw new Error('Duration delta requires duration.');
+  if (distance_delta_value !== null && distance_value === null) throw new Error('Distance delta requires distance.');
   return {
     exercise_id: Number(item.exercise_id),
     exercise_name: item.exercise_name || selected_exercise.name || exercise_name(store, item.exercise_id),
@@ -793,6 +917,9 @@ function preview_item(store, item) {
     duration_seconds,
     distance_value,
     distance_unit,
+    reps_delta,
+    duration_delta_seconds,
+    distance_delta_value,
     sets: selected_exercise.show_sets ? required_positive_integer(item.sets, 'Sets', 1) : 1,
   };
 }
@@ -801,6 +928,12 @@ function format_decimal(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return '';
   return Number.isInteger(number) ? String(number) : String(number).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
+function format_signed_number_delta(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return '0';
+  return `${number > 0 ? '+' : ''}${format_decimal(number)}`;
 }
 
 function format_distance_target(item) {
@@ -827,27 +960,106 @@ function item_target_text(item, { reps_suffix = false } = {}) {
   return endurance_target;
 }
 
-export function format_workout_item_target(item, { show_sets = false, reps_suffix = false } = {}) {
+function delta_fields(item) {
+  const fields = [];
+  if (item.reps !== null && item.reps !== undefined && item.reps !== '' && item.reps_delta !== null && item.reps_delta !== undefined && Number(item.reps_delta) !== 0) fields.push('reps');
+  if (item.duration_seconds !== null && item.duration_seconds !== undefined && item.duration_seconds !== '' && item.duration_delta_seconds !== null && item.duration_delta_seconds !== undefined && Number(item.duration_delta_seconds) !== 0) fields.push('duration');
+  if (item.distance_value !== null && item.distance_value !== undefined && item.distance_value !== '' && item.distance_delta_value !== null && item.distance_delta_value !== undefined && Number(item.distance_delta_value) !== 0) fields.push('distance');
+  return fields;
+}
+
+function item_has_delta(item) {
+  return delta_fields(item).length > 0;
+}
+
+function effective_item_at(item, index) {
+  return {
+    ...item,
+    reps: item.reps === null || item.reps === undefined || item.reps === '' ? item.reps : Number(item.reps) + (index * Number(item.reps_delta || 0)),
+    duration_seconds: item.duration_seconds === null || item.duration_seconds === undefined || item.duration_seconds === '' ? item.duration_seconds : Number(item.duration_seconds) + (index * Number(item.duration_delta_seconds || 0)),
+    distance_value: item.distance_value === null || item.distance_value === undefined || item.distance_value === '' ? item.distance_value : Number(item.distance_value) + (index * Number(item.distance_delta_value || 0)),
+  };
+}
+
+function compact_delta_text(item) {
+  const fields = delta_fields(item);
+  if (!fields.length) return '';
+  const parts = fields.map((field) => {
+    if (field === 'reps') return { label: 'reps', text: format_signed_number_delta(item.reps_delta) };
+    if (field === 'duration') return { label: 'time', text: format_signed_duration_delta(item.duration_delta_seconds) };
+    return { label: 'distance', text: `${format_signed_number_delta(item.distance_delta_value)} ${item.distance_unit || ''}`.trim() };
+  });
+  if (parts.length === 1) return `Δ ${parts[0].text}/set`;
+  return `Δ ${parts.map((part) => `${part.label} ${part.text}/set`).join(', ')}`;
+}
+
+function item_target_text_with_delta(item, { reps_suffix = false, repeat_count = 1 } = {}) {
+  const count = normalize_count(repeat_count, 1);
+  if (!item_has_delta(item)) return item_target_text(item, { reps_suffix });
+  if (count > 1 && count <= 6) {
+    return Array.from({ length: count }, (_, index) => item_target_text(effective_item_at(item, index), { reps_suffix })).join(' → ');
+  }
+  return `${item_target_text(item, { reps_suffix })}, ${compact_delta_text(item)}`;
+}
+
+function validate_effective_delta_target(base_value, delta_value, repeat_count, label) {
+  if (base_value === null || base_value === undefined || delta_value === null || delta_value === undefined || Number(delta_value) === 0) return;
+  const count = normalize_count(repeat_count, 1);
+  for (let index = 0; index < count; index += 1) {
+    const effective = Number(base_value) + (index * Number(delta_value));
+    if (!Number.isFinite(effective) || effective <= 0) throw new Error(`${label} delta makes an effective target non-positive.`);
+  }
+}
+
+function validate_effective_item_delta_targets(item, repeat_count) {
+  validate_effective_delta_target(item.reps, item.reps_delta, repeat_count, 'Reps');
+  validate_effective_delta_target(item.duration_seconds, item.duration_delta_seconds, repeat_count, 'Duration');
+  validate_effective_delta_target(item.distance_value, item.distance_delta_value, repeat_count, 'Distance');
+}
+
+function validate_workout_delta_targets(blocks = []) {
+  for (const block of blocks || []) {
+    if (block.block_type === 'single') {
+      const item = (block.items || [])[0];
+      if (item) validate_effective_item_delta_targets(item, normalize_count(item.sets, 1));
+      continue;
+    }
+    if (block.block_type === 'group' && block.variation_mode === 'rounds') {
+      for (const round of block.rounds || []) {
+        for (const item of round.items || []) validate_effective_item_delta_targets(item, normalize_count(item.sets, 1));
+      }
+      continue;
+    }
+    if (block.block_type === 'group') {
+      const repeat_count = normalize_count(block.repeat_count, 1);
+      for (const item of block.items || []) validate_effective_item_delta_targets(item, repeat_count > 1 ? repeat_count : normalize_count(item.sets, 1));
+    }
+  }
+}
+
+export function format_workout_item_target(item, { show_sets = false, reps_suffix = false, repeat_count = 1 } = {}) {
   const exercise = item.exercise_name || item.name || 'Exercise';
-  const target = item_target_text(item, { reps_suffix });
+  const delta_count = normalize_count(repeat_count, 1) > 1 ? normalize_count(repeat_count, 1) : normalize_count(item.sets, 1);
+  const target = item_target_text_with_delta(item, { reps_suffix, repeat_count: delta_count });
   const sets = normalize_count(item.sets, 1);
-  if (show_sets && sets > 1) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise}`;
+  if (show_sets && sets > 1 && !item_has_delta(item)) return `${sets} ${plural(sets, 'set')} × ${target} ${exercise}`;
   return `${target} ${exercise}`;
 }
 
-export function format_single_block_summary(block) {
+export function format_single_block_summary(block, { repeat_count = 1 } = {}) {
   const item = (block?.items || [])[0];
   if (!item) return '';
   const sets = normalize_count(item.sets, 1);
-  const target = item_target_text(item, { reps_suffix: true });
-  const set_prefix = sets > 1 ? `${sets} ${plural(sets, 'set')} × ` : '';
+  const delta_count = normalize_count(repeat_count, 1) > 1 ? normalize_count(repeat_count, 1) : sets;
+  const target = item_target_text_with_delta(item, { reps_suffix: true, repeat_count: delta_count });
+  const set_prefix = sets > 1 && !item_has_delta(item) ? `${sets} ${plural(sets, 'set')} × ` : '';
   return `${item.exercise_name || 'Exercise'} — ${set_prefix}${target}`;
 }
 
 function format_exercise_list_lines(items = [], repeat_count = 1) {
   return [
     exercise_list_heading(repeat_count),
-    ...(items || []).map((item) => format_single_block_summary({ items: [item] })).filter(Boolean),
+    ...(items || []).map((item) => format_single_block_summary({ items: [item] }, { repeat_count })).filter(Boolean),
   ];
 }
 
@@ -923,7 +1135,10 @@ export function format_workout_summary_lines(workout, state = { depth: 0, visite
     }
     lines.push(`${block.repeat_count || 1} ${plural(block.repeat_count || 1, 'round')} of ${block.name || 'Group'}`);
     for (const item of block.items || []) {
-      lines.push(format_workout_item_target(item, { show_sets: normalize_count(item.sets, 1) > 1 }));
+      lines.push(format_workout_item_target(item, {
+        show_sets: normalize_count(item.sets, 1) > 1,
+        repeat_count: block.repeat_count || 1,
+      }));
     }
     index += 1;
   }
@@ -1011,6 +1226,7 @@ export function workout_from_store(store, form = document.getElementById('fitnes
     });
     index += 1;
   }
+  validate_workout_delta_targets(blocks);
   return { name, blocks };
 }
 
@@ -1054,11 +1270,11 @@ function preview_block_html(block, state = { depth: 0, visited: new Set() }) {
     return exercise_list_preview_html(block.items || [], block.repeat_count || 1);
   }
   const rounds = normalize_count(block.repeat_count, 1);
-  return `<li><strong>${escape_html(`${block.name || 'Group'} · ${rounds} ${plural(rounds, 'round')}`)}</strong><ul>${(block.items || []).map((item) => `<li>${escape_html(format_single_block_summary({ items: [item] }))}</li>`).join('')}</ul></li>`;
+  return `<li><strong>${escape_html(`${block.name || 'Group'} · ${rounds} ${plural(rounds, 'round')}`)}</strong><ul>${(block.items || []).map((item) => `<li>${escape_html(format_single_block_summary({ items: [item] }, { repeat_count: rounds }))}</li>`).join('')}</ul></li>`;
 }
 
 function exercise_list_preview_html(items = [], repeat_count = 1) {
-  return `<li><strong>${escape_html(exercise_list_heading(repeat_count))}</strong><ol class="fitness-preview-list">${(items || []).map((item) => `<li>${escape_html(format_single_block_summary({ items: [item] }))}</li>`).join('')}</ol></li>`;
+  return `<li><strong>${escape_html(exercise_list_heading(repeat_count))}</strong><ol class="fitness-preview-list">${(items || []).map((item) => `<li>${escape_html(format_single_block_summary({ items: [item] }, { repeat_count }))}</li>`).join('')}</ol></li>`;
 }
 
 export function workout_preview_html(workout, {
@@ -1347,11 +1563,15 @@ function set_default_section_visibility(form) {
     duration: form.elements.show_duration?.checked,
     distance: form.elements.show_distance?.checked,
     sets: form.elements.show_sets?.checked,
+    delta: form.elements.show_delta?.checked,
   };
   form.querySelector('[data-exercise-default="reps"]')?.toggleAttribute('hidden', !checked.reps);
   form.querySelector('[data-exercise-default="duration"]')?.toggleAttribute('hidden', !checked.duration);
   form.querySelector('[data-exercise-default="distance"]')?.toggleAttribute('hidden', !checked.distance);
   form.querySelector('[data-exercise-default="sets"]')?.toggleAttribute('hidden', !checked.sets);
+  form.querySelector('[data-exercise-default="reps-delta"]')?.toggleAttribute('hidden', !(checked.delta && checked.reps));
+  form.querySelector('[data-exercise-default="duration-delta"]')?.toggleAttribute('hidden', !(checked.delta && checked.duration));
+  form.querySelector('[data-exercise-default="distance-delta"]')?.toggleAttribute('hidden', !(checked.delta && checked.distance));
   if (checked.distance && !form.elements.default_distance_unit.value) {
     form.elements.default_distance_unit.value = DEFAULT_DISTANCE_UNIT;
   }
@@ -1371,11 +1591,17 @@ function populate_exercise_modal(form, exercise = null) {
   form.elements.show_duration.checked = Boolean(exercise?.show_duration);
   form.elements.show_distance.checked = Boolean(exercise?.show_distance);
   form.elements.show_sets.checked = Boolean(exercise?.show_sets);
+  form.elements.show_delta.checked = Boolean(exercise?.show_delta);
   form.elements.default_reps.value = exercise?.default_reps ?? '';
   form.elements.default_duration_text.value = exercise?.default_duration_seconds ? format_duration_seconds(Number(exercise.default_duration_seconds)) : '';
   form.elements.default_distance_value.value = exercise?.default_distance_value ?? '';
   form.elements.default_distance_unit.value = exercise?.default_distance_unit || DEFAULT_DISTANCE_UNIT;
   form.elements.default_sets.value = exercise?.default_sets || 1;
+  form.elements.default_reps_delta.value = exercise?.default_reps_delta ?? '';
+  form.elements.default_duration_delta_text.value = exercise?.default_duration_delta_seconds || exercise?.default_duration_delta_seconds === 0
+    ? format_signed_duration_delta(exercise.default_duration_delta_seconds)
+    : '';
+  form.elements.default_distance_delta_value.value = exercise?.default_distance_delta_value ?? '';
   set_default_section_visibility(form);
   set_exercise_modal_message('');
 }
@@ -1400,12 +1626,14 @@ function exercise_modal_payload(form) {
   const show_duration = Boolean(form.elements.show_duration.checked);
   const show_distance = Boolean(form.elements.show_distance.checked);
   const show_sets = Boolean(form.elements.show_sets.checked);
+  const show_delta = Boolean(form.elements.show_delta.checked);
   return {
     name: String(form.elements.name.value || '').trim(),
     show_reps,
     show_duration,
     show_distance,
     show_sets,
+    show_delta,
     default_reps: show_reps ? String(form.elements.default_reps.value || '').trim() || null : null,
     default_duration_seconds: show_duration && String(form.elements.default_duration_text.value || '').trim()
       ? parse_duration_input(form.elements.default_duration_text.value)
@@ -1413,6 +1641,15 @@ function exercise_modal_payload(form) {
     default_distance_value: show_distance ? String(form.elements.default_distance_value.value || '').trim() || null : null,
     default_distance_unit: show_distance ? form.elements.default_distance_unit.value || DEFAULT_DISTANCE_UNIT : DEFAULT_DISTANCE_UNIT,
     default_sets: show_sets ? String(form.elements.default_sets.value || '').trim() || 1 : 1,
+    default_reps_delta: show_delta && show_reps && String(form.elements.default_reps_delta.value || '').trim()
+      ? optional_integer_delta(form.elements.default_reps_delta.value, 'Default reps delta')
+      : null,
+    default_duration_delta_seconds: show_delta && show_duration && String(form.elements.default_duration_delta_text.value || '').trim()
+      ? parse_signed_duration_delta(form.elements.default_duration_delta_text.value)
+      : null,
+    default_distance_delta_value: show_delta && show_distance && String(form.elements.default_distance_delta_value.value || '').trim()
+      ? optional_distance_delta_value(form.elements.default_distance_delta_value.value)
+      : null,
   };
 }
 
@@ -1552,6 +1789,9 @@ function item_payload(item) {
     duration_seconds: item.duration_seconds,
     distance_value: item.distance_value,
     distance_unit: item.distance_unit,
+    reps_delta: item.reps_delta,
+    duration_delta_seconds: item.duration_delta_seconds,
+    distance_delta_value: item.distance_delta_value,
     sets: item.sets,
   };
 }
@@ -1623,6 +1863,9 @@ function update_item_from_input(store, event) {
   if (field === 'reps_text') context.item.reps_text = event.target.value;
   if (field === 'duration_text') context.item.duration_text = event.target.value;
   if (field === 'distance_value_text') context.item.distance_value_text = event.target.value;
+  if (field === 'reps_delta_text') context.item.reps_delta_text = event.target.value;
+  if (field === 'duration_delta_text') context.item.duration_delta_text = event.target.value;
+  if (field === 'distance_delta_value_text') context.item.distance_delta_value_text = event.target.value;
   if (field === 'distance_unit') context.item.distance_unit = event.target.value;
   if (field === 'sets') context.item.sets = event.target.value;
   update_item_row_validation(store, row, context.item);
@@ -1808,6 +2051,9 @@ export function wire_health_controls(store, refresh_health) {
           context.item.reps_text = '';
           context.item.duration_text = '';
           context.item.distance_value_text = '';
+          context.item.reps_delta_text = '';
+          context.item.duration_delta_text = '';
+          context.item.distance_delta_value_text = '';
           context.item.distance_unit = DEFAULT_DISTANCE_UNIT;
           context.item.sets = 1;
         }

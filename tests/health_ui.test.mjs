@@ -14,6 +14,7 @@ import {
   health_load_error_message,
   item_target_validation_message,
   parse_duration_input,
+  parse_signed_duration_delta,
   upsert_saved_workout,
   workout_from_store,
   workout_preview_html,
@@ -22,12 +23,18 @@ import {
 test('fitness duration parsing accepts friendly deterministic inputs', () => {
   assert.equal(parse_duration_input('30s'), 30);
   assert.equal(parse_duration_input('30 sec'), 30);
+  assert.equal(parse_duration_input('9'), 540);
   assert.equal(parse_duration_input('5'), 300);
+  assert.equal(parse_duration_input('9:00'), 540);
   assert.equal(parse_duration_input('5:00'), 300);
   assert.equal(parse_duration_input('1:30'), 90);
   assert.equal(parse_duration_input('90 seconds'), 90);
   assert.equal(parse_duration_input('45 min'), 2700);
   assert.equal(parse_duration_input('45 minutes'), 2700);
+  assert.equal(parse_signed_duration_delta('-3:00'), -180);
+  assert.equal(parse_signed_duration_delta('+0:30'), 30);
+  assert.equal(parse_signed_duration_delta('-30s'), -30);
+  assert.equal(parse_signed_duration_delta('+2m'), 120);
   assert.equal(format_duration_seconds(300), '5:00');
   assert.equal(format_duration_seconds(540), '9:00');
   assert.equal(format_duration_seconds(60), '1:00');
@@ -48,6 +55,22 @@ test('fitness preview formatting handles singles, groups, and item-level sets', 
   assert.equal(format_workout_item_target(bag, { show_sets: true }), '5:00 Heavy Bag');
   assert.equal(format_workout_item_target(pushup, { show_sets: true }), '2 sets × 25 Push-Up');
   assert.equal(format_workout_item_target(plank, { show_sets: true }), '3 reps × 0:30 Plank');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -180, sets: 1 }],
+  }, { repeat_count: 3 }), 'Jump Rope — 9:00 → 6:00 → 3:00');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Pushups', reps: 30, reps_delta: -5, sets: 1 }],
+  }, { repeat_count: 3 }), 'Pushups — 30 reps → 25 reps → 20 reps');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Run', distance_value: 3, distance_unit: 'km', distance_delta_value: 0.5, sets: 1 }],
+  }, { repeat_count: 3 }), 'Run — 3 km → 3.5 km → 4 km');
+  assert.equal(format_single_block_summary({
+    block_type: 'single',
+    items: [{ exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -30, sets: 1 }],
+  }, { repeat_count: 8 }), 'Jump Rope — 9:00, Δ -0:30/set');
 
   assert.deepEqual(format_workout_summary_lines({
     blocks: [
@@ -289,6 +312,9 @@ test('fitness page layout removes live preview and places schedule before saved 
   assert.ok(html.indexOf('fitness-schedule-title') < html.indexOf('fitness-saved-title'));
   assert.match(html, /id="fitness-workout-submit">Save workout/);
   assert.match(html, /id="fitness-cancel-edit"/);
+  assert.match(html, /name="show_delta"/);
+  assert.match(html, /name="default_duration_text" type="text" inputmode="text"/);
+  assert.match(html, /name="default_duration_delta_text" type="text" inputmode="text"/);
 });
 
 test('fitness workout store serializes list-level sets as repeat groups', () => {
@@ -317,8 +343,8 @@ test('fitness workout store serializes list-level sets as repeat groups', () => 
     repeat_count: 3,
     variation_mode: 'repeat',
     items: [
-      { exercise_id: 1, exercise_name: 'Bodyweight Squats', reps: 40, duration_seconds: null, distance_value: null, distance_unit: null, sets: 1 },
-      { exercise_id: 2, exercise_name: 'Fist Push-Ups', reps: 25, duration_seconds: null, distance_value: null, distance_unit: null, sets: 1 },
+      { exercise_id: 1, exercise_name: 'Bodyweight Squats', reps: 40, duration_seconds: null, distance_value: null, distance_unit: null, reps_delta: null, duration_delta_seconds: null, distance_delta_value: null, sets: 1 },
+      { exercise_id: 2, exercise_name: 'Fist Push-Ups', reps: 25, duration_seconds: null, distance_value: null, distance_unit: null, reps_delta: null, duration_delta_seconds: null, distance_delta_value: null, sets: 1 },
     ],
   }]);
 
@@ -342,6 +368,49 @@ test('fitness workout store serializes list-level sets as repeat groups', () => 
   assert.equal(workout_from_store(group_store, null).blocks[0].repeat_count, 2);
   group_store.workout_blocks[0].repeat_count = '0';
   assert.throws(() => workout_from_store(group_store, null), /Exercise list sets must be a positive integer/);
+});
+
+test('fitness workout store serializes and validates delta targets', () => {
+  const store = {
+    exercises: [
+      { id: 1, name: 'Jump Rope', show_reps: false, show_duration: true, show_distance: false, show_sets: false, show_delta: true },
+      { id: 2, name: 'Pushups', show_reps: true, show_duration: false, show_distance: false, show_sets: false, show_delta: true },
+      { id: 3, name: 'Run', show_reps: false, show_duration: false, show_distance: true, show_sets: false, show_delta: true, default_distance_unit: 'km' },
+    ],
+    workouts: [],
+    workout_blocks: [
+      {
+        block_type: 'single',
+        exercise_list_sets: '3',
+        items: [{ exercise_id: 1, duration_text: '9:00', duration_delta_text: '-3:00', distance_unit: 'km', sets: 1 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 2, reps_text: '30', reps_delta_text: '-5', distance_unit: 'km', sets: 1 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 3, distance_value_text: '3', distance_unit: 'km', distance_delta_value_text: '0.5', sets: 1 }],
+      },
+    ],
+  };
+
+  assert.deepEqual(workout_from_store(store, null).blocks[0].items.map((item) => [
+    item.exercise_name,
+    item.duration_seconds,
+    item.duration_delta_seconds,
+    item.reps,
+    item.reps_delta,
+    item.distance_value,
+    item.distance_delta_value,
+  ]), [
+    ['Jump Rope', 540, -180, null, null, null, null],
+    ['Pushups', null, null, 30, -5, null, null],
+    ['Run', null, null, null, null, 3, 0.5],
+  ]);
+
+  store.workout_blocks[0].items[0].duration_delta_text = '-5:00';
+  assert.throws(() => workout_from_store(store, null), /Duration delta makes an effective target non-positive/);
 });
 
 test('fitness preview formatter outputs required multi-target examples', () => {
@@ -421,6 +490,18 @@ test('exercise config drives visible row fields and defaults', () => {
     default_distance_unit: 'km',
     default_sets: 1,
   };
+  const jump_rope = {
+    id: 4,
+    show_reps: false,
+    show_duration: true,
+    show_distance: false,
+    show_sets: false,
+    show_delta: true,
+    default_duration_seconds: 540,
+    default_duration_delta_seconds: -180,
+    default_distance_unit: 'km',
+    default_sets: 1,
+  };
 
   assert.deepEqual(exercise_target_fields(road_run), ['distance']);
   assert.deepEqual(exercise_target_fields(bench), ['reps', 'sets']);
@@ -437,6 +518,9 @@ test('exercise config drives visible row fields and defaults', () => {
 
   const preserved = apply_exercise_defaults_to_item({ reps_text: '5', duration_text: '', distance_value_text: '', distance_unit: '', sets: '' }, plank, { preserve_values: true });
   assert.deepEqual([preserved.reps_text, preserved.duration_text], ['5', '0:30']);
+
+  const jump_item = apply_exercise_defaults_to_item({ duration_text: '', duration_delta_text: '', distance_unit: '', sets: '' }, jump_rope);
+  assert.deepEqual([jump_item.duration_text, jump_item.duration_delta_text, jump_item.sets], ['9:00', '-3:00', 1]);
 });
 
 test('created workouts are inserted into saved workout state immediately', () => {
