@@ -5,6 +5,8 @@ import test from 'node:test';
 import {
   apply_exercise_defaults_to_item,
   builder_blocks_from_workout,
+  can_move_item_down,
+  can_move_item_up,
   default_workout_ref_block,
   exercise_target_fields,
   format_duration_seconds,
@@ -12,7 +14,9 @@ import {
   format_workout_item_target,
   format_workout_summary_lines,
   health_load_error_message,
+  item_row_action_buttons,
   item_target_validation_message,
+  move_item_within_list,
   parse_duration_input,
   parse_signed_duration_delta,
   upsert_saved_workout,
@@ -411,6 +415,164 @@ test('fitness workout store serializes and validates delta targets', () => {
 
   store.workout_blocks[0].items[0].duration_delta_text = '-5:00';
   assert.throws(() => workout_from_store(store, null), /Duration delta makes an effective target non-positive/);
+});
+
+test('fitness item reorder controls expose disabled edge states', () => {
+  const block = {
+    block_type: 'group',
+    variation_mode: 'repeat',
+    repeat_count: 3,
+    items: [{ exercise_id: 1, reps_text: '25' }, { exercise_id: 2, reps_text: '40' }],
+  };
+  const store = { workout_blocks: [block] };
+  const first_context = { block, items: block.items, block_index: 0, item_index: 0, round_index: null };
+  const second_context = { block, items: block.items, block_index: 0, item_index: 1, round_index: null };
+
+  assert.equal(can_move_item_up(store, first_context), false);
+  assert.equal(can_move_item_down(store, first_context), true);
+  assert.equal(can_move_item_up(store, second_context), true);
+  assert.equal(can_move_item_down(store, second_context), false);
+
+  const first_controls = item_row_action_buttons(store, first_context);
+  const second_controls = item_row_action_buttons(store, second_context);
+  assert.match(first_controls, /data-fitness-action="move-item-up"[^>]*disabled/);
+  assert.doesNotMatch(first_controls, /data-fitness-action="move-item-down"[^>]*disabled/);
+  assert.doesNotMatch(second_controls, /data-fitness-action="move-item-up"[^>]*disabled/);
+  assert.match(second_controls, /data-fitness-action="move-item-down"[^>]*disabled/);
+  assert.match(first_controls, /aria-label="Move exercise up"/);
+  assert.match(first_controls, /aria-label="Move exercise down"/);
+});
+
+test('fitness item reorder swaps repeat group items and preserves item fields', () => {
+  const first = {
+    exercise_id: 1,
+    reps_text: '30',
+    reps_delta_text: '-5',
+    duration_text: '',
+    duration_delta_text: '',
+    distance_value_text: '',
+    distance_delta_value_text: '',
+    distance_unit: 'km',
+    sets: 1,
+    notes: 'keep all fields',
+  };
+  const second = {
+    exercise_id: 2,
+    reps_text: '',
+    reps_delta_text: '',
+    duration_text: '9:00',
+    duration_delta_text: '-3:00',
+    distance_value_text: '',
+    distance_delta_value_text: '',
+    distance_unit: 'km',
+    sets: 2,
+    notes: 'also keep',
+  };
+  const block = {
+    block_type: 'group',
+    name: 'Heavy Bag Circuit',
+    variation_mode: 'repeat',
+    repeat_count: 3,
+    items: [first, second],
+  };
+  const store = { workout_blocks: [block] };
+
+  assert.equal(move_item_within_list(store, { block, items: block.items, block_index: 0, item_index: 0, round_index: null }, 1), true);
+
+  assert.equal(block.name, 'Heavy Bag Circuit');
+  assert.equal(block.repeat_count, 3);
+  assert.equal(block.items[0], second);
+  assert.equal(block.items[1], first);
+  assert.equal(block.items[0].duration_delta_text, '-3:00');
+  assert.equal(block.items[1].reps_delta_text, '-5');
+});
+
+test('fitness item reorder preserves simple exercise-list sets and block boundaries', () => {
+  const group = {
+    block_type: 'group',
+    name: 'Boundary Group',
+    variation_mode: 'repeat',
+    repeat_count: 2,
+    items: [{ exercise_id: 3, reps_text: '10', distance_unit: 'km', sets: 1 }],
+  };
+  const store = {
+    exercises: [
+      { id: 1, name: 'Bodyweight Squats', show_reps: true, show_duration: false, show_distance: false, show_sets: false },
+      { id: 2, name: 'Fist Push-Ups', show_reps: true, show_duration: false, show_distance: false, show_sets: false },
+      { id: 3, name: 'Boundary Exercise', show_reps: true, show_duration: false, show_distance: false, show_sets: false },
+    ],
+    saved_workouts: [],
+    workout_blocks: [
+      {
+        block_type: 'single',
+        exercise_list_sets: '3',
+        items: [{ exercise_id: 1, reps_text: '40', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 2, reps_text: '25', duration_text: '', distance_value_text: '', distance_unit: 'km', sets: 1 }],
+      },
+      group,
+    ],
+  };
+
+  assert.equal(move_item_within_list(store, { block: store.workout_blocks[0], items: store.workout_blocks[0].items, block_index: 0, item_index: 0, round_index: null }, 1), true);
+  assert.deepEqual(store.workout_blocks.map((block) => block.block_type), ['single', 'single', 'group']);
+  assert.deepEqual(store.workout_blocks.slice(0, 2).map((block) => block.items[0].exercise_id), [2, 1]);
+  assert.equal(store.workout_blocks[0].exercise_list_sets, '3');
+  assert.equal(store.workout_blocks[1].exercise_list_sets, undefined);
+  assert.equal(move_item_within_list(store, { block: store.workout_blocks[1], items: store.workout_blocks[1].items, block_index: 1, item_index: 0, round_index: null }, 1), false);
+  assert.deepEqual(store.workout_blocks.map((block) => block.block_type), ['single', 'single', 'group']);
+
+  const saved = workout_from_store(store, null);
+  assert.deepEqual(saved.blocks[0].items.map((item) => item.exercise_name), ['Fist Push-Ups', 'Bodyweight Squats']);
+  assert.equal(saved.blocks[0].repeat_count, 3);
+});
+
+test('fitness item reorder inside varied rounds only changes that round', () => {
+  const block = {
+    block_type: 'group',
+    name: 'Jump Rope Ladder',
+    variation_mode: 'rounds',
+    repeat_count: 2,
+    rounds: [
+      {
+        round_number: 1,
+        items: [{ exercise_id: 1, duration_text: '9:00' }, { exercise_id: 2, reps_text: '25' }],
+      },
+      {
+        round_number: 2,
+        items: [{ exercise_id: 1, duration_text: '6:00' }, { exercise_id: 2, reps_text: '20' }],
+      },
+    ],
+  };
+  const store = { workout_blocks: [block] };
+  const round_one_items = block.rounds[0].items;
+
+  assert.equal(move_item_within_list(store, { block, items: round_one_items, block_index: 0, item_index: 0, round_index: 0 }, 1), true);
+
+  assert.deepEqual(block.rounds[0].items.map((item) => item.exercise_id), [2, 1]);
+  assert.deepEqual(block.rounds[1].items.map((item) => item.exercise_id), [1, 2]);
+  assert.equal(can_move_item_up(store, { block, items: block.rounds[0].items, block_index: 0, item_index: 0, round_index: 0 }), false);
+  assert.equal(can_move_item_down(store, { block, items: block.rounds[0].items, block_index: 0, item_index: 1, round_index: 0 }), false);
+});
+
+test('fitness saved workout preview reflects reordered item arrays', () => {
+  const html = workout_preview_html({
+    name: 'Calisthenics',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -180, sets: 1 },
+        { exercise_name: 'Pull-Ups', reps: 5, sets: 1 },
+      ],
+    }],
+  }, { show_title: false });
+
+  assert.ok(html.indexOf('Jump Rope — 9:00 → 6:00 → 3:00') < html.indexOf('Pull-Ups — 5 reps'));
 });
 
 test('fitness preview formatter outputs required multi-target examples', () => {
