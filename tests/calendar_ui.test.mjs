@@ -653,6 +653,7 @@ test('day timeline layout maps 06:00 12:00 and 18:00 to calibrated anchors', () 
 
   const by_id = new Map(layout.items.map((item) => [item.id, item]));
   assert.equal(layout.overflow, false);
+  assert.equal(layout.viewport_offset, 0);
   assert.equal(by_id.get('start').top, 0);
   assert.ok(by_id.get('midpoint').top >= 34 && by_id.get('midpoint').top <= 36);
   assert.ok(by_id.get('end').top >= 69 && by_id.get('end').top <= 71);
@@ -739,6 +740,34 @@ test('day timeline layout positions time ranges by start time', () => {
   assert.equal(range.items[0].top, start_only.items[0].top);
   assert.equal(range.items[0].start_minute, (13 * 60) + 30);
   assert.equal(range.items[0].end_minute, (21 * 60) + 30);
+});
+
+test('day timeline layout compacts whitespace before shifting the viewport', () => {
+  const layout = layoutDayTimelineItems([
+    { id: 'morning-shift', start_time: '06:30', end_time: '14:30' },
+    { id: 'evening-item', start_time: '17:00' },
+    { id: 'night-item', start_time: '21:00' },
+  ], {
+    visible_height: 104,
+    current_minute: 12 * 60,
+  });
+  const natural_first = layoutDayTimelineItems([
+    { id: 'morning-shift', start_time: '06:30', end_time: '14:30' },
+  ], {
+    visible_height: 104,
+    current_minute: 12 * 60,
+  }).items[0];
+  const by_id = new Map(layout.items.map((item) => [item.id, item]));
+
+  assert.equal(layout.viewport_offset, 0);
+  assert.equal(layout.overflow, false);
+  assert.equal(by_id.get('morning-shift').top, natural_first.top);
+  assert.ok(by_id.get('morning-shift').top >= 2 && by_id.get('morning-shift').top <= 4);
+  assert.ok(by_id.get('evening-item').top < 68);
+  assert.ok(by_id.get('night-item').bottom <= layout.visible_height);
+  for (let index = 1; index < layout.items.length; index += 1) {
+    assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
+  }
 });
 
 test('day timeline layout aligns semantic morning with 08:00', () => {
@@ -880,6 +909,7 @@ test('day timeline layout overflows only when stacked content cannot fit', () =>
 
   assert.equal(sparse.overflow, false);
   assert.equal(dense.overflow, true);
+  assert.ok(dense.virtual_height > dense.visible_height);
 });
 
 test('day timeline layout reports overflow above, below, and both directions', () => {
