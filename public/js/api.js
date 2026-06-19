@@ -111,6 +111,7 @@ export const delete_fitness_workout_with_action = (id, reference_action) => requ
 });
 export const list_scheduled_workouts = (start_date, end_date) => request_json(`/api/fitness/scheduled-workouts?start_date=${encodeURIComponent(start_date)}&end_date=${encodeURIComponent(end_date)}`);
 export const schedule_workout = (workout) => request_json('/api/fitness/scheduled-workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const update_scheduled_workout = (id, updates) => request_json(`/api/fitness/scheduled-workouts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) });
 
 export const fitness_api = {
   list_fitness_exercises,
@@ -122,6 +123,7 @@ export const fitness_api = {
   delete_fitness_workout_with_action,
   list_scheduled_workouts,
   schedule_workout,
+  update_scheduled_workout,
 };
 
 export const my_files_api = {

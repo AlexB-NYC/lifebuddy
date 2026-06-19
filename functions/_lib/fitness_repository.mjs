@@ -554,11 +554,12 @@ function normalize_workout(row, blocks = []) {
   return workout;
 }
 
-function calendar_sync_scope(date) {
+function calendar_sync_scope(...dates) {
+  const unique_dates = [...new Set(dates.flat().filter(Boolean))].sort();
   return {
     modules: ['calendar'],
-    dates: date ? [date] : [],
-    dirty_from: date || null,
+    dates: unique_dates,
+    dirty_from: unique_dates[0] || null,
   };
 }
 
@@ -1674,6 +1675,18 @@ export async function list_scheduled_workouts_for_calendar(db, options) {
   return format_scheduled_workouts_for_calendar_day_data(scheduled);
 }
 
+export async function get_scheduled_workout(db, user_id, scheduled_workout_id) {
+  const row = await db.prepare(`
+    SELECT ${SCHEDULE_FIELDS}
+    FROM fitness_scheduled_workouts s
+    JOIN fitness_workouts w ON w.id = s.workout_id AND w.user_id = s.user_id
+    WHERE s.user_id = ?1 AND s.id = ?2
+  `).bind(user_id, Number(scheduled_workout_id)).first();
+  if (!row) return null;
+  const block_rows = await workout_blocks_for_workouts(db, [row.workout_id], { user_id });
+  return normalize_scheduled_workout(row, block_rows.get(Number(row.workout_id)) || []);
+}
+
 export async function schedule_fitness_workout(db, user_id, input, now = new Date()) {
   const workout_id = validate_positive_integer(input?.workout_id, 'workout_id');
   const workout = await get_fitness_workout(db, user_id, workout_id);
@@ -1728,4 +1741,37 @@ export async function schedule_fitness_workout(db, user_id, input, now = new Dat
     source: 'api',
   });
   return created;
+}
+
+export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input, now = new Date()) {
+  const current = await get_scheduled_workout(db, user_id, scheduled_workout_id);
+  if (!current) throw new Error('Scheduled workout not found.');
+  const scheduled_date = validate_fitness_date(input?.scheduled_date, 'scheduled_date');
+  if (scheduled_date === current.scheduled_date) return current;
+
+  const timestamp = now_iso(now);
+  await db.prepare(`
+    UPDATE fitness_scheduled_workouts
+    SET scheduled_date = ?1,
+        updated_at = ?2
+    WHERE user_id = ?3 AND id = ?4
+  `).bind(
+    scheduled_date,
+    timestamp,
+    user_id,
+    Number(scheduled_workout_id),
+  ).run();
+
+  const updated = await get_scheduled_workout(db, user_id, scheduled_workout_id);
+  if (!updated) throw new Error('Unable to load scheduled workout.');
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'fitness_scheduled_workout',
+    entity_id: updated.id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: calendar_sync_scope(current.scheduled_date, updated.scheduled_date),
+    source: 'api',
+  });
+  return updated;
 }
