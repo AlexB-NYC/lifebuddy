@@ -1,5 +1,6 @@
 import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 
 const ACCOUNT_FIELDS = `
   id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
@@ -24,6 +25,8 @@ const ENTRY_KINDS = new Set(['expense', 'income']);
 const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
 const MAX_MONEY_CENTS = 999999999999;
 const MAX_OCCURRENCES = 2000;
+const FINANCE_ENTRY_TAG_ENTITY = 'finance_entry';
+const FINANCE_TEMPLATE_TAG_ENTITY = 'finance_recurring_template';
 
 function clean_text(value) {
   const text = String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -177,7 +180,39 @@ function normalize_template(row) {
     amount_cents: normalize_int(row.amount_cents),
     is_archived: Number(row.is_archived || 0) ? 1 : 0,
     monthly_days: frequency === 'monthly' ? parse_stored_monthly_days(row.monthly_days) : null,
+    tags: row.tags || [],
   };
+}
+
+function tag_input_for(value = {}) {
+  if (Object.prototype.hasOwnProperty.call(value, 'tags')) return value.tags;
+  if (Object.prototype.hasOwnProperty.call(value, 'tag_names')) return value.tag_names;
+  return undefined;
+}
+
+function has_tag_input(value = {}) {
+  return Object.prototype.hasOwnProperty.call(value, 'tags')
+    || Object.prototype.hasOwnProperty.call(value, 'tag_names');
+}
+
+async function attach_tags_to_entries(db, user_id, entries) {
+  const rows = (entries || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_ENTRY_TAG_ENTITY, rows.map((entry) => entry.id));
+  return rows.map((entry) => ({
+    ...entry,
+    tags: tags_by_id[entry.id] || [],
+  }));
+}
+
+async function attach_tags_to_templates(db, user_id, templates) {
+  const rows = (templates || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, rows.map((template) => template.id));
+  return rows.map((template) => ({
+    ...template,
+    tags: tags_by_id[template.id] || [],
+  }));
 }
 
 function system_account_id(user_id, key) {
@@ -585,6 +620,10 @@ export async function create_journal_entry(db, entry, now = new Date()) {
     ).run();
   }
 
+  if (has_tag_input(entry)) {
+    await set_entity_tags(db, entry.user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, tag_input_for(entry));
+  }
+
   const created = await get_journal_entry(db, entry.user_id, entry_id);
   await record_sync_change(db, {
     user_id: entry.user_id,
@@ -626,6 +665,8 @@ export async function create_simple_finance_entry(db, {
   offset_account_id,
   source = 'web',
   raw_input = null,
+  tags,
+  tag_names,
 }, now = new Date()) {
   if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
   const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
@@ -648,6 +689,8 @@ export async function create_simple_finance_entry(db, {
     description,
     source,
     raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
     lines,
   }, now);
 }
@@ -679,7 +722,10 @@ export async function get_journal_entry(db, user_id, entry_id) {
   if (!entry) return null;
   const lines = await list_journal_lines_for_entries(db, [entry_id]);
   const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
-  return normalize_entry_with_lines(entry, lines.get(entry_id) || [], accounts);
+  const [tagged] = await attach_tags_to_entries(db, user_id, [
+    normalize_entry_with_lines(entry, lines.get(entry_id) || [], accounts),
+  ]);
+  return tagged || null;
 }
 
 function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
@@ -714,7 +760,11 @@ export async function list_journal_entries(db, { user_id, start_date, end_date }
   const entries = entry_result.results || [];
   const lines = await list_journal_lines_for_entries(db, entries.map((entry) => entry.id));
   const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
-  return entries.map((entry) => normalize_entry_with_lines(entry, lines.get(entry.id) || [], accounts));
+  return attach_tags_to_entries(
+    db,
+    user_id,
+    entries.map((entry) => normalize_entry_with_lines(entry, lines.get(entry.id) || [], accounts)),
+  );
 }
 
 function last_day_of_month(year, month) {
@@ -831,6 +881,7 @@ function recurring_occurrence_to_entry(template, occurrence_date, account_map = 
     amount: format_cents_usd(template.amount_cents),
     is_recurring: true,
     is_virtual: true,
+    tags: template.tags || [],
     template,
   };
 }
@@ -900,6 +951,10 @@ export async function create_recurring_template(db, user_id, input, now = new Da
     template.updated_at,
   ).run();
 
+  if (has_tag_input(input)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template.id, tag_input_for(input));
+  }
+
   const created = await get_recurring_template(db, user_id, template.id);
   await record_sync_change(db, {
     user_id,
@@ -914,11 +969,14 @@ export async function create_recurring_template(db, user_id, input, now = new Da
 }
 
 export async function get_recurring_template(db, user_id, template_id) {
-  return normalize_template(await db.prepare(`
+  const template = normalize_template(await db.prepare(`
     SELECT ${TEMPLATE_FIELDS}
     FROM finance_recurring_templates
     WHERE user_id = ?1 AND id = ?2
   `).bind(user_id, template_id).first());
+  if (!template) return null;
+  const [tagged] = await attach_tags_to_templates(db, user_id, [template]);
+  return tagged || null;
 }
 
 export async function list_recurring_templates(db, user_id, options = {}) {
@@ -930,7 +988,7 @@ export async function list_recurring_templates(db, user_id, options = {}) {
       AND (?2 = 1 OR is_archived = 0)
     ORDER BY start_date ASC, description ASC
   `).bind(user_id, options.include_archived ? 1 : 0).all();
-  const templates = (result.results || []).map(normalize_template).filter(Boolean);
+  const templates = await attach_tags_to_templates(db, user_id, (result.results || []).map(normalize_template).filter(Boolean));
   if (!templates.length) return templates;
   const skips = await list_recurring_skips(db, templates.map((template) => template.id));
   return templates.map((template) => ({
@@ -975,6 +1033,9 @@ export async function update_recurring_template(db, user_id, template_id, update
     user_id,
     template_id,
   ).run();
+  if (has_tag_input(updates)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template_id, tag_input_for(updates));
+  }
   const updated = await get_recurring_template(db, user_id, template_id);
   const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
   await record_sync_change(db, {
@@ -1118,6 +1179,7 @@ export async function delete_journal_entry(db, user_id, entry_id) {
   if (!existing) throw new Error('Entry not found.');
   if (existing.recurring_template_id) throw new Error('Generated recurring entries cannot be deleted.');
 
+  await set_entity_tags(db, user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, []);
   await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
   await db.prepare('DELETE FROM finance_journal_entries WHERE user_id = ?1 AND id = ?2').bind(user_id, entry_id).run();
   await record_sync_change(db, {

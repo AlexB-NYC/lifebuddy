@@ -1,4 +1,5 @@
 import { parse_money_to_cents } from './finance_repository.mjs';
+import { parse_tag_names } from './tag_repository.mjs';
 
 const AMOUNT_PATTERN = '(\\$?\\d[\\d,]*(?:\\.\\d{1,2})?)';
 const EXPENSE_PATTERN = new RegExp(`^spent\\s+${AMOUNT_PATTERN}\\s+(?:on|at|with)\\s+(.+)$`, 'i');
@@ -11,6 +12,18 @@ function clean_description(value) {
     .replace(/\s+/g, ' ')
     .replace(/^[,.;:!?]+|[,.;:!?]+$/g, '')
     .trim();
+}
+
+function split_trailing_tags(description) {
+  const cleaned = clean_description(description);
+  const match = cleaned.match(/\s+for\s+(.+)$/i);
+  if (!match) return { description: cleaned, tags: [] };
+
+  const tag_text = match[1];
+  const tags = parse_tag_names(tag_text, { strip_trailing_project: true });
+  const next_description = clean_description(cleaned.slice(0, match.index));
+  if (!next_description || !tags.length) return { description: cleaned, tags: [] };
+  return { description: next_description, tags };
 }
 
 function safe_parse_money(value) {
@@ -31,12 +44,13 @@ export function parse_finance_message(input) {
   if (expense) {
     const amount_cents = safe_parse_money(expense[1]);
     if (!amount_cents) return null;
-    const description = clean_description(expense[2]);
+    const { description, tags } = split_trailing_tags(expense[2]);
     if (!description) return null;
     return {
       entry_kind: 'expense',
       amount_cents,
       description,
+      ...(tags.length ? { tags } : {}),
     };
   }
 
@@ -44,12 +58,13 @@ export function parse_finance_message(input) {
   if (income) {
     const amount_cents = safe_parse_money(income[1]);
     if (!amount_cents) return null;
-    const description = clean_description(income[2]);
+    const { description, tags } = split_trailing_tags(income[2]);
     if (!description) return null;
     return {
       entry_kind: 'income',
       amount_cents,
       description,
+      ...(tags.length ? { tags } : {}),
     };
   }
 

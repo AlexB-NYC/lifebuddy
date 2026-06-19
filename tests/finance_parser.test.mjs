@@ -19,6 +19,23 @@ test('parses one-off Telegram expense phrases', () => {
     amount_cents: 2310,
     description: 'groceries',
   });
+  assert.deepEqual(parse_finance_message('Spent $9 on Bridgit Subscription for Finances'), {
+    entry_kind: 'expense',
+    amount_cents: 900,
+    description: 'Bridgit Subscription',
+    tags: ['Finances'],
+  });
+  assert.deepEqual(parse_finance_message('spent $14 on 3 Bears (Groceries)'), {
+    entry_kind: 'expense',
+    amount_cents: 1400,
+    description: '3 Bears (Groceries)',
+  });
+  assert.deepEqual(parse_finance_message('spent $12 on tune-up for mountaineering project'), {
+    entry_kind: 'expense',
+    amount_cents: 1200,
+    description: 'tune-up',
+    tags: ['mountaineering'],
+  });
 });
 
 test('parses one-off Telegram income phrases', () => {
