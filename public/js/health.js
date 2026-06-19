@@ -465,6 +465,87 @@ function item_context_from_row(store, row) {
   return { block, item, items, block_index, item_index, round_index };
 }
 
+function single_block_run_bounds(blocks = [], block_index = 0) {
+  let start = block_index;
+  let end = block_index + 1;
+  while (start > 0 && blocks[start - 1]?.block_type === 'single') start -= 1;
+  while (blocks[end]?.block_type === 'single') end += 1;
+  return { start, end, length: end - start };
+}
+
+function item_sibling_count(store, context) {
+  if (!context?.block) return 0;
+  if (context.block.block_type === 'single') {
+    return single_block_run_bounds(store.workout_blocks, context.block_index).length;
+  }
+  return context.items?.length || 0;
+}
+
+export function can_move_item_up(store, context) {
+  if (!context?.block) return false;
+  if (context.block.block_type === 'single') {
+    const bounds = single_block_run_bounds(store.workout_blocks, context.block_index);
+    return context.block_index > bounds.start;
+  }
+  return Number(context.item_index) > 0;
+}
+
+export function can_move_item_down(store, context) {
+  if (!context?.block) return false;
+  if (context.block.block_type === 'single') {
+    const bounds = single_block_run_bounds(store.workout_blocks, context.block_index);
+    return context.block_index < bounds.end - 1;
+  }
+  return Number(context.item_index) < (context.items?.length || 0) - 1;
+}
+
+function swap_array_items(items, left_index, right_index) {
+  const next = items[left_index];
+  items[left_index] = items[right_index];
+  items[right_index] = next;
+}
+
+function move_single_block_within_run(store, block_index, direction) {
+  const target_index = block_index + direction;
+  const bounds = single_block_run_bounds(store.workout_blocks, block_index);
+  if (target_index < bounds.start || target_index >= bounds.end) return false;
+  swap_array_items(store.workout_blocks, block_index, target_index);
+  normalize_exercise_list_runs(store);
+  return true;
+}
+
+export function move_item_within_list(store, context, direction) {
+  const step = direction < 0 ? -1 : 1;
+  if (!context?.block) return false;
+  if (context.block.block_type === 'single') {
+    return move_single_block_within_run(store, context.block_index, step);
+  }
+  const target_index = context.item_index + step;
+  if (!context.items || target_index < 0 || target_index >= context.items.length) return false;
+  swap_array_items(context.items, context.item_index, target_index);
+  return true;
+}
+
+function remove_single_block_from_run(store, block_index) {
+  if (store.workout_blocks.length <= 1) return false;
+  const bounds = single_block_run_bounds(store.workout_blocks, block_index);
+  const list_sets = exercise_list_sets_for_run(store.workout_blocks, bounds.start, bounds.end);
+  store.workout_blocks.splice(block_index, 1);
+  if (store.workout_blocks[bounds.start]?.block_type === 'single') {
+    store.workout_blocks[bounds.start].exercise_list_sets = list_sets;
+  }
+  normalize_exercise_list_runs(store);
+  return true;
+}
+
+function remove_item_from_context(store, context) {
+  if (!context?.block) return false;
+  if (context.block.block_type === 'single') return remove_single_block_from_run(store, context.block_index);
+  if ((context.items?.length || 0) <= 1) return false;
+  context.items.splice(context.item_index, 1);
+  return true;
+}
+
 function item_has_target_input(item, exercise = null) {
   if (!exercise) return false;
   return Boolean(
@@ -553,11 +634,12 @@ function render_item_row(store, item, {
   block_index,
   item_index,
   round_index = null,
-  single = false,
   compact = false,
-  row_actions = '',
 } = {}) {
   const round_attr = round_index === null ? '' : ` data-fitness-round-index="${round_index}"`;
+  const block = store.workout_blocks[block_index];
+  const items = item_list_for_block(block, round_index);
+  const context = { block, item, items, block_index, item_index, round_index };
   const selected_exercise = exercise_by_id(store, item.exercise_id);
   const validation_message = item_target_validation_message(item, selected_exercise);
   return `
@@ -570,11 +652,24 @@ function render_item_row(store, item, {
           </select>
         </label>
         ${render_target_fields(selected_exercise, item)}
-        ${single ? '' : `<button class="btn-subtle" type="button" data-fitness-action="remove-item" ${item_list_for_block(store.workout_blocks[block_index], round_index).length === 1 ? 'disabled' : ''}>Remove</button>`}
-        ${row_actions}
+        ${item_row_action_buttons(store, context)}
       </div>
       <p class="fitness-item-row__error" ${validation_message ? '' : 'hidden'}>${escape_html(validation_message)}</p>
     </article>
+  `;
+}
+
+export function item_row_action_buttons(store, context) {
+  const sibling_count = item_sibling_count(store, context);
+  const remove_disabled = context?.block?.block_type === 'single'
+    ? store.workout_blocks.length <= 1
+    : sibling_count <= 1;
+  return `
+    <div class="fitness-builder-row__actions">
+      <button class="btn-subtle" type="button" data-fitness-action="move-item-up" aria-label="Move exercise up" title="Move exercise up" ${can_move_item_up(store, context) ? '' : 'disabled'}>↑</button>
+      <button class="btn-subtle" type="button" data-fitness-action="move-item-down" aria-label="Move exercise down" title="Move exercise down" ${can_move_item_down(store, context) ? '' : 'disabled'}>↓</button>
+      <button class="btn-subtle" type="button" data-fitness-action="remove-item" aria-label="Remove exercise" title="Remove" ${remove_disabled ? 'disabled' : ''}>Remove</button>
+    </div>
   `;
 }
 
@@ -594,9 +689,7 @@ function render_single_block_row(store, block, block_index) {
   return render_item_row(store, item, {
     block_index,
     item_index: 0,
-    single: true,
     compact: true,
-    row_actions: block_action_buttons(block_index, store.workout_blocks.length),
   });
 }
 
@@ -2017,11 +2110,17 @@ export function wire_health_controls(store, refresh_health) {
       render_health(store);
       return;
     }
+    if (action === 'move-item-up' || action === 'move-item-down') {
+      const row = event.target.closest('.fitness-item-row');
+      const context = item_context_from_row(store, row);
+      const step = action === 'move-item-up' ? -1 : 1;
+      if (move_item_within_list(store, context, step)) render_health(store);
+      return;
+    }
     if (action === 'remove-item') {
       const row = event.target.closest('.fitness-item-row');
       const context = item_context_from_row(store, row);
-      if (context?.items.length > 1) context.items.splice(context.item_index, 1);
-      render_health(store);
+      if (remove_item_from_context(store, context)) render_health(store);
       return;
     }
     if (action === 'configure-exercise') {
