@@ -19,6 +19,8 @@ import {
   move_item_within_list,
   parse_duration_input,
   parse_signed_duration_delta,
+  render_selected_workout_ref_card,
+  render_unresolved_workout_ref_picker,
   upsert_saved_workout,
   workout_from_store,
   workout_preview_html,
@@ -271,6 +273,73 @@ test('saved workout preview body omits duplicate workout title', () => {
   assert.match(html, /Exercises · 3 sets/);
 });
 
+test('selected workout_ref builder card uses title preview without dropdown noise', () => {
+  const block = { block_type: 'workout_ref', referenced_workout_id: 1 };
+  const store = {
+    workout_blocks: [block],
+    workouts: [{
+      id: 1,
+      name: 'Calisthenics',
+      blocks: [{
+        block_type: 'group',
+        name: null,
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [
+          { exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -180, sets: 1 },
+          { exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 },
+          { exercise_name: 'Fist Push-Ups', reps: 25, sets: 1 },
+        ],
+      }],
+    }],
+  };
+
+  const html = render_selected_workout_ref_card(store, block, 0);
+  assert.match(html, /Calisthenics/);
+  assert.match(html, /Exercises · 3 sets/);
+  assert.match(html, /Jump Rope — 9:00 → 6:00 → 3:00/);
+  assert.match(html, /Bodyweight Squats — 40 reps/);
+  assert.match(html, /aria-label="Move included workout up"/);
+  assert.match(html, /aria-label="Move included workout down"/);
+  assert.match(html, /aria-label="Remove included workout"/);
+  assert.doesNotMatch(html, />Included workout</i);
+  assert.doesNotMatch(html, /<select/);
+  assert.doesNotMatch(html, />Include</);
+});
+
+test('unresolved workout_ref builder card keeps a compact picker', () => {
+  const block = default_workout_ref_block();
+  const store = {
+    editing_workout_id: '',
+    workout_blocks: [block],
+    workouts: [
+      { id: 1, name: 'Calisthenics', blocks: [] },
+      { id: 2, name: 'Isometrics', blocks: [] },
+    ],
+  };
+
+  const html = render_unresolved_workout_ref_picker(store, block, 0);
+  assert.match(html, /Choose workout/);
+  assert.match(html, /<select/);
+  assert.match(html, /Calisthenics/);
+  assert.match(html, /Isometrics/);
+});
+
+test('missing workout_ref builder card warns without showing picker', () => {
+  const block = {
+    block_type: 'workout_ref',
+    referenced_workout_id: 99,
+    referenced_workout_name: 'Archived Calisthenics',
+  };
+  const store = { workout_blocks: [block], workouts: [] };
+
+  const html = render_selected_workout_ref_card(store, block, 0);
+  assert.match(html, /Archived Calisthenics/);
+  assert.match(html, /This included workout could not be found/);
+  assert.match(html, /aria-label="Remove included workout"/);
+  assert.doesNotMatch(html, /<select/);
+});
+
 test('fitness builder can hydrate saved workout blocks for editing', () => {
   const blocks = builder_blocks_from_workout({
     name: 'Mixed',
@@ -293,7 +362,7 @@ test('fitness builder can hydrate saved workout blocks for editing', () => {
           { round_number: 2, items: [{ exercise_id: 3, duration_seconds: 360, sets: 1 }] },
         ],
       },
-      { block_type: 'workout_ref', referenced_workout_id: 9 },
+      { block_type: 'workout_ref', referenced_workout_id: 9, referenced_workout_name: 'Archived Include' },
     ],
   });
 
@@ -307,6 +376,7 @@ test('fitness builder can hydrate saved workout blocks for editing', () => {
   assert.equal(blocks[1].items[0].reps_text, '40');
   assert.equal(blocks[2].rounds[0].items[0].duration_text, '9:00');
   assert.equal(blocks[3].referenced_workout_id, 9);
+  assert.equal(blocks[3].referenced_workout_name, 'Archived Include');
 });
 
 test('fitness page layout removes live preview and places schedule before saved workouts', () => {
