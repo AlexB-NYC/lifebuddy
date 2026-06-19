@@ -673,15 +673,18 @@ export function item_row_action_buttons(store, context) {
   `;
 }
 
-function block_action_buttons(block_index, block_count, labels = {}) {
+export function section_action_buttons(store, block_index, labels = {}, options = {}) {
+  const sections = builder_sections_from_blocks(store.workout_blocks);
+  const section_index = section_index_for_block_index(sections, block_index);
   const up_label = labels.up || 'Move block up';
   const down_label = labels.down || 'Move block down';
   const remove_label = labels.remove || 'Remove block';
+  const show_remove = options.show_remove !== false;
   return `
     <div class="fitness-builder-row__actions">
-      <button class="btn-subtle" type="button" data-fitness-action="move-block-up" aria-label="${escape_html(up_label)}" title="${escape_html(up_label)}" ${block_index === 0 ? 'disabled' : ''}>↑</button>
-      <button class="btn-subtle" type="button" data-fitness-action="move-block-down" aria-label="${escape_html(down_label)}" title="${escape_html(down_label)}" ${block_index === block_count - 1 ? 'disabled' : ''}>↓</button>
-      <button class="btn-subtle" type="button" data-fitness-action="remove-block" aria-label="${escape_html(remove_label)}" title="${escape_html(remove_label)}" ${block_count === 1 ? 'disabled' : ''}>×</button>
+      <button class="btn-subtle" type="button" data-fitness-action="move-block-up" aria-label="${escape_html(up_label)}" title="${escape_html(up_label)}" ${can_move_section_up(sections, section_index) ? '' : 'disabled'}>↑</button>
+      <button class="btn-subtle" type="button" data-fitness-action="move-block-down" aria-label="${escape_html(down_label)}" title="${escape_html(down_label)}" ${can_move_section_down(sections, section_index) ? '' : 'disabled'}>↓</button>
+      ${show_remove ? `<button class="btn-subtle" type="button" data-fitness-action="remove-block" aria-label="${escape_html(remove_label)}" title="${escape_html(remove_label)}" ${sections.length <= 1 ? 'disabled' : ''}>×</button>` : ''}
     </div>
   `;
 }
@@ -719,6 +722,89 @@ function normalize_exercise_list_runs(store) {
       delete store.workout_blocks[cleanup].exercise_list_sets;
     }
   }
+}
+
+export function builder_sections_from_blocks(blocks = []) {
+  const sections = [];
+  let index = 0;
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block?.block_type === 'single') {
+      const start_index = index;
+      while (blocks[index]?.block_type === 'single') index += 1;
+      sections.push({
+        type: 'single_run',
+        start_index,
+        end_index: index,
+        blocks: blocks.slice(start_index, index),
+      });
+      continue;
+    }
+    sections.push({
+      type: block?.block_type || 'unknown',
+      start_index: index,
+      end_index: index + 1,
+      blocks: block ? [block] : [],
+    });
+    index += 1;
+  }
+  return sections;
+}
+
+export function section_index_for_block_index(sections = [], block_index = 0) {
+  return sections.findIndex((section) => (
+    block_index >= section.start_index && block_index < section.end_index
+  ));
+}
+
+export function can_move_section_up(sections = [], section_index = -1) {
+  return section_index > 0 && section_index < sections.length;
+}
+
+export function can_move_section_down(sections = [], section_index = -1) {
+  return section_index >= 0 && section_index < sections.length - 1;
+}
+
+function exercise_list_group_from_single_run(blocks, section) {
+  const items = blocks
+    .slice(section.start_index, section.end_index)
+    .map((block) => (block.items || [])[0])
+    .filter(Boolean);
+  return {
+    ...default_group_block(),
+    name: '',
+    variation_mode: 'repeat',
+    repeat_count: exercise_list_sets_for_run(blocks, section.start_index, section.end_index),
+    items,
+    rounds: [],
+  };
+}
+
+function section_blocks_for_move(blocks, section) {
+  if (section.type === 'single_run') return [exercise_list_group_from_single_run(blocks, section)];
+  return blocks.slice(section.start_index, section.end_index);
+}
+
+export function move_builder_section(store, block_index, direction) {
+  normalize_exercise_list_runs(store);
+  const sections = builder_sections_from_blocks(store.workout_blocks);
+  const section_index = section_index_for_block_index(sections, block_index);
+  const step = direction < 0 ? -1 : 1;
+  const target_index = section_index + step;
+  if (section_index < 0 || target_index < 0 || target_index >= sections.length) return false;
+
+  const current = sections[section_index];
+  const target = sections[target_index];
+  const current_blocks = section_blocks_for_move(store.workout_blocks, current);
+  const target_blocks = section_blocks_for_move(store.workout_blocks, target);
+  const replaced_count = (current.end_index - current.start_index) + (target.end_index - target.start_index);
+  if (step < 0) {
+    store.workout_blocks.splice(target.start_index, replaced_count, ...current_blocks, ...target_blocks);
+  } else {
+    store.workout_blocks.splice(current.start_index, replaced_count, ...target_blocks, ...current_blocks);
+  }
+  normalize_exercise_list_runs(store);
+  return true;
 }
 
 function render_repeat_group(store, block, block_index) {
@@ -775,7 +861,7 @@ function render_group_block(store, block, block_index) {
 }
 
 function workout_ref_action_buttons(store, block_index) {
-  return block_action_buttons(block_index, store.workout_blocks.length, {
+  return section_action_buttons(store, block_index, {
     up: 'Move included workout up',
     down: 'Move included workout down',
     remove: 'Remove included workout',
@@ -832,12 +918,19 @@ function render_single_block_run(store, start_index) {
   store.workout_blocks[start_index].exercise_list_sets = list_sets;
   const section = document.createElement('section');
   section.className = 'fitness-builder-section fitness-builder-section--singles';
+  section.dataset.fitnessBlockIndex = String(start_index);
   section.innerHTML = `
     <div class="fitness-builder-section__head">
       <strong>Exercises</strong>
-      <label class="fitness-builder-list-sets">Sets
-        <input data-fitness-list-sets data-fitness-list-start-index="${start_index}" type="number" min="1" step="1" value="${escape_html(list_sets)}" aria-label="Exercise list sets">
-      </label>
+      <div class="fitness-builder-section__controls">
+        <label class="fitness-builder-list-sets">Sets
+          <input data-fitness-list-sets data-fitness-list-start-index="${start_index}" type="number" min="1" step="1" value="${escape_html(list_sets)}" aria-label="Exercise list sets">
+        </label>
+        ${section_action_buttons(store, start_index, {
+          up: 'Move exercise section up',
+          down: 'Move exercise section down',
+        }, { show_remove: false })}
+      </div>
     </div>
     <div class="fitness-builder-list">
       ${store.workout_blocks.slice(start_index, end_index)
@@ -860,7 +953,11 @@ function render_exercise_list_group_section(store, block, block_index) {
         <label class="fitness-builder-list-sets">Sets
           <input data-fitness-block-field="repeat_count" type="number" min="1" step="1" value="${escape_html(block.repeat_count || 1)}" aria-label="Exercise list sets">
         </label>
-        ${block_action_buttons(block_index, store.workout_blocks.length)}
+        ${section_action_buttons(store, block_index, {
+          up: 'Move exercise section up',
+          down: 'Move exercise section down',
+          remove: 'Remove exercise section',
+        })}
       </div>
     </div>
     <div class="fitness-builder-list">
@@ -888,7 +985,7 @@ function render_group_section(store, block, block_index) {
         <span>Group</span>
         <strong>${escape_html(group_section_title(block))}</strong>
       </div>
-      ${block_action_buttons(block_index, store.workout_blocks.length)}
+      ${section_action_buttons(store, block_index)}
     </div>
     ${render_group_block(store, block, block_index)}
   `;
@@ -1652,13 +1749,6 @@ function block_from_event(store, event) {
   return block ? { block, block_index } : null;
 }
 
-function move_block(store, from, to) {
-  if (to < 0 || to >= store.workout_blocks.length) return;
-  const [block] = store.workout_blocks.splice(from, 1);
-  store.workout_blocks.splice(to, 0, block);
-  normalize_exercise_list_runs(store);
-}
-
 function all_workout_items(store) {
   const rows = [];
   for (const block of store.workout_blocks || []) {
@@ -2122,13 +2212,11 @@ export function wire_health_controls(store, refresh_health) {
       return;
     }
     if (action === 'move-block-up' && block_context) {
-      move_block(store, block_context.block_index, block_context.block_index - 1);
-      render_health(store);
+      if (move_builder_section(store, block_context.block_index, -1)) render_health(store);
       return;
     }
     if (action === 'move-block-down' && block_context) {
-      move_block(store, block_context.block_index, block_context.block_index + 1);
-      render_health(store);
+      if (move_builder_section(store, block_context.block_index, 1)) render_health(store);
       return;
     }
     if (action === 'add-item' && block_context) {

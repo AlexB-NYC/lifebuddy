@@ -4,9 +4,12 @@ import test from 'node:test';
 
 import {
   apply_exercise_defaults_to_item,
+  builder_sections_from_blocks,
   builder_blocks_from_workout,
   can_move_item_down,
   can_move_item_up,
+  can_move_section_down,
+  can_move_section_up,
   default_workout_ref_block,
   exercise_target_fields,
   format_duration_seconds,
@@ -16,10 +19,12 @@ import {
   health_load_error_message,
   item_row_action_buttons,
   item_target_validation_message,
+  move_builder_section,
   move_item_within_list,
   parse_duration_input,
   parse_signed_duration_delta,
   render_selected_workout_ref_card,
+  section_action_buttons,
   render_unresolved_workout_ref_picker,
   upsert_saved_workout,
   workout_from_store,
@@ -485,6 +490,152 @@ test('fitness workout store serializes and validates delta targets', () => {
 
   store.workout_blocks[0].items[0].duration_delta_text = '-5:00';
   assert.throws(() => workout_from_store(store, null), /Duration delta makes an effective target non-positive/);
+});
+
+test('fitness builder sections collapse adjacent single blocks for section controls', () => {
+  const blocks = [
+    { block_type: 'single', items: [{ exercise_id: 1 }] },
+    { block_type: 'single', items: [{ exercise_id: 2 }] },
+    { block_type: 'workout_ref', referenced_workout_id: 9 },
+    { block_type: 'group', name: 'Heavy Bag Circuit', variation_mode: 'repeat', items: [] },
+    { block_type: 'single', items: [{ exercise_id: 3 }] },
+  ];
+  const sections = builder_sections_from_blocks(blocks);
+
+  assert.deepEqual(sections.map((section) => [section.type, section.start_index, section.end_index]), [
+    ['single_run', 0, 2],
+    ['workout_ref', 2, 3],
+    ['group', 3, 4],
+    ['single_run', 4, 5],
+  ]);
+  assert.equal(can_move_section_up(sections, 0), false);
+  assert.equal(can_move_section_down(sections, 0), true);
+  assert.equal(can_move_section_up(sections, 3), true);
+  assert.equal(can_move_section_down(sections, 3), false);
+});
+
+test('fitness exercise section controls expose section-level up and down states', () => {
+  const store = {
+    workout_blocks: [
+      { block_type: 'single', items: [{ exercise_id: 1 }] },
+      { block_type: 'workout_ref', referenced_workout_id: 9 },
+      { block_type: 'single', items: [{ exercise_id: 2 }] },
+    ],
+  };
+
+  const first_controls = section_action_buttons(store, 0, {
+    up: 'Move exercise section up',
+    down: 'Move exercise section down',
+  }, { show_remove: false });
+  const last_controls = section_action_buttons(store, 2, {
+    up: 'Move exercise section up',
+    down: 'Move exercise section down',
+  }, { show_remove: false });
+
+  assert.match(first_controls, /aria-label="Move exercise section up"/);
+  assert.match(first_controls, /aria-label="Move exercise section down"/);
+  assert.match(first_controls, /data-fitness-action="move-block-up"[^>]*disabled/);
+  assert.doesNotMatch(first_controls, /data-fitness-action="move-block-down"[^>]*disabled/);
+  assert.doesNotMatch(first_controls, /data-fitness-action="remove-block"/);
+  assert.doesNotMatch(last_controls, /data-fitness-action="move-block-up"[^>]*disabled/);
+  assert.match(last_controls, /data-fitness-action="move-block-down"[^>]*disabled/);
+});
+
+test('fitness section reorder moves an adjacent-single exercise section as one unit', () => {
+  const store = {
+    workout_blocks: [
+      { block_type: 'single', items: [{ exercise_id: 1, distance_unit: 'km' }] },
+      { block_type: 'workout_ref', referenced_workout_id: 20 },
+      {
+        block_type: 'single',
+        exercise_list_sets: '3',
+        items: [{ exercise_id: 2, reps_text: '25', reps_delta_text: '-5', distance_unit: 'km' }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 3, duration_text: '1:30', duration_delta_text: '0:10', distance_unit: 'km' }],
+      },
+    ],
+  };
+
+  assert.equal(move_builder_section(store, 2, -1), true);
+
+  assert.deepEqual(store.workout_blocks.map((block) => block.block_type), ['single', 'group', 'workout_ref']);
+  assert.equal(store.workout_blocks[1].variation_mode, 'repeat');
+  assert.equal(store.workout_blocks[1].repeat_count, '3');
+  assert.deepEqual(store.workout_blocks[1].items.map((item) => item.exercise_id), [2, 3]);
+  assert.equal(store.workout_blocks[1].items[0].reps_delta_text, '-5');
+  assert.equal(store.workout_blocks[1].items[1].duration_delta_text, '0:10');
+  assert.equal(store.workout_blocks[0].exercise_list_sets, 1);
+});
+
+test('fitness section reorder preserves exercise section sets deltas and save order', () => {
+  const store = {
+    exercises: [
+      { id: 1, name: 'Push-Ups', show_reps: true, show_duration: false, show_distance: false, show_sets: false, show_delta: true },
+      { id: 2, name: 'Plank', show_reps: false, show_duration: true, show_distance: false, show_sets: false, show_delta: true },
+      { id: 3, name: 'Road Run', show_reps: false, show_duration: false, show_distance: true, show_sets: false, show_delta: true },
+    ],
+    saved_workouts: [],
+    workouts: [{ id: 20, name: 'Calisthenics', blocks: [] }],
+    workout_blocks: [
+      { block_type: 'workout_ref', referenced_workout_id: 20 },
+      {
+        block_type: 'group',
+        name: null,
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [
+          { exercise_id: 1, reps_text: '25', reps_delta_text: '-5', distance_unit: 'km', sets: 1 },
+          { exercise_id: 2, duration_text: '1:30', duration_delta_text: '0:10', distance_unit: 'km', sets: 1 },
+        ],
+      },
+      {
+        block_type: 'group',
+        name: 'Heavy Bag Circuit',
+        variation_mode: 'repeat',
+        repeat_count: 2,
+        items: [{ exercise_id: 1, reps_text: '10', distance_unit: 'km', sets: 1 }],
+      },
+      {
+        block_type: 'single',
+        items: [{ exercise_id: 3, distance_value_text: '8', distance_delta_value_text: '0.5', distance_unit: 'km', sets: 1 }],
+      },
+    ],
+  };
+
+  assert.equal(move_builder_section(store, 1, 1), true);
+  assert.deepEqual(store.workout_blocks.map((block) => block.block_type), ['workout_ref', 'group', 'group', 'single']);
+  assert.equal(store.workout_blocks[2].name, null);
+  assert.equal(store.workout_blocks[2].repeat_count, 3);
+  assert.deepEqual(store.workout_blocks[2].items.map((item) => item.exercise_id), [1, 2]);
+  assert.equal(store.workout_blocks[2].items[0].reps_delta_text, '-5');
+  assert.equal(store.workout_blocks[2].items[1].duration_delta_text, '0:10');
+
+  const workout = workout_from_store(store, null);
+  assert.deepEqual(workout.blocks.map((block) => block.block_type), ['workout_ref', 'group', 'group', 'single']);
+  assert.equal(workout.blocks[2].repeat_count, 3);
+  assert.deepEqual(workout.blocks[2].items.map((item) => [item.exercise_name, item.reps_delta, item.duration_delta_seconds]), [
+    ['Push-Ups', -5, null],
+    ['Plank', null, 10],
+  ]);
+  assert.equal(workout.blocks[3].items[0].distance_unit, 'km');
+  assert.equal(workout.blocks[3].items[0].distance_delta_value, 0.5);
+});
+
+test('fitness section reorder moves included workouts around whole exercise runs', () => {
+  const store = {
+    workout_blocks: [
+      { block_type: 'single', items: [{ exercise_id: 1 }] },
+      { block_type: 'single', items: [{ exercise_id: 2 }] },
+      { block_type: 'workout_ref', referenced_workout_id: 9 },
+    ],
+  };
+
+  assert.equal(move_builder_section(store, 2, -1), true);
+
+  assert.deepEqual(store.workout_blocks.map((block) => block.block_type), ['workout_ref', 'group']);
+  assert.deepEqual(store.workout_blocks[1].items.map((item) => item.exercise_id), [1, 2]);
 });
 
 test('fitness item reorder controls expose disabled edge states', () => {
