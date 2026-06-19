@@ -9,6 +9,7 @@ import {
   calendar_card_location,
   calendar_cell_location,
   calendar_card_snippets,
+  calendar_todo_move_updates,
   calendar_item_time_range,
   calendar_item_time,
   day_has_work_shifts,
@@ -418,6 +419,40 @@ test('calendar_item_time prefers todo due_time then due_at and do_at', () => {
   assert.equal(calendar_item_time({ kind: 'activity', title: 'Training', start_time: '5:45 PM' }), '17:45');
 });
 
+test('calendar_todo_move_updates preserves time metadata while changing calendar dates', () => {
+  const updates = calendar_todo_move_updates({
+    id: 'todo-1',
+    due_date: '2026-06-10',
+    due_time: '08:30',
+    due_at: '2026-06-10T08:30:00.000Z',
+    do_at: '2026-06-10T07:45:00.000Z',
+    due_start_time: '08:00',
+    due_duration_minutes: 180,
+    time_abstraction_id: 'morning-abstraction',
+    time_abstraction_name: 'morning',
+  }, '2026-06-12');
+
+  assert.deepEqual(updates, {
+    due_date: '2026-06-12',
+    due_at: '2026-06-12T08:30:00.000Z',
+    do_at: '2026-06-12T07:45:00.000Z',
+    due_time: '08:30',
+    due_start_time: '08:00',
+    due_duration_minutes: 180,
+    time_abstraction_id: 'morning-abstraction',
+    time_abstraction_name: 'morning',
+  });
+});
+
+test('calendar_todo_move_updates keeps date-only todos date-only', () => {
+  assert.deepEqual(calendar_todo_move_updates({
+    id: 'todo-2',
+    due_date: '2026-06-10',
+  }, '2026-06-13'), {
+    due_date: '2026-06-13',
+  });
+});
+
 test('calendar item time ranges expose stacked start and end times for range items', () => {
   assert.deepEqual(calendar_item_time_range({
     kind: 'work',
@@ -475,10 +510,10 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
       { employer_name: 'ACME', effective_job_title: 'Server', start_time: '13:00', end_time: '17:00' },
     ],
     workouts: [
-      { title: 'Workout: Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
+      { id: 44, title: 'Workout: Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
     ],
     todos: [
-      { title: 'Pack bag', due_time: '8:30 AM' },
+      { id: 'todo-pack', title: 'Pack bag', due_date: '2026-06-20', due_time: '8:30 AM' },
     ],
   };
 
@@ -495,6 +530,15 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
     ['todo', '08:30', null, 'Pack bag', 'calendar-line calendar-line--todo'],
     ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
     ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
+  ]);
+  assert.deepEqual(snippets.filter((snippet) => snippet.drag_type).map((snippet) => [
+    snippet.type,
+    snippet.drag_type,
+    snippet.drag_id,
+    snippet.drag_source_date,
+  ]), [
+    ['workout', 'workout', 44, '2026-06-20'],
+    ['todo', 'todo', 'todo-pack', '2026-06-20'],
   ]);
 });
 

@@ -644,6 +644,15 @@ class FakeStatement {
       this.db.fitness_scheduled_workouts.set(id, fitness_scheduled_workout_from_binds(this.values, id));
       return { success: true, meta: { last_row_id: id } };
     }
+    if (normalized.startsWith('update fitness_scheduled_workouts set scheduled_date =')) {
+      const [scheduled_date, updated_at, user_id, scheduled_workout_id] = this.values;
+      const workout = this.db.fitness_scheduled_workouts.get(Number(scheduled_workout_id));
+      if (workout && workout.user_id === user_id) {
+        workout.scheduled_date = scheduled_date;
+        workout.updated_at = updated_at;
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('update fitness_workouts set archived_at =')) {
       const [archived_at, user_id, workout_id] = this.values;
       const workout = this.db.fitness_workouts.get(Number(workout_id));
@@ -1154,6 +1163,11 @@ class FakeStatement {
       if (workout?.user_id !== user_id) return null;
       if (normalized.includes('archived_at is null') && workout.archived_at) return null;
       return workout;
+    }
+    if (normalized.includes('from fitness_scheduled_workouts s') && normalized.includes('where s.user_id = ?1 and s.id = ?2')) {
+      const [user_id, scheduled_workout_id] = this.values;
+      const workout = this.db.fitness_scheduled_workouts.get(Number(scheduled_workout_id));
+      return workout?.user_id === user_id ? join_scheduled_fitness_workout(this.db, workout) : null;
     }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
       return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
