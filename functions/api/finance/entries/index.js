@@ -44,6 +44,8 @@ export async function onRequestPost(context) {
       offset_account_id: body.offset_account_id,
       source: body.source || 'web',
       raw_input: body.raw_input || null,
+      tags: body.tags,
+      tag_names: body.tag_names,
     });
     return json_response({ success: true, data: entry, error: null }, { status: 201 });
   } catch (error) {

@@ -268,6 +268,35 @@ test('telegram spent message creates one-off expense without stealing todo parsi
   assert.equal(entries[0].amount_cents, 500);
   assert.equal(entries[0].source, 'telegram');
   assert.equal(entries[0].raw_input, 'spent $5 on pizza');
+  assert.deepEqual(entries[0].tags, []);
+});
+
+test('telegram finance parser records trailing for phrase as finance tag', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Spent $9 on Bridgit Subscription for Finances', 'finance-expense-tagged'),
+    now: new Date('2026-06-19T12:00:00.000Z'),
+  });
+
+  assert.equal(response.text, [
+    'Recorded expense:',
+    '$9.00 - Bridgit Subscription',
+    'Date: 6/19/2026',
+    'Account: Default Checking',
+    'Tags: Finances',
+    'Balance: -$9.00',
+  ].join('\n'));
+  assert.equal(db.todos.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-19',
+    end_date: '2026-06-19',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].description, 'Bridgit Subscription');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['Finances']);
 });
 
 test('linked telegram finance entries use the linked account and do not create todos', async () => {

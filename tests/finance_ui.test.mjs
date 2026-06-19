@@ -28,6 +28,7 @@ test('finance markup uses add entry modal and orders journal, recurring, then ac
   assert.match(html, /id="cancel-finance-entry-modal"/);
   assert.match(html, /id="finance-monthly-days" hidden/);
   assert.match(html, /id="finance-monthly-days-grid"/);
+  assert.match(html, /<label>Tags <input name="tags"/);
   assert.match(html, /<details class="finance-add-account" id="finance-add-account-details">\s*<summary>Add bank account<\/summary>/);
   assert.doesNotMatch(html, /<details class="finance-add-account"[^>]*open/);
 });

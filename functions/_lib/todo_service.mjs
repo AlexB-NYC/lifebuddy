@@ -334,6 +334,7 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
     description: parsed.description,
     source,
     raw_input,
+    tags: parsed.tags,
   }, now);
   let balances = null;
   try {
@@ -356,6 +357,7 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
       `${entry.amount} - ${entry.description}`,
       `Date: ${format_short_date(entry.entry_date, { include_year: true })}`,
       `Account: ${account_name}`,
+      entry.tags?.length ? `Tags: ${entry.tags.map((tag) => tag.name).join(', ')}` : null,
       balance ? `Balance: ${balance}` : null,
     ].filter(Boolean).join('\n'),
   };

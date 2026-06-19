@@ -671,6 +671,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-row__main { display: grid; gap: .15rem; min-width: 0; }
 .finance-row__date { color: var(--color-accent); font-weight: 800; }
 .finance-row--recurring { border-style: dashed; }
+.finance-tags { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.finance-tag { border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-text) !important; background: rgba(76, 201, 240, .12); padding: .14rem .48rem; font-size: .74rem !important; }
 .finance-amount { font-weight: 800; }
 .finance-amount--debit { color: var(--color-accent-2) !important; }
 .finance-amount--credit { color: #86efac !important; }
