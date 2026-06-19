@@ -157,6 +157,7 @@
                 <h4 id="fitness-create-title">Workout Builder</h4>
               </div>
               <form id="fitness-workout-form" class="fitness-form" novalidate>
+                <p class="fitness-edit-notice" id="fitness-edit-notice" hidden></p>
                 <div class="todo-form__row">
                   <label>Workout name <input id="fitness-workout-name" name="name" required maxlength="160" placeholder="Conditioning Circuit"></label>
                   <label>Notes <input name="notes" maxlength="1000" placeholder="Optional"></label>
@@ -168,24 +169,11 @@
                 </div>
                 <div id="fitness-block-list" class="fitness-block-list"></div>
                 <div class="fitness-form__actions">
-                  <button class="btn-primary" type="submit">Save workout</button>
+                  <button class="btn-primary" type="submit" id="fitness-workout-submit">Save workout</button>
+                  <button class="btn-subtle" type="button" id="fitness-cancel-edit" hidden>Cancel edit</button>
                 </div>
                 <p class="form-message" id="fitness-workout-message" aria-live="polite"></p>
               </form>
-            </section>
-
-            <section class="health-card" aria-labelledby="fitness-preview-title">
-              <div class="health-card__head">
-                <h4 id="fitness-preview-title">Live Preview</h4>
-              </div>
-              <div id="fitness-live-preview" class="fitness-live-preview"></div>
-            </section>
-
-            <section class="health-card" aria-labelledby="fitness-saved-title">
-              <div class="health-card__head">
-                <h4 id="fitness-saved-title">Saved Workouts</h4>
-              </div>
-              <div id="fitness-workout-list" class="fitness-workout-list"></div>
             </section>
 
             <section class="health-card" aria-labelledby="fitness-schedule-title">
@@ -203,6 +191,13 @@
                 <p class="form-message" id="fitness-schedule-message" aria-live="polite"></p>
               </form>
               <div id="fitness-scheduled-list" class="fitness-scheduled-list"></div>
+            </section>
+
+            <section class="health-card" aria-labelledby="fitness-saved-title">
+              <div class="health-card__head">
+                <h4 id="fitness-saved-title">Saved Workouts</h4>
+              </div>
+              <div id="fitness-workout-list" class="fitness-workout-list"></div>
             </section>
           </div>
         </div>

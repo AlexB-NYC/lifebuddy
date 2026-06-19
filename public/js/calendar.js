@@ -1,4 +1,4 @@
-import { calendar_api, finance_api } from './api.js';
+import { calendar_api, finance_api, fitness_api, todo_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 
@@ -41,6 +41,26 @@ function add_months(month, offset) {
 
 function date_string(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function replace_leading_date(value, target_date) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return value ?? null;
+  const text = String(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? `${target_date}${text.slice(10)}` : text;
+}
+
+export function calendar_todo_move_updates(todo = {}, target_date) {
+  const updates = { due_date: target_date };
+  ['due_at', 'do_at'].forEach((field) => {
+    if (Object.prototype.hasOwnProperty.call(todo, field)) {
+      updates[field] = replace_leading_date(todo[field], target_date);
+    }
+  });
+  ['due_time', 'due_start_time', 'due_duration_minutes', 'time_abstraction_id', 'time_abstraction_name'].forEach((field) => {
+    if (Object.prototype.hasOwnProperty.call(todo, field)) updates[field] = todo[field] ?? null;
+  });
+  return updates;
 }
 
 function today_date_string() {
@@ -568,7 +588,18 @@ function snippet_class(type, { completed = false, is_timed_range = false } = {})
   ].filter(Boolean).join(' ');
 }
 
-function calendar_card_snippet({ type, item, label, completed = false, order = 0, display_time = null, sort_time = null }) {
+function calendar_card_snippet({
+  type,
+  item,
+  label,
+  completed = false,
+  order = 0,
+  display_time = null,
+  sort_time = null,
+  drag_type = null,
+  drag_id = null,
+  drag_source_date = null,
+}) {
   const { start_time, end_time } = calendar_item_time_range(item);
   const is_timed_range = !!(start_time && end_time);
   const resolved_display_time = display_time || start_time;
@@ -589,6 +620,9 @@ function calendar_card_snippet({ type, item, label, completed = false, order = 0
     className: snippet_class(type, { completed, is_timed_range }),
     completed,
     order,
+    drag_type,
+    drag_id,
+    drag_source_date,
   };
 }
 
@@ -615,6 +649,9 @@ export function calendar_card_snippets(day = {}) {
     label: workout_label(workout),
     completed: !!workout.completed_at,
     order: entries.length + work_shifts.length + index,
+    drag_type: 'workout',
+    drag_id: workout.id,
+    drag_source_date: workout.scheduled_date || day.date,
   }));
   const todos = (day.todos || []).map((todo, index) => {
     const display_time = todo_card_display_time(todo);
@@ -627,6 +664,9 @@ export function calendar_card_snippets(day = {}) {
       order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,
+      drag_type: 'todo',
+      drag_id: todo.id,
+      drag_source_date: todo.calendar_date || todo.due_date || day.date,
     });
   });
   const type_order = { activity: 0, work: 1, workout: 2, todo: 3, transport: 4, lodging: 5 };
@@ -644,6 +684,12 @@ export function calendar_card_snippets(day = {}) {
 function create_calendar_line(snippet) {
   const line = document.createElement('span');
   line.className = snippet.className;
+  if (snippet.drag_type && snippet.drag_id != null && snippet.drag_source_date) {
+    line.classList.add('calendar-line--draggable');
+    line.dataset.calendarDragType = snippet.drag_type;
+    line.dataset.calendarDragId = String(snippet.drag_id);
+    line.dataset.calendarDragSourceDate = snippet.drag_source_date;
+  }
   if (snippet.start_time && snippet.end_time) {
     const times = document.createElement('span');
     times.className = 'calendar-line__times';
@@ -1346,6 +1392,142 @@ async function submit_day_form(store, form) {
   open_day_modal_with_day(updated);
 }
 
+function calendar_drag_item_from_store(store, type, id, source_date) {
+  const day = store?.day_data_by_date?.get(source_date);
+  const items = type === 'todo' ? day?.todos : type === 'workout' ? day?.workouts : [];
+  return (items || []).find((item) => String(item.id) === String(id)) || null;
+}
+
+async function move_calendar_drag_item(store, drag_state, target_date) {
+  const item = calendar_drag_item_from_store(store, drag_state.type, drag_state.id, drag_state.source_date);
+  if (drag_state.type === 'todo') {
+    await todo_api.update(drag_state.id, calendar_todo_move_updates(item || {}, target_date));
+    return;
+  }
+  if (drag_state.type === 'workout') {
+    await fitness_api.update_scheduled_workout(drag_state.id, { scheduled_date: target_date });
+    return;
+  }
+  throw new Error('This calendar item cannot be moved.');
+}
+
+function calendar_day_from_point(client_x, client_y) {
+  const element = document.elementFromPoint?.(client_x, client_y);
+  return element?.closest?.('.calendar-day[data-date]') || null;
+}
+
+function clear_calendar_drop_target(drag_state) {
+  drag_state?.target_day?.classList.remove('calendar-day--drop-target');
+  if (drag_state) drag_state.target_day = null;
+}
+
+function update_calendar_drop_target(drag_state, event) {
+  const next_day = calendar_day_from_point(event.clientX, event.clientY);
+  if (next_day === drag_state.target_day) return;
+  clear_calendar_drop_target(drag_state);
+  if (next_day) {
+    next_day.classList.add('calendar-day--drop-target');
+    drag_state.target_day = next_day;
+  }
+}
+
+function wire_calendar_drag(container, store) {
+  const hold_ms = 220;
+  const move_threshold = 8;
+  let drag_state = null;
+  let suppress_click_until = 0;
+
+  const suppress_click = () => {
+    suppress_click_until = Date.now() + 450;
+  };
+  const reset_drag = () => {
+    if (!drag_state) return;
+    clearTimeout(drag_state.hold_timer);
+    clear_calendar_drop_target(drag_state);
+    drag_state.line.classList.remove('calendar-line--is-dragging');
+    drag_state = null;
+  };
+  const start_drag = (event) => {
+    if (!drag_state || drag_state.dragging) return;
+    drag_state.dragging = true;
+    drag_state.line.classList.add('calendar-line--is-dragging');
+    update_calendar_drop_target(drag_state, event);
+    set_status('Drop on another day to move.');
+  };
+
+  container.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    const line = event.target.closest?.('.calendar-line--draggable[data-calendar-drag-type]');
+    if (!line || !container.contains(line)) return;
+    const source_day = line.closest('.calendar-day[data-date]');
+    if (!source_day) return;
+    drag_state = {
+      pointer_id: event.pointerId,
+      pointer_type: event.pointerType || 'mouse',
+      line,
+      type: line.dataset.calendarDragType,
+      id: line.dataset.calendarDragId,
+      source_date: line.dataset.calendarDragSourceDate || source_day.dataset.date,
+      start_x: event.clientX,
+      start_y: event.clientY,
+      target_day: null,
+      dragging: false,
+      hold_timer: null,
+    };
+    drag_state.hold_timer = setTimeout(() => start_drag(event), hold_ms);
+    line.setPointerCapture?.(event.pointerId);
+  });
+
+  container.addEventListener('pointermove', (event) => {
+    if (!drag_state || event.pointerId !== drag_state.pointer_id) return;
+    const distance = Math.hypot(event.clientX - drag_state.start_x, event.clientY - drag_state.start_y);
+    if (!drag_state.dragging && drag_state.pointer_type !== 'touch' && distance >= move_threshold) start_drag(event);
+    if (!drag_state.dragging) return;
+    event.preventDefault();
+    update_calendar_drop_target(drag_state, event);
+  }, { passive: false });
+
+  container.addEventListener('pointerup', async (event) => {
+    if (!drag_state || event.pointerId !== drag_state.pointer_id) return;
+    const finished_drag = drag_state.dragging;
+    const target_date = drag_state.target_day?.dataset.date || null;
+    const source_date = drag_state.source_date;
+    const completed_state = { ...drag_state };
+    drag_state.line.releasePointerCapture?.(event.pointerId);
+    reset_drag();
+    if (!finished_drag) return;
+
+    event.preventDefault();
+    suppress_click();
+    if (!target_date || target_date === source_date) {
+      set_status('');
+      return;
+    }
+
+    set_status('Moving calendar item...');
+    try {
+      await move_calendar_drag_item(store, completed_state, target_date);
+      await reload_calendar_data(store);
+      set_status('Calendar item moved.');
+    } catch (error) {
+      set_status(`Unable to move calendar item: ${error.message}`);
+    }
+  });
+
+  container.addEventListener('pointercancel', (event) => {
+    if (!drag_state || event.pointerId !== drag_state.pointer_id) return;
+    if (drag_state.dragging) suppress_click();
+    reset_drag();
+    set_status('');
+  });
+
+  return {
+    should_suppress_click() {
+      return Date.now() < suppress_click_until;
+    },
+  };
+}
+
 function wire_day_modal(store) {
   const modal = document.getElementById('calendar-day-modal');
   const close = document.getElementById('close-calendar-day-modal');
@@ -1430,7 +1612,13 @@ export async function initialize_calendar_view(store = create_calendar_store()) 
   store.initialized = true;
   window.setTimeout(() => scroll_to_today(container, scroll_container, store), 0);
   wire_day_modal(store);
+  const calendar_drag = wire_calendar_drag(container, store);
   container.addEventListener('click', (event) => {
+    if (calendar_drag.should_suppress_click()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const day = event.target.closest('.calendar-day[data-date]');
     if (!day) return;
     open_day_modal(store, day.dataset.date).catch((error) => set_status(error.message));

@@ -432,6 +432,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day--today.calendar-day--has-work { outline: 2px solid var(--color-accent); outline-offset: -5px; }
 .calendar-day--past::after { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: calc(var(--radius-md) - 2px); background: rgba(3, 8, 18, .44); pointer-events: none; }
 :root[data-theme="light"] .calendar-day--past::after { background: rgba(100, 116, 139, .34); }
+.calendar-day--drop-target { outline: 2px solid var(--color-accent-2); outline-offset: -5px; }
 .calendar-day--has-finance { padding-bottom: 2.35rem; }
 .calendar-day__top { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .calendar-day__number { flex: 0 0 auto; color: var(--calendar-day-accent, var(--color-muted)); font-size: .8rem; font-weight: 800; }
@@ -441,6 +442,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .day-card-finance-balance { flex: 0 0 auto; margin-left: auto; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .calendar-line { display: block; color: var(--calendar-day-foreground, rgba(243, 247, 253, .9)); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-line--draggable { cursor: grab; touch-action: manipulation; }
+.calendar-line--draggable.calendar-line--is-dragging { cursor: grabbing; opacity: .68; }
 .calendar-day__untimed { display: grid; gap: .18rem; min-width: 0; }
 .calendar-day__untimed .calendar-line { opacity: .86; }
 .calendar-day__timeline { position: relative; height: var(--calendar-day-timeline-height, 104px); min-height: 0; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; pointer-events: none; border-radius: calc(var(--radius-sm) + 1px); }
@@ -453,6 +456,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__timeline--overflow-above::before,
 .calendar-day__timeline--overflow-below::after { opacity: 1; }
 .calendar-day__timeline-track { position: absolute; z-index: 1; top: 0; left: 0; right: 0; min-height: 100%; will-change: transform; }
+.calendar-day__timeline .calendar-line--draggable { pointer-events: auto; }
 .calendar-line--timeline { position: absolute; left: 0; right: 0; display: flex; align-items: center; border-left: 2px solid color-mix(in srgb, currentColor 52%, transparent); border-radius: var(--radius-sm); background: rgba(3, 8, 18, .18); padding: .08rem .25rem .08rem .35rem; }
 .calendar-line--timeline.calendar-line--timed-range { display: grid; }
 .calendar-line--timed-range { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: .42rem; white-space: normal; }
@@ -568,6 +572,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-builder-section__controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .fitness-builder-section__title span, .fitness-builder-section__head > strong { color: var(--color-muted); font-size: .76rem; font-weight: 800; text-transform: uppercase; }
 .fitness-builder-section__title strong, .fitness-round__head strong { color: var(--color-text); }
+.fitness-edit-notice { margin: 0; color: var(--color-muted); font-size: .84rem; }
 .fitness-builder-list-sets { display: flex; align-items: center; gap: .45rem; color: var(--color-muted); font-size: .82rem; font-weight: 800; }
 .fitness-builder-list-sets input { width: 4.5rem; }
 .fitness-builder-list, .fitness-block-fields, .fitness-rounds, .fitness-round { display: grid; gap: .5rem; }
@@ -588,7 +593,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .fitness-config-defaults { display: grid; gap: var(--space-2); }
 .fitness-form--modal { gap: var(--space-3); }
-.fitness-live-preview, .fitness-preview { display: grid; gap: .65rem; }
+.fitness-preview { display: grid; gap: .65rem; }
 .fitness-preview__title { color: var(--color-text); }
 .fitness-preview__blocks, .fitness-preview__blocks ul, .fitness-preview-list { margin: 0; padding-left: 1.25rem; }
 .fitness-preview__blocks { display: grid; gap: .65rem; color: var(--color-muted); font-size: .86rem; }
@@ -603,6 +608,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-workout-item { display: grid; gap: .5rem; }
 .fitness-workout-item__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .fitness-workout-item__title { display: grid; gap: .2rem; min-width: 0; }
+.fitness-workout-item__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .fitness-workout-item strong, .fitness-scheduled-item strong { color: var(--color-text); }
 .fitness-workout-item span, .fitness-scheduled-item span { color: var(--color-muted); font-size: .82rem; }
 .fitness-scheduled-item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
