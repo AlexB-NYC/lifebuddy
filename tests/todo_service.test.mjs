@@ -4,6 +4,7 @@ import { FakeD1 } from './fake_d1.mjs';
 import { create_telegram_link_code, create_user_with_password } from '../functions/_lib/auth_repository.mjs';
 import { handle_incoming_message, parse_telegram_date_range } from '../functions/_lib/todo_service.mjs';
 import { create_simple_finance_entry, list_finance_entries } from '../functions/_lib/finance_repository.mjs';
+import { create_fitness_exercise, create_fitness_workout, list_scheduled_workouts } from '../functions/_lib/fitness_repository.mjs';
 import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
 
 const env = {
@@ -54,6 +55,30 @@ async function link_telegram_sender(db, user, external_user_id = 'telegram-linke
   });
   assert.match(response.text, /Telegram linked/);
   return external_user_id;
+}
+
+async function seed_telegram_workouts(db, user_id = 'test-user') {
+  const exercise = await create_fitness_exercise(db, user_id, {
+    name: `Push-Up ${user_id}`,
+    show_reps: true,
+  }, new Date('2026-06-01T00:00:00.000Z'));
+  const names = ['Full Body A', 'Lower Body', 'Push Day'];
+  const workouts = [];
+  for (const name of names) {
+    workouts.push(await create_fitness_workout(db, user_id, {
+      name,
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, reps: 10 }] }],
+    }, new Date(`2026-06-0${workouts.length + 1}T00:00:00.000Z`)));
+  }
+  return workouts;
+}
+
+async function scheduled_workouts_for_test(db, user_id = 'test-user') {
+  return list_scheduled_workouts(db, {
+    user_id,
+    start_date: '2026-06-01',
+    end_date: '2026-06-30',
+  });
 }
 
 test('creates todo from natural language', async () => {
@@ -297,6 +322,204 @@ test('telegram finance parser records trailing for phrase as finance tag', async
   assert.equal(entries.length, 1);
   assert.equal(entries[0].description, 'Bridgit Subscription');
   assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['Finances']);
+});
+
+test('/workouts lists saved workouts and cancel clears pending scheduling', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/workouts', 'workouts-list'),
+    now,
+  });
+
+  assert.equal(response.text, [
+    'Saved workouts:',
+    '1 - Full Body A',
+    '2 - Lower Body',
+    '3 - Push Day',
+    '',
+    'Reply with a workout number and time, or C to cancel.',
+  ].join('\n'));
+  assert.equal([...db.pending_messages.values()].some((pending) => pending.kind === 'workout_schedule_list'), true);
+
+  const cancel = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('C', 'workouts-cancel'),
+    now,
+  });
+  assert.equal(cancel.text, 'Workout scheduling cancelled.');
+  assert.equal(db.pending_messages.size, 0);
+});
+
+test('/workouts empty state does not enter pending scheduling', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/workouts', 'workouts-empty'),
+    now,
+  });
+
+  assert.equal(response.text, 'No saved workouts yet.');
+  assert.equal(db.pending_messages.size, 0);
+});
+
+test('/workouts number-only reply asks when and schedules selected workout on next reply', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+  await handle_incoming_message({ db, env, message: telegram_message('/workouts', 'workouts-select-start'), now });
+
+  const selected = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('3', 'workouts-select-number'),
+    now,
+  });
+  assert.equal(selected.text, 'When should I schedule Push Day?');
+  assert.equal([...db.pending_messages.values()][0].kind, 'workout_schedule_time');
+
+  const scheduled = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Saturday at 3pm', 'workouts-select-time'),
+    now,
+  });
+  assert.equal(scheduled.text, [
+    'Scheduled workout: Push Day',
+    'Date: Saturday, June 13, 2026, 3:00 PM',
+  ].join('\n'));
+  assert.equal(db.todos.size, 0);
+  const rows = await scheduled_workouts_for_test(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].workout_name, 'Push Day');
+  assert.equal(rows[0].scheduled_date, '2026-06-13');
+  assert.equal(rows[0].start_time, '15:00');
+});
+
+test('/workouts accepts number plus date time and blocks unrelated pending finance parsing', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+  await handle_incoming_message({ db, env, message: telegram_message('/workouts', 'workouts-inline-start'), now });
+
+  const unrelated = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $14 on 3 Bears (Groceries)', 'workouts-unrelated'),
+    now,
+  });
+  assert.match(unrelated.text, /^Saved workouts:/);
+  assert.equal(db.finance_journal_entries.size, 0);
+
+  const scheduled = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('3 on Saturday at 3pm', 'workouts-inline-schedule'),
+    now,
+  });
+  assert.match(scheduled.text, /^Scheduled workout: Push Day/);
+  assert.equal((await scheduled_workouts_for_test(db)).length, 1);
+});
+
+test('direct Telegram workout messages schedule saved workouts before todo parsing', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  const scheduled = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Workout 3 Saturday at 3pm', 'direct-workout'),
+    now,
+  });
+  assert.equal(scheduled.text, [
+    'Scheduled workout: Push Day',
+    'Date: Saturday, June 13, 2026, 3:00 PM',
+  ].join('\n'));
+
+  const scheduled_do = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Do workout #3 on Saturday at 3pm', 'direct-do-workout'),
+    now,
+  });
+  assert.match(scheduled_do.text, /^Scheduled workout: Push Day/);
+  assert.equal(db.todos.size, 0);
+  assert.equal((await scheduled_workouts_for_test(db)).length, 2);
+});
+
+test('direct workout number without time asks when and out-of-range errors clearly', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  const ask = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Workout 3', 'direct-workout-number'),
+    now,
+  });
+  assert.equal(ask.text, 'When should I schedule Push Day?');
+  assert.equal([...db.pending_messages.values()][0].kind, 'workout_schedule_time');
+
+  const cancel = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('cancel', 'direct-workout-cancel'),
+    now,
+  });
+  assert.equal(cancel.text, 'Workout scheduling cancelled.');
+
+  const missing = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Workout 7 Saturday at 3pm', 'direct-workout-missing'),
+    now,
+  });
+  assert.equal(missing.text, "I couldn't find workout #7. Send /workouts to see saved workouts.");
+  assert.equal((await scheduled_workouts_for_test(db)).length, 0);
+});
+
+test('workout scheduling supports AM PM clarification without creating todos', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  const prompt = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Workout 3 Saturday at 3', 'workout-ambiguous-start'),
+    now,
+  });
+  assert.equal(prompt.text, am_pm_prompt);
+  assert.equal([...db.pending_messages.values()][0].kind, 'workout_schedule_ambiguous_meridiem');
+
+  const scheduled = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('2', 'workout-ambiguous-pm'),
+    now,
+  });
+  assert.equal(scheduled.text, [
+    'Scheduled workout: Push Day',
+    'Date: Saturday, June 13, 2026, 3:00 PM',
+  ].join('\n'));
+  assert.equal(db.todos.size, 0);
+  const rows = await scheduled_workouts_for_test(db);
+  assert.equal(rows[0].start_time, '15:00');
+});
+
+test('bare workout number outside workout pending flow does not schedule a workout', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('3', 'bare-number-no-workout'),
+    now,
+  });
+  assert.equal((await scheduled_workouts_for_test(db)).length, 0);
 });
 
 test('linked telegram finance entries use the linked account and do not create todos', async () => {

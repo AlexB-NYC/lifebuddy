@@ -12,6 +12,7 @@ import {
   list_journal_entries,
   projected_balances,
 } from './finance_repository.mjs';
+import { schedule_fitness_workout } from './fitness_repository.mjs';
 import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
 import {
   create_todo,
@@ -30,6 +31,15 @@ import {
   select_time_zone_option_reply,
 } from './timezone_lookup.mjs';
 import { list_time_abstractions } from './time_abstractions_repository.mjs';
+import {
+  format_numbered_saved_workouts_prompt,
+  get_numbered_saved_workouts,
+  is_workout_schedule_cancel,
+  is_workouts_command,
+  parse_workout_schedule_message,
+  scheduled_workout_confirmation,
+  workout_by_number,
+} from './telegram_workout_scheduler.mjs';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
@@ -38,6 +48,10 @@ const PENDING_AMBIGUOUS_MERIDIEM_KIND = 'ambiguous_meridiem';
 const PENDING_AMBIGUOUS_TIMEZONE_KIND = 'ambiguous_timezone';
 const PENDING_LIST_CHOICE_KIND = 'list_choice';
 const PENDING_LAST_TODO_LIST_KIND = 'last_todo_list';
+const PENDING_WORKOUT_LIST_KIND = 'workout_schedule_list';
+const PENDING_WORKOUT_TIME_KIND = 'workout_schedule_time';
+const PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND = 'workout_schedule_ambiguous_meridiem';
+const PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND = 'workout_schedule_ambiguous_timezone';
 const MAX_TELEGRAM_LIST_ITEMS = 25;
 
 function default_user_id(env = {}) {
@@ -67,6 +81,8 @@ function help_text() {
     '- /list todos',
     '- /list expenses for 6/14 through 6/21',
     '- /finances',
+    '- /workouts',
+    '- Workout 3 Saturday at 3pm',
     '- spent $5 on pizza',
     '- list today',
     '- done 1',
@@ -578,6 +594,270 @@ async function prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw
   return { text: AM_PM_PROMPT };
 }
 
+async function workout_schedule_parse(db, user_id, date_time_text, { timezone, now, resolved_time_zone = null }) {
+  const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
+  return parse_todo_input(date_time_text, {
+    timezone,
+    now,
+    time_abstractions,
+    resolved_time_zone,
+  });
+}
+
+function workout_start_time_from_parsed(parsed = {}) {
+  return parsed.due_time || parsed.due_start_time || null;
+}
+
+async function schedule_workout_from_parsed(db, user_id, workout, parsed, now) {
+  const start_time = workout_start_time_from_parsed(parsed);
+  if (!start_time) return null;
+  return schedule_fitness_workout(db, user_id, {
+    workout_id: workout.id,
+    scheduled_date: parsed.due_date,
+    start_time,
+    duration_minutes: 60,
+  }, now);
+}
+
+async function prompt_for_workout_list(db, user_id, message, now) {
+  const workouts = await get_numbered_saved_workouts(db, user_id);
+  if (!workouts.length) return { text: 'No saved workouts yet.' };
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_WORKOUT_LIST_KIND,
+    payload: JSON.stringify({}),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: format_numbered_saved_workouts_prompt(workouts) };
+}
+
+async function prompt_for_workout_time(db, user_id, message, workout, { timezone, raw_input, now }) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_WORKOUT_TIME_KIND,
+    payload: JSON.stringify({
+      workout_id: workout.id,
+      workout_name: workout.name,
+      raw_input,
+      timezone,
+      now: now.toISOString(),
+    }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: `When should I schedule ${workout.name}?` };
+}
+
+async function prompt_for_workout_meridiem(db, user_id, message, workout, parsed, { timezone, raw_input, now }) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND,
+    payload: JSON.stringify({
+      workout_id: workout.id,
+      workout_name: workout.name,
+      raw_input,
+      timezone,
+      now: now.toISOString(),
+      parsed,
+    }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: AM_PM_PROMPT };
+}
+
+async function prompt_for_workout_timezone(db, user_id, message, workout, parsed, { timezone, raw_input, now }) {
+  await upsert_pending_message(db, {
+    id: crypto.randomUUID(),
+    user_id,
+    provider: message.channel,
+    external_user_id: String(message.external_user_id),
+    kind: PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND,
+    payload: JSON.stringify({
+      workout_id: workout.id,
+      workout_name: workout.name,
+      raw_input,
+      timezone,
+      now: now.toISOString(),
+      options: parsed.ambiguous_timezone?.options || [],
+      ambiguous_timezone: parsed.ambiguous_timezone,
+    }),
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  });
+  return { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
+}
+
+async function schedule_workout_from_text(db, user_id, message, workout, date_time_text, { timezone, now, raw_input }) {
+  const text = String(date_time_text || '').trim();
+  if (!text) return prompt_for_workout_time(db, user_id, message, workout, { timezone, raw_input, now });
+
+  const parsed = await workout_schedule_parse(db, user_id, text, { timezone, now });
+  if (parsed.needs_timezone && message.channel === 'telegram') {
+    return prompt_for_workout_timezone(db, user_id, message, workout, parsed, { timezone, raw_input: text, now });
+  }
+  if (parsed.needs_meridiem && message.channel === 'telegram') {
+    return prompt_for_workout_meridiem(db, user_id, message, workout, parsed, { timezone, raw_input: text, now });
+  }
+
+  let scheduled;
+  try {
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+  } catch {
+    return { text: 'I could not understand when to schedule that. Try something like: Workout 3 Saturday at 3pm' };
+  }
+  if (!scheduled) {
+    return prompt_for_workout_time(db, user_id, message, workout, { timezone, raw_input: text, now });
+  }
+  return { text: scheduled_workout_confirmation(scheduled) };
+}
+
+async function handle_workout_schedule_match(db, user_id, message, match, { timezone, now, direct = false }) {
+  const workouts = await get_numbered_saved_workouts(db, user_id);
+  const workout = workout_by_number(workouts, match.workout_number);
+  if (!workout) {
+    if (direct) return { text: `I couldn't find workout #${match.workout_number}. Send /workouts to see saved workouts.` };
+    return {
+      text: [
+        `I couldn't find workout #${match.workout_number}.`,
+        '',
+        format_numbered_saved_workouts_prompt(workouts),
+      ].join('\n'),
+    };
+  }
+  return schedule_workout_from_text(db, user_id, message, workout, match.date_time_text, {
+    timezone,
+    now,
+    raw_input: message.text,
+  });
+}
+
+async function handle_pending_workout_list_reply(db, user_id, pending, message, text, timezone, now) {
+  if (is_workout_schedule_cancel(text)) {
+    await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
+    return { text: 'Workout scheduling cancelled.' };
+  }
+
+  const match = parse_workout_schedule_message(text, { allow_bare_number: true });
+  const workouts = await get_numbered_saved_workouts(db, user_id);
+  if (!workouts.length) {
+    await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
+    return { text: 'No saved workouts yet.' };
+  }
+  if (!match.matched) {
+    return { text: format_numbered_saved_workouts_prompt(workouts) };
+  }
+
+  const workout = workout_by_number(workouts, match.workout_number);
+  if (!workout) {
+    return {
+      text: [
+        `I couldn't find workout #${match.workout_number}.`,
+        '',
+        format_numbered_saved_workouts_prompt(workouts),
+      ].join('\n'),
+    };
+  }
+
+  await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
+  return schedule_workout_from_text(db, user_id, message, workout, match.date_time_text, {
+    timezone,
+    now,
+    raw_input: text,
+  });
+}
+
+async function handle_pending_workout_time_reply(db, user_id, pending, message, text, timezone, now) {
+  if (is_workout_schedule_cancel(text)) {
+    await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_TIME_KIND));
+    return { text: 'Workout scheduling cancelled.' };
+  }
+
+  const payload = JSON.parse(pending.payload || '{}');
+  const workout = { id: payload.workout_id, name: payload.workout_name || 'Workout' };
+  const response = await schedule_workout_from_text(db, user_id, message, workout, text, {
+    timezone: payload.timezone || timezone,
+    now,
+    raw_input: text,
+  });
+  if (
+    !response.text.startsWith('When should I schedule ')
+    && !response.text.startsWith('I could not understand when to schedule that.')
+  ) {
+    await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_TIME_KIND));
+  }
+  return response;
+}
+
+async function handle_pending_workout_meridiem_reply(db, user_id, pending, message, text, timezone, now) {
+  const meridiem = parse_meridiem_reply(text);
+  if (!meridiem) return { text: AM_PM_PROMPT };
+
+  const payload = JSON.parse(pending.payload || '{}');
+  const parsed = apply_meridiem_to_parsed_todo(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
+  const workout = { id: payload.workout_id, name: payload.workout_name || 'Workout' };
+  let scheduled;
+  try {
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+  } catch {
+    scheduled = null;
+  }
+  if (!scheduled) return { text: `When should I schedule ${workout.name}?` };
+
+  await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND));
+  return { text: scheduled_workout_confirmation(scheduled) };
+}
+
+async function handle_pending_workout_timezone_reply(db, user_id, pending, message, text, timezone, now) {
+  const payload = JSON.parse(pending.payload || '{}');
+  const selected = select_time_zone_option_reply(text, payload.options || []);
+  const prompt = format_time_zone_clarification(payload.options || []);
+  if (!selected) return { text: prompt };
+
+  await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND));
+
+  const workout = { id: payload.workout_id, name: payload.workout_name || 'Workout' };
+  const parsed = await workout_schedule_parse(db, user_id, payload.raw_input, {
+    timezone: payload.timezone || timezone,
+    now: payload.now ? new Date(payload.now) : now,
+    resolved_time_zone: selected.timezone,
+  });
+
+  if (parsed.needs_timezone) {
+    return prompt_for_workout_timezone(db, user_id, message, workout, parsed, {
+      timezone: payload.timezone || timezone,
+      raw_input: payload.raw_input,
+      now,
+    });
+  }
+  if (parsed.needs_meridiem) {
+    return prompt_for_workout_meridiem(db, user_id, message, workout, parsed, {
+      timezone: payload.timezone || timezone,
+      raw_input: payload.raw_input,
+      now,
+    });
+  }
+
+  let scheduled;
+  try {
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+  } catch {
+    scheduled = null;
+  }
+  if (!scheduled) return { text: `When should I schedule ${workout.name}?` };
+  return { text: scheduled_workout_confirmation(scheduled) };
+}
+
 export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
   if (!db) return { text: 'Todo storage is not configured.' };
 
@@ -637,6 +917,34 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       return pending_outgoing;
     }
 
+    const pending_workout_timezone = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND));
+    if (pending_workout_timezone) {
+      const pending_outgoing = await handle_pending_workout_timezone_reply(db, user_id, pending_workout_timezone, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+
+    const pending_workout_meridiem = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND));
+    if (pending_workout_meridiem) {
+      const pending_outgoing = await handle_pending_workout_meridiem_reply(db, user_id, pending_workout_meridiem, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+
+    const pending_workout_list = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
+    if (pending_workout_list) {
+      const pending_outgoing = await handle_pending_workout_list_reply(db, user_id, pending_workout_list, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+
+    const pending_workout_time = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_TIME_KIND));
+    if (pending_workout_time) {
+      const pending_outgoing = await handle_pending_workout_time_reply(db, user_id, pending_workout_time, message, text, timezone, now);
+      await mark_processed_message(db, message);
+      return pending_outgoing;
+    }
+
     const pending_list_choice = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LIST_CHOICE_KIND));
     if (pending_list_choice) {
       const pending_outgoing = await handle_pending_list_choice_reply(db, user_id, pending_list_choice, message, text, timezone, now);
@@ -650,6 +958,8 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
 
   if (command === 'start' || command === 'help') {
     outgoing = { text: help_text() };
+  } else if (message.channel === 'telegram' && is_workouts_command(text)) {
+    outgoing = await prompt_for_workout_list(db, user_id, message, now);
   } else if (is_bare_list_command(text)) {
     outgoing = message.channel === 'telegram'
       ? await prompt_for_list_choice(db, user_id, message, now)
@@ -677,6 +987,13 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       }
     } catch (error) {
       outgoing = { text: error.message };
+    }
+
+    const workout_match = !outgoing && message.channel === 'telegram'
+      ? parse_workout_schedule_message(text, { allow_bare_number: false })
+      : null;
+    if (!outgoing && workout_match?.matched) {
+      outgoing = await handle_workout_schedule_match(db, user_id, message, workout_match, { timezone, now, direct: true });
     }
 
     const finance = !outgoing && looks_like_finance_message(text) ? parse_finance_message(text) : null;
