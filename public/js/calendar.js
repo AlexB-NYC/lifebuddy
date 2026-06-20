@@ -296,8 +296,6 @@ export function calendar_item_time_range(item = {}) {
   if (!start_time) return { start_time: null, end_time: null };
   const can_have_end = item.kind === 'work'
     || item.type === 'work'
-    || item.kind === 'workout'
-    || item.type === 'workout'
     || item.shift_template_id
     || item.kind === 'activity'
     || item.kind === 'transport'
@@ -459,9 +457,7 @@ function workout_label(workout) {
 
 function workout_snippet(workout) {
   const start = normalize_calendar_time(workout.start_time);
-  const end = normalize_calendar_time(workout.end_time);
-  const time_range = [start, end].filter(Boolean).join('-');
-  return [time_range, workout_label(workout)].filter(Boolean).join(' ');
+  return with_time_prefix(start, workout_label(workout));
 }
 
 function snippet_text(snippet) {
