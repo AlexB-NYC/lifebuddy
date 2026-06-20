@@ -756,6 +756,9 @@ test('scheduled workout resolution uses updated template values', async () => {
     end_date: '2026-06-20',
   });
   assert.equal(scheduled.workout_name, 'Strength Updated');
+  assert.equal(scheduled.workout.name, 'Strength Updated');
+  assert.equal(scheduled.workout.blocks.length, 1);
+  assert.equal(scheduled.workout.blocks[0].items[0].reps, 10);
   assert.deepEqual(scheduled.summary_lines, [
     'Exercises',
     'Bench Press — 4 sets × 10 reps',
@@ -824,6 +827,8 @@ test('deleting an unreferenced workout soft archives it while scheduled instance
     start_date: '2026-06-20',
     end_date: '2026-06-20',
   });
+  assert.equal(scheduled[0].workout.archived_at, '2026-06-02T00:00:00.000Z');
+  assert.equal(scheduled[0].workout.blocks.length, 2);
   assert.deepEqual(scheduled.map((item) => [item.workout_name, item.summary_lines[0]]), [
     ['Push Pull', 'Exercises'],
   ]);
@@ -1211,12 +1216,40 @@ test('scheduled workouts format for calendar day payloads', async () => {
   assert.equal(calendar_item.title, 'Workout: Push Pull');
   assert.equal(calendar_item.start_time, '07:00');
   assert.equal(calendar_item.end_time, '08:00');
+  assert.equal(listed.workout.name, 'Push Pull');
+  assert.equal(listed.workout.blocks.length, 2);
   assert.deepEqual(calendar_item.summary_lines, [
     'Exercises',
     'Bench Press — 3 sets × 8 reps',
     'Bent-Over Row — 4 sets × 10 reps',
   ]);
   assert.equal(calendar_item.blocks.length, 2);
+});
+
+test('scheduled workout listing handles missing workout templates safely', async () => {
+  const db = new FakeD1();
+  db.fitness_scheduled_workouts.set(1, {
+    id: 1,
+    user_id: 'test-user',
+    workout_id: 999,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 30,
+    notes: null,
+    completed_at: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const [listed] = await list_scheduled_workouts(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-20',
+  });
+  assert.equal(listed.workout_name, 'Workout');
+  assert.equal(listed.workout_missing, true);
+  assert.deepEqual(listed.workout.blocks, []);
+  assert.deepEqual(listed.summary_lines, []);
 });
 
 test('scheduled composite workouts appear as one calendar item without scheduling children', async () => {
@@ -1244,6 +1277,8 @@ test('scheduled composite workouts appear as one calendar item without schedulin
 
   assert.equal(listed.length, 1);
   assert.equal(listed[0].workout_name, 'Bodyweight Maintenance');
+  assert.equal(listed[0].workout.name, 'Bodyweight Maintenance');
+  assert.equal(listed[0].workout.blocks.length, 2);
   assert.deepEqual(listed.map((item) => item.workout_id), [composite.id]);
   assert.deepEqual(listed[0].summary_lines.slice(0, 2), [
     'Calisthenics',

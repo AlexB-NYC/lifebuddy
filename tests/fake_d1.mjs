@@ -356,6 +356,10 @@ function join_scheduled_fitness_workout(db, row) {
   return {
     ...row,
     workout_name: workout?.name || null,
+    workout_notes: workout?.notes || null,
+    workout_archived_at: workout?.archived_at || null,
+    workout_created_at: workout?.created_at || null,
+    workout_updated_at: workout?.updated_at || null,
   };
 }
 
@@ -1465,10 +1469,6 @@ class FakeStatement {
       const [user_id, start_date, end_date] = this.values;
       const rows = [...this.db.fitness_scheduled_workouts.values()]
         .filter((row) => row.user_id === user_id && row.scheduled_date >= start_date && row.scheduled_date <= end_date)
-        .filter((row) => {
-          const workout = this.db.fitness_workouts.get(Number(row.workout_id));
-          return workout?.user_id === row.user_id;
-        })
         .map((row) => join_scheduled_fitness_workout(this.db, row))
         .sort((left, right) => String(left.scheduled_date).localeCompare(String(right.scheduled_date)) || String(left.start_time).localeCompare(String(right.start_time)) || Number(left.id) - Number(right.id));
       return { results: rows };

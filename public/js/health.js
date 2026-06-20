@@ -37,6 +37,10 @@ function escape_html(value) {
     .replace(/'/g, '&#39;');
 }
 
+function safe_dom_id(prefix, value) {
+  return `${prefix}-${String(value || 'item').replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+}
+
 function clean_form_value(form, name) {
   return String(new FormData(form).get(name) || '').trim();
 }
@@ -1534,6 +1538,86 @@ function preview_blocks_html(blocks = [], state = { depth: 0, visited: new Set()
   return parts.join('');
 }
 
+export function scheduled_workout_preview_model(item = {}) {
+  if (item.workout && typeof item.workout === 'object') return item.workout;
+  return {
+    id: item.workout_id || item.id || null,
+    name: item.workout_name || item.name || 'Workout',
+    blocks: item.blocks || [],
+  };
+}
+
+export function scheduled_workout_meta(item = {}) {
+  const time = [item.start_time, item.end_time].filter(Boolean).join('-');
+  return [item.scheduled_date, time].filter(Boolean).join(' · ');
+}
+
+function scheduled_workout_details_html(item = {}) {
+  if (item.workout_missing) {
+    return '<p class="finance-empty">Workout template could not be found.</p>';
+  }
+  return workout_preview_html(scheduled_workout_preview_model(item), {
+    show_title: false,
+    empty_text: 'No workout blocks.',
+  });
+}
+
+export function saved_workout_card_html(workout = {}) {
+  const details_id = safe_dom_id('fitness-workout-details', workout.id);
+  return `
+    <div class="fitness-workout-card__head">
+      <div class="fitness-workout-card__title">
+        <strong>${escape_html(workout.name || 'Workout')}</strong>
+        ${workout.notes ? `<span class="fitness-workout-card__meta">${escape_html(workout.notes)}</span>` : ''}
+      </div>
+      <div class="fitness-workout-card__actions">
+        <button class="btn-subtle" type="button" data-fitness-action="toggle-workout-card" aria-expanded="false" aria-controls="${escape_html(details_id)}">Expand</button>
+        <button class="btn-subtle" type="button" data-fitness-action="edit-workout" data-workout-id="${escape_html(workout.id)}">Edit</button>
+        <button class="btn-subtle" type="button" data-fitness-action="delete-workout" data-workout-id="${escape_html(workout.id)}">Delete</button>
+      </div>
+    </div>
+    <div id="${escape_html(details_id)}" class="fitness-workout-card__body" data-fitness-card-body hidden>
+      ${workout_preview_html(workout, { show_title: false, empty_text: 'No workout blocks.' })}
+    </div>
+  `;
+}
+
+export function scheduled_workout_card_html(item = {}) {
+  const details_id = safe_dom_id('fitness-scheduled-details', item.id);
+  const title = item.workout_name || item.name || 'Workout';
+  const duration = item.duration_minutes ? `${item.duration_minutes} min` : '';
+  const meta = scheduled_workout_meta(item);
+  return `
+    <div class="fitness-workout-card__head fitness-scheduled-item__head">
+      <div class="fitness-workout-card__title">
+        <strong>${escape_html(title)}</strong>
+        ${meta ? `<span class="fitness-scheduled-item__meta">${escape_html(meta)}</span>` : ''}
+        ${item.notes ? `<span class="fitness-scheduled-item__meta">${escape_html(item.notes)}</span>` : ''}
+      </div>
+      <div class="fitness-workout-card__actions">
+        ${duration ? `<span class="fitness-scheduled-item__duration">${escape_html(duration)}</span>` : ''}
+        <button class="btn-subtle" type="button" data-fitness-action="toggle-workout-card" aria-expanded="false" aria-controls="${escape_html(details_id)}">Expand</button>
+      </div>
+    </div>
+    <div id="${escape_html(details_id)}" class="fitness-workout-card__body fitness-scheduled-item__body" data-fitness-card-body hidden>
+      ${scheduled_workout_details_html(item)}
+    </div>
+  `;
+}
+
+export function toggle_workout_card(button) {
+  const card = button?.closest?.('[data-fitness-collapsible-card]');
+  const body = card?.querySelector?.('[data-fitness-card-body]');
+  if (!button || !card || !body) return false;
+  const is_expanded = button.getAttribute('aria-expanded') === 'true';
+  const next_expanded = !is_expanded;
+  button.setAttribute('aria-expanded', next_expanded ? 'true' : 'false');
+  button.textContent = next_expanded ? 'Collapse' : 'Expand';
+  body.hidden = !next_expanded;
+  card.classList.toggle('is-expanded', next_expanded);
+  return true;
+}
+
 function render_saved_workouts(store) {
   const target = document.getElementById('fitness-workout-list');
   if (!target) return;
@@ -1544,20 +1628,9 @@ function render_saved_workouts(store) {
   target.innerHTML = '';
   store.workouts.forEach((workout) => {
     const item = document.createElement('article');
-    item.className = 'fitness-workout-item';
-    item.innerHTML = `
-      <div class="fitness-workout-item__head">
-        <div class="fitness-workout-item__title">
-          <strong>${escape_html(workout.name)}</strong>
-          ${workout.notes ? `<span>${escape_html(workout.notes)}</span>` : ''}
-        </div>
-        <div class="fitness-workout-item__actions">
-          <button class="btn-subtle" type="button" data-fitness-action="edit-workout" data-workout-id="${escape_html(workout.id)}">Edit</button>
-          <button class="btn-subtle" type="button" data-fitness-action="delete-workout" data-workout-id="${escape_html(workout.id)}">Delete</button>
-        </div>
-      </div>
-      ${workout_preview_html(workout, { show_title: false })}
-    `;
+    item.className = 'fitness-workout-item fitness-workout-card';
+    item.dataset.fitnessCollapsibleCard = 'saved-workout';
+    item.innerHTML = saved_workout_card_html(workout);
     target.appendChild(item);
   });
 }
@@ -1599,11 +1672,6 @@ function render_schedule_form(store) {
   if (duration && !duration.value) duration.value = '60';
 }
 
-function scheduled_label(item) {
-  const time = [item.start_time, item.end_time].filter(Boolean).join('-');
-  return [item.scheduled_date, time, item.workout_name || item.name || 'Workout'].filter(Boolean).join(' ');
-}
-
 function render_scheduled_workouts(store) {
   const target = document.getElementById('fitness-scheduled-list');
   if (!target) return;
@@ -1614,15 +1682,9 @@ function render_scheduled_workouts(store) {
   target.innerHTML = '';
   store.scheduled.forEach((item) => {
     const row = document.createElement('article');
-    row.className = 'fitness-scheduled-item';
-    row.innerHTML = `
-      <div>
-        <strong>${escape_html(item.workout_name || item.name || 'Workout')}</strong>
-        <span>${escape_html(scheduled_label(item))}</span>
-        ${item.summary ? `<span>${escape_html(item.summary)}</span>` : ''}
-      </div>
-      <span class="fitness-scheduled-item__duration">${escape_html(item.duration_minutes)} min</span>
-    `;
+    row.className = 'fitness-scheduled-item fitness-workout-card';
+    row.dataset.fitnessCollapsibleCard = 'scheduled-workout';
+    row.innerHTML = scheduled_workout_card_html(item);
     target.appendChild(row);
   });
 }
@@ -2177,6 +2239,11 @@ export function wire_health_controls(store, refresh_health) {
     }
 
     if (!action) return;
+
+    if (action === 'toggle-workout-card') {
+      toggle_workout_card(event.target.closest('[data-fitness-action="toggle-workout-card"]'));
+      return;
+    }
 
     if (action === 'edit-workout') {
       const workout_id = event.target.closest('[data-workout-id]')?.dataset.workoutId;

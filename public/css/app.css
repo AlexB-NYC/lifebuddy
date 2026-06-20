@@ -613,15 +613,15 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-included-preview { display: grid; gap: .5rem; }
 .fitness-preview__round { display: grid; gap: .25rem; margin-top: .45rem; }
 .fitness-preview__round span { color: var(--color-text); font-weight: 800; font-size: .8rem; }
-.fitness-workout-item { display: grid; gap: .5rem; }
-.fitness-workout-item__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.fitness-workout-item__title { display: grid; gap: .2rem; min-width: 0; }
-.fitness-workout-item__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
-.fitness-workout-item strong, .fitness-scheduled-item strong { color: var(--color-text); }
-.fitness-workout-item span, .fitness-scheduled-item span { color: var(--color-muted); font-size: .82rem; }
-.fitness-scheduled-item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
-.fitness-scheduled-item > div { display: grid; gap: .2rem; min-width: 0; }
-.fitness-scheduled-item__duration { white-space: nowrap; }
+.fitness-workout-card { display: grid; gap: .55rem; }
+.fitness-workout-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.fitness-workout-card__title { display: grid; gap: .2rem; min-width: 0; }
+.fitness-workout-card__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.fitness-workout-card__body { border-top: 1px solid rgba(148, 163, 184, .18); padding-top: .55rem; }
+.fitness-workout-card strong { color: var(--color-text); }
+.fitness-workout-card span, .fitness-workout-card__meta, .fitness-scheduled-item__meta { color: var(--color-muted); font-size: .82rem; }
+.fitness-scheduled-item { display: grid; gap: .55rem; }
+.fitness-scheduled-item__duration { color: var(--color-muted); font-size: .82rem; font-weight: 800; white-space: nowrap; }
 .fitness-delete-workout-body { display: grid; gap: var(--space-2); color: var(--color-muted); }
 .fitness-delete-workout-body p { margin: 0; }
 .fitness-delete-workout-body ul { margin: 0; padding-left: 1.25rem; }
@@ -742,7 +742,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .work-range { width: 100%; grid-template-columns: 1fr 1fr auto; }
   .work-add-shift-button { width: 100%; }
   .health-grid { grid-template-columns: 1fr; }
-  .fitness-builder-section__head, .fitness-scheduled-item { flex-direction: column; }
+  .fitness-builder-section__head, .fitness-workout-card__head { flex-direction: column; }
   .fitness-builder-row__actions { margin-left: 0; }
   .fitness-item-row__main label, .fitness-config-grid { flex-basis: 100%; grid-template-columns: 1fr; }
   .fitness-form__actions { justify-content: stretch; }

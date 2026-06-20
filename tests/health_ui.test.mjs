@@ -26,6 +26,11 @@ import {
   render_selected_workout_ref_card,
   section_action_buttons,
   render_unresolved_workout_ref_picker,
+  saved_workout_card_html,
+  scheduled_workout_card_html,
+  scheduled_workout_meta,
+  scheduled_workout_preview_model,
+  toggle_workout_card,
   upsert_saved_workout,
   workout_from_store,
   workout_preview_html,
@@ -278,6 +283,115 @@ test('saved workout preview body omits duplicate workout title', () => {
   assert.doesNotMatch(html, /fitness-preview__title/);
   assert.doesNotMatch(html, /Calisthenics/);
   assert.match(html, /Exercises · 3 sets/);
+});
+
+test('saved workout card renders collapsed with edit and delete available', () => {
+  const html = saved_workout_card_html({
+    id: 12,
+    name: 'Calisthenics',
+    notes: 'Morning work',
+    blocks: [{
+      block_type: 'group',
+      name: null,
+      variation_mode: 'repeat',
+      repeat_count: 3,
+      items: [
+        { exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -180, sets: 1 },
+        { exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 },
+      ],
+    }],
+  });
+
+  assert.match(html, /Calisthenics/);
+  assert.match(html, /Morning work/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /data-fitness-card-body hidden/);
+  assert.match(html, />Expand</);
+  assert.match(html, />Edit</);
+  assert.match(html, />Delete</);
+  assert.match(html, /Exercises · 3 sets/);
+  assert.match(html, /Jump Rope — 9:00 → 6:00 → 3:00/);
+  assert.doesNotMatch(html, /fitness-preview__title/);
+});
+
+test('scheduled workout card renders collapsed with formatted workout details', () => {
+  const item = {
+    id: 7,
+    workout_id: 12,
+    workout_name: 'Otto Lake Workout #1',
+    scheduled_date: '2026-06-20',
+    start_time: '09:00',
+    end_time: '12:00',
+    duration_minutes: 180,
+    notes: 'Bring water',
+    summary: 'Exercises; Road Run — 8 km; Calisthenics; Exercises · 3 sets',
+    workout: {
+      id: 12,
+      name: 'Otto Lake Workout #1',
+      blocks: [
+        { block_type: 'single', items: [{ exercise_name: 'Road Run', distance_value: 8, distance_unit: 'km', sets: 1 }] },
+        {
+          block_type: 'workout_ref',
+          referenced_workout_id: 1,
+          referenced_workout_name: 'Calisthenics',
+          included_workout: {
+            id: 1,
+            name: 'Calisthenics',
+            blocks: [{
+              block_type: 'group',
+              name: null,
+              variation_mode: 'repeat',
+              repeat_count: 3,
+              items: [
+                { exercise_name: 'Jump Rope', duration_seconds: 540, duration_delta_seconds: -180, sets: 1 },
+                { exercise_name: 'Bodyweight Squats', reps: 40, sets: 1 },
+              ],
+            }],
+          },
+        },
+      ],
+    },
+  };
+  const html = scheduled_workout_card_html(item);
+
+  assert.equal(scheduled_workout_meta(item), '2026-06-20 · 09:00-12:00');
+  assert.equal(scheduled_workout_preview_model(item).name, 'Otto Lake Workout #1');
+  assert.match(html, /Otto Lake Workout #1/);
+  assert.match(html, /180 min/);
+  assert.match(html, /2026-06-20 · 09:00-12:00/);
+  assert.match(html, /Bring water/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /data-fitness-card-body hidden/);
+  assert.match(html, /Road Run — 8 km/);
+  assert.match(html, /Calisthenics/);
+  assert.match(html, /Jump Rope — 9:00 → 6:00 → 3:00/);
+  assert.doesNotMatch(html, /Exercises; Road Run/);
+  assert.doesNotMatch(html, /Include: Calisthenics/);
+});
+
+test('workout card toggle flips aria state and hidden body', () => {
+  const body = { hidden: true };
+  const class_state = { expanded: false, toggle(_name, value) { this.expanded = value; } };
+  const card = { querySelector: () => body, classList: class_state };
+  const attributes = { 'aria-expanded': 'false' };
+  const button = {
+    textContent: 'Expand',
+    closest: () => card,
+    getAttribute: (name) => attributes[name],
+    setAttribute: (name, value) => { attributes[name] = value; },
+  };
+
+  assert.equal(toggle_workout_card(button), true);
+  assert.equal(attributes['aria-expanded'], 'true');
+  assert.equal(button.textContent, 'Collapse');
+  assert.equal(body.hidden, false);
+  assert.equal(class_state.expanded, true);
+
+  assert.equal(toggle_workout_card(button), true);
+  assert.equal(attributes['aria-expanded'], 'false');
+  assert.equal(button.textContent, 'Expand');
+  assert.equal(body.hidden, true);
+  assert.equal(class_state.expanded, false);
 });
 
 test('selected workout_ref builder card uses title preview without dropdown noise', () => {

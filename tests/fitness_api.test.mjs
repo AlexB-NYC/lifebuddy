@@ -163,6 +163,8 @@ test('fitness API creates block workouts and schedules them by date range', asyn
   assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.workout_name, item.summary_lines[0]]), [
     ['2026-06-20', '07:00', '08:00', 'Conditioning Strength', '3 rounds of Heavy Bag Circuit'],
   ]);
+  assert.equal(scheduled_body.data[0].workout.name, 'Conditioning Strength');
+  assert.equal(scheduled_body.data[0].workout.blocks.length, 2);
 });
 
 test('fitness scheduled API moves a scheduled workout date without changing timing metadata', async () => {
