@@ -630,12 +630,12 @@ test('workout_ref blocks can compose saved workouts and resolve nested summaries
   ]);
   assert.equal(bodyweight.blocks[0].included_workout.name, 'Calisthenics');
   assert.deepEqual(format_workout_summary_lines(bodyweight), [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  3 rounds of Calisthenics Circuit',
     '  25 Push-Up',
     '  40 Bodyweight Squat',
     '  15 Leg Raise',
-    'Include: Isometrics',
+    'Isometrics',
     '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
@@ -673,7 +673,7 @@ test('mixed workout_ref, single, and group blocks save without copying child wor
   assert.equal(workout.blocks[0].items.length, 0);
   assert.equal(workout.blocks[0].included_workout.id, calisthenics.id);
   assert.deepEqual(format_workout_summary_lines(workout), [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  3 rounds of Calisthenics Circuit',
     '  25 Push-Up',
     '  40 Bodyweight Squat',
@@ -682,7 +682,7 @@ test('mixed workout_ref, single, and group blocks save without copying child wor
     'Road Run — 5 km',
     '3 rounds of Tire Dummy Rounds',
     '3:00 Heavy Bag',
-    'Include: Isometrics',
+    'Isometrics',
     '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
@@ -725,7 +725,7 @@ test('updates workouts with included workout blocks and keeps references live', 
   });
   const refreshed_parent = await get_fitness_workout(db, 'test-user', parent.id);
   assert.deepEqual(format_workout_summary_lines(refreshed_parent).slice(0, 4), [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  4 rounds of Calisthenics Circuit',
     '  30 Push-Up',
     '  45 Bodyweight Squat',
@@ -1246,7 +1246,7 @@ test('scheduled composite workouts appear as one calendar item without schedulin
   assert.equal(listed[0].workout_name, 'Bodyweight Maintenance');
   assert.deepEqual(listed.map((item) => item.workout_id), [composite.id]);
   assert.deepEqual(listed[0].summary_lines.slice(0, 2), [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  3 rounds of Calisthenics Circuit',
   ]);
 });
