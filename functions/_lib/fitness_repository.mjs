@@ -16,7 +16,9 @@ const BLOCK_FIELDS = `
 `;
 const SCHEDULE_FIELDS = `
   s.id, s.user_id, s.workout_id, s.scheduled_date, s.start_time, s.duration_minutes,
-  s.notes, s.completed_at, s.created_at, s.updated_at, w.name AS workout_name
+  s.notes, s.completed_at, s.created_at, s.updated_at,
+  w.name AS workout_name, w.notes AS workout_notes, w.archived_at AS workout_archived_at,
+  w.created_at AS workout_created_at, w.updated_at AS workout_updated_at
 `;
 const MAX_EXERCISE_NAME_LENGTH = 120;
 const MAX_WORKOUT_NAME_LENGTH = 160;
@@ -1784,10 +1786,10 @@ function normalize_scheduled_workout(row, blocks = []) {
     id: row.workout_id,
     user_id: row.user_id,
     name: row.workout_name || row.name || 'Workout',
-    notes: null,
-    archived_at: null,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    notes: row.workout_notes || null,
+    archived_at: row.workout_archived_at || null,
+    created_at: row.workout_created_at || row.created_at,
+    updated_at: row.workout_updated_at || row.updated_at,
   }, blocks);
   return {
     id: Number(row.id),
@@ -1803,6 +1805,8 @@ function normalize_scheduled_workout(row, blocks = []) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     blocks,
+    workout,
+    workout_missing: !row.workout_name,
     summary_lines: workout.summary_lines,
     summary: workout.summary,
   };
@@ -1843,7 +1847,7 @@ export async function list_scheduled_workouts(db, { user_id, start_date, end_dat
   const result = await db.prepare(`
     SELECT ${SCHEDULE_FIELDS}
     FROM fitness_scheduled_workouts s
-    JOIN fitness_workouts w ON w.id = s.workout_id AND w.user_id = s.user_id
+    LEFT JOIN fitness_workouts w ON w.id = s.workout_id AND w.user_id = s.user_id
     WHERE s.user_id = ?1
       AND s.scheduled_date >= ?2
       AND s.scheduled_date <= ?3
@@ -1865,7 +1869,7 @@ export async function get_scheduled_workout(db, user_id, scheduled_workout_id) {
   const row = await db.prepare(`
     SELECT ${SCHEDULE_FIELDS}
     FROM fitness_scheduled_workouts s
-    JOIN fitness_workouts w ON w.id = s.workout_id AND w.user_id = s.user_id
+    LEFT JOIN fitness_workouts w ON w.id = s.workout_id AND w.user_id = s.user_id
     WHERE s.user_id = ?1 AND s.id = ?2
   `).bind(user_id, Number(scheduled_workout_id)).first();
   if (!row) return null;
