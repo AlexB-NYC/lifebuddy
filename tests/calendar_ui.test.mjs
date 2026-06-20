@@ -477,6 +477,15 @@ test('calendar item time ranges expose stacked start and end times for range ite
     start_time: '08:30',
     end_time: null,
   });
+  assert.deepEqual(calendar_item_time_range({
+    kind: 'workout',
+    start_time: '09:00',
+    end_time: '12:00',
+    duration_minutes: 180,
+  }), {
+    start_time: '09:00',
+    end_time: null,
+  });
 });
 
 test('calendar card snippets structure timed ranges and single-time items separately', () => {
@@ -501,7 +510,7 @@ test('calendar card snippets structure timed ranges and single-time items separa
   ]);
 });
 
-test('calendar snippets include scheduled workouts as timed workout items', () => {
+test('calendar snippets include scheduled workouts as start-time-only workout items', () => {
   const day = {
     entries: [
       { kind: 'activity', title: 'Coffee', start_time: '09:00' },
@@ -518,7 +527,7 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
   };
 
   assert.deepEqual(whats_going_on_items(day).map((item) => [item.type, item.label]), [
-    ['workout', '07:00-08:00 Workout: Push Day'],
+    ['workout', '07:00 Workout: Push Day'],
     ['todo', '08:30 Pack bag'],
     ['activity', '09:00 Coffee'],
     ['work', '13:00-17:00 ACME - Server'],
@@ -526,11 +535,12 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
 
   const snippets = calendar_card_snippets(day);
   assert.deepEqual(snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]), [
-    ['workout', '07:00', '08:00', 'Workout: Push Day', 'calendar-line calendar-line--workout calendar-line--timed-range'],
+    ['workout', '07:00', null, 'Workout: Push Day', 'calendar-line calendar-line--workout'],
     ['todo', '08:30', null, 'Pack bag', 'calendar-line calendar-line--todo'],
     ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
     ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
   ]);
+  assert.equal(snippets[0].text, '07:00 Workout: Push Day');
   assert.deepEqual(snippets.filter((snippet) => snippet.drag_type).map((snippet) => [
     snippet.type,
     snippet.drag_type,
