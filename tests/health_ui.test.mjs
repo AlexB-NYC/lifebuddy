@@ -149,7 +149,7 @@ test('fitness preview formatting handles included workout references', () => {
       included_workout: calisthenics,
     }],
   }), [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  3 rounds of Calisthenics Circuit',
     '  25 Push-Up',
     '  40 Bodyweight Squat',
@@ -165,7 +165,7 @@ test('fitness preview formatting handles included workout references', () => {
       included_workout: { id: 1, name: 'Corrupted', blocks: [] },
     }],
   }), [
-    'Include: Corrupted',
+    'Corrupted',
     '  Circular workout reference.',
   ]);
 });
@@ -216,16 +216,18 @@ test('fitness preview html preserves mixed workout order with compact groups and
     ],
   });
 
-  const include_index = html.indexOf('Include: Calisthenics');
+  const include_index = html.indexOf('Calisthenics');
   const run_index = html.indexOf('Road Run — 8 km');
   const group_index = html.indexOf('Tire Dummy Rounds · 3 rounds');
-  const second_include_index = html.indexOf('Include: Isometrics');
+  const second_include_index = html.indexOf('Isometrics');
   assert.ok(include_index > -1);
   assert.ok(run_index > include_index);
   assert.ok(group_index > run_index);
   assert.ok(second_include_index > group_index);
   assert.match(html, /Tire Dummy — 3:00/);
   assert.match(html, /Heavy Bag — 5:00/);
+  assert.doesNotMatch(html, /Include: Calisthenics/);
+  assert.doesNotMatch(html, /Include: Isometrics/);
   assert.doesNotMatch(html, /Single Exercise/);
 });
 
@@ -386,9 +388,15 @@ test('fitness builder can hydrate saved workout blocks for editing', () => {
 
 test('fitness page layout removes live preview and places schedule before saved workouts', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../public/css/app.css', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /Live Preview/);
   assert.doesNotMatch(html, /fitness-live-preview/);
   assert.ok(html.indexOf('fitness-schedule-title') < html.indexOf('fitness-saved-title'));
+  assert.match(html, /id="fitness-add-single-block">Add exercise/);
+  assert.match(html, /id="fitness-add-workout-ref-block">Add existing workout/);
+  assert.doesNotMatch(html, /fitness-add-group-block/);
+  assert.doesNotMatch(html, />Add group</);
+  assert.match(css, /\.fitness-builder-actions\s*\{[^}]*position: sticky;/s);
   assert.match(html, /id="fitness-workout-submit">Save workout/);
   assert.match(html, /id="fitness-cancel-edit"/);
   assert.match(html, /name="show_delta"/);

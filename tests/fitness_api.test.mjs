@@ -259,10 +259,10 @@ test('fitness API creates, lists, and schedules composite workout references', a
     ['workout_ref', 'Isometrics'],
   ]);
   assert.deepEqual(composite.summary_lines, [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  Exercises',
     '  Push-Up — 25 reps',
-    'Include: Isometrics',
+    'Isometrics',
     '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);

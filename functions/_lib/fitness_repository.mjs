@@ -446,7 +446,7 @@ function format_exercise_list_lines(items = [], repeat_count = 1) {
 
 function format_workout_ref_summary_lines(block, state) {
   const name = block.referenced_workout_name || block.included_workout?.name || 'Missing workout';
-  const lines = [`Include: ${name}`];
+  const lines = [name];
   const reference_id = Number(block.referenced_workout_id || block.included_workout?.id || 0);
   if (block.reference_error) {
     lines[0] = `${lines[0]} (${block.reference_error})`;

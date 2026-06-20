@@ -1281,7 +1281,7 @@ function format_exercise_list_lines(items = [], repeat_count = 1) {
 
 function format_workout_ref_summary_lines(block, state) {
   const name = block.referenced_workout_name || block.included_workout?.name || 'Missing workout';
-  const lines = [`Include: ${name}`];
+  const lines = [name];
   const reference_id = Number(block.referenced_workout_id || block.included_workout?.id || 0);
   if (block.reference_error) {
     lines[0] = `${lines[0]} (${block.reference_error})`;
@@ -1471,7 +1471,7 @@ function preview_block_html(block, state = { depth: 0, visited: new Set() }) {
       })}</div>`;
     }
     const warning = block.reference_error ? ` <span>${escape_html(block.reference_error)}</span>` : '';
-    return `<li><strong>${escape_html(`Include: ${name}`)}</strong>${warning}${nested}</li>`;
+    return `<li><strong>${escape_html(name)}</strong>${warning}${nested}</li>`;
   }
   if (block.variation_mode === 'rounds') {
     const heading = `${block.name || 'Group'} · custom rounds`;
@@ -2166,12 +2166,6 @@ export function wire_health_controls(store, refresh_health) {
       } else {
         store.workout_blocks.push(default_single_block());
       }
-      render_health(store);
-      return;
-    }
-
-    if (event.target.closest('#fitness-add-group-block')) {
-      store.workout_blocks.push(default_group_block());
       render_health(store);
       return;
     }

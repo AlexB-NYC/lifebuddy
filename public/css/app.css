@@ -562,7 +562,15 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .health-card__head h4 { margin: 0; font-size: .98rem; }
 .fitness-form { display: grid; gap: var(--space-3); }
 .fitness-form__actions, .fitness-builder-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
-.fitness-builder-actions { justify-content: flex-start; }
+.fitness-builder-actions {
+  position: sticky;
+  top: var(--space-2);
+  z-index: 6;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--color-border);
+  background: linear-gradient(180deg, var(--color-surface), var(--color-surface-2));
+  padding: .35rem 0 .45rem;
+}
 .fitness-block-list, .fitness-item-list, .fitness-workout-list, .fitness-scheduled-list { display: grid; gap: .75rem; }
 .fitness-workout-item, .fitness-scheduled-item, .fitness-builder-section { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .38); padding: .72rem; }
 .fitness-builder-section { display: grid; gap: .65rem; background: rgba(7, 18, 34, .42); }
