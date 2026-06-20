@@ -53,6 +53,7 @@ const PENDING_WORKOUT_TIME_KIND = 'workout_schedule_time';
 const PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND = 'workout_schedule_ambiguous_meridiem';
 const PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND = 'workout_schedule_ambiguous_timezone';
 const MAX_TELEGRAM_LIST_ITEMS = 25;
+const UNKNOWN_COMMAND_TEXT = 'Unknown command. Type /help for more info.';
 
 function default_user_id(env = {}) {
   return env.DEFAULT_USER_ID || 'default';
@@ -203,6 +204,17 @@ function command_kind(text) {
   return null;
 }
 
+function telegram_slash_command(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed.startsWith('/')) return null;
+  const match = trimmed.match(/^(\/\S+)(.*)$/);
+  if (!match) return null;
+  const token_without_mention = match[1].replace(/@[A-Za-z0-9_]+$/, '');
+  return {
+    normalized_text: `${token_without_mention}${match[2] || ''}`.trim(),
+  };
+}
+
 function is_bare_list_command(text) {
   return /^\/?list\s*$/i.test(String(text || '').trim());
 }
@@ -236,7 +248,7 @@ function parse_finances_command(text, { timezone, now }) {
 }
 
 function telegram_link_code(text) {
-  const match = String(text || '').trim().match(/^\/(?:link|start)\s+([A-Za-z0-9_-]{6,})$/i);
+  const match = String(text || '').trim().match(/^\/(?:link|start)(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{6,})$/i);
   return match ? match[1] : null;
 }
 
@@ -858,6 +870,50 @@ async function handle_pending_workout_timezone_reply(db, user_id, pending, messa
   return { text: scheduled_workout_confirmation(scheduled) };
 }
 
+async function handle_known_command(db, user_id, message, text, timezone, now) {
+  const command = command_kind(text);
+
+  if (command === 'start' || command === 'help') {
+    return { text: help_text() };
+  }
+  if (message.channel === 'telegram' && is_workouts_command(text)) {
+    return prompt_for_workout_list(db, user_id, message, now);
+  }
+  if (is_bare_list_command(text)) {
+    return message.channel === 'telegram'
+      ? prompt_for_list_choice(db, user_id, message, now)
+      : run_list_command(db, user_id, 'all', timezone, now, message);
+  }
+  if (command === 'today') {
+    return run_list_command(db, user_id, 'today', timezone, now, message);
+  }
+  if (command === 'tomorrow') {
+    return run_list_command(db, user_id, 'tomorrow', timezone, now, message);
+  }
+  if (command === 'done') {
+    return run_numbered_update(db, user_id, text, 'done', message);
+  }
+  if (command === 'delete') {
+    return run_numbered_update(db, user_id, text, 'cancelled', message);
+  }
+
+  const list_command = parse_list_command(text, { timezone, now });
+  const finance_command = parse_finances_command(text, { timezone, now });
+  if (list_command?.kind === 'list_todos') {
+    return run_todo_list_command(db, user_id, list_command.range, timezone, now, message);
+  }
+  if (list_command?.kind === 'list_expenses') {
+    return run_expense_list_command(db, user_id, list_command.range, timezone, now);
+  }
+  if (list_command?.kind === 'invalid_list_type') {
+    return { text: 'Supported list types: /list todos or /list expenses.' };
+  }
+  if (finance_command?.kind === 'finances') {
+    return run_finances_command(db, user_id, finance_command.range, timezone, now);
+  }
+  return null;
+}
+
 export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
   if (!db) return { text: 'Todo storage is not configured.' };
 
@@ -900,6 +956,18 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       created_at: received_at,
       updated_at: now.toISOString(),
     });
+  }
+
+  const slash_command = message.channel === 'telegram' ? telegram_slash_command(text) : null;
+  if (slash_command) {
+    let command_outgoing;
+    try {
+      command_outgoing = await handle_known_command(db, user_id, message, slash_command.normalized_text, timezone, now);
+    } catch (error) {
+      command_outgoing = { text: error.message };
+    }
+    await mark_processed_message(db, message);
+    return command_outgoing || { text: UNKNOWN_COMMAND_TEXT };
   }
 
   if (message.channel === 'telegram') {
@@ -953,42 +1021,14 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     }
   }
 
-  const command = command_kind(text);
   let outgoing;
+  try {
+    outgoing = await handle_known_command(db, user_id, message, text, timezone, now);
+  } catch (error) {
+    outgoing = { text: error.message };
+  }
 
-  if (command === 'start' || command === 'help') {
-    outgoing = { text: help_text() };
-  } else if (message.channel === 'telegram' && is_workouts_command(text)) {
-    outgoing = await prompt_for_workout_list(db, user_id, message, now);
-  } else if (is_bare_list_command(text)) {
-    outgoing = message.channel === 'telegram'
-      ? await prompt_for_list_choice(db, user_id, message, now)
-      : await run_list_command(db, user_id, 'all', timezone, now, message);
-  } else if (command === 'today') {
-    outgoing = await run_list_command(db, user_id, 'today', timezone, now, message);
-  } else if (command === 'tomorrow') {
-    outgoing = await run_list_command(db, user_id, 'tomorrow', timezone, now, message);
-  } else if (command === 'done') {
-    outgoing = await run_numbered_update(db, user_id, text, 'done', message);
-  } else if (command === 'delete') {
-    outgoing = await run_numbered_update(db, user_id, text, 'cancelled', message);
-  } else {
-    try {
-      const list_command = parse_list_command(text, { timezone, now });
-      const finance_command = parse_finances_command(text, { timezone, now });
-      if (list_command?.kind === 'list_todos') {
-        outgoing = await run_todo_list_command(db, user_id, list_command.range, timezone, now, message);
-      } else if (list_command?.kind === 'list_expenses') {
-        outgoing = await run_expense_list_command(db, user_id, list_command.range, timezone, now);
-      } else if (list_command?.kind === 'invalid_list_type') {
-        outgoing = { text: 'Supported list types: /list todos or /list expenses.' };
-      } else if (finance_command?.kind === 'finances') {
-        outgoing = await run_finances_command(db, user_id, finance_command.range, timezone, now);
-      }
-    } catch (error) {
-      outgoing = { text: error.message };
-    }
-
+  if (!outgoing) {
     const workout_match = !outgoing && message.channel === 'telegram'
       ? parse_workout_schedule_message(text, { allow_bare_number: false })
       : null;

@@ -216,6 +216,120 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
   assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
+test('telegram unknown slash commands do not fall through to todo parsing', async () => {
+  const db = new FakeD1();
+  for (const [index, text] of ['/testing', '/testing something else', '   /testing'].entries()) {
+    const response = await handle_incoming_message({
+      db,
+      env,
+      message: telegram_message(text, `unknown-command-${index}`),
+      now,
+    });
+    assert.equal(response.text, 'Unknown command. Type /help for more info.');
+  }
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.finance_journal_entries.size, 0);
+});
+
+test('telegram slash commands support bot mentions and keep known commands working', async () => {
+  const db = new FakeD1();
+  const help = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/help@LifeBuddyBot', 'help-mention'),
+    now,
+  });
+  assert.match(help.text, /^Lifebuddy turns your messages into todos\./);
+
+  const unknown = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/testing@LifeBuddyBot', 'unknown-mention'),
+    now,
+  });
+  assert.equal(unknown.text, 'Unknown command. Type /help for more info.');
+  assert.equal(db.todos.size, 0);
+});
+
+test('telegram unknown slash commands do not answer pending flows', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/workouts', 'pending-unknown-start'),
+    now,
+  });
+
+  const unknown = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/testing', 'pending-unknown-command'),
+    now,
+  });
+  assert.equal(unknown.text, 'Unknown command. Type /help for more info.');
+  assert.equal([...db.pending_messages.values()].some((pending) => pending.kind === 'workout_schedule_list'), true);
+
+  const cancel = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('cancel', 'pending-unknown-cancel'),
+    now,
+  });
+  assert.equal(cancel.text, 'Workout scheduling cancelled.');
+});
+
+test('telegram slash routing preserves workouts finance todos and literal slashes in normal text', async () => {
+  const db = new FakeD1();
+  await seed_telegram_workouts(db);
+
+  const workouts = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('/workouts@LifeBuddyBot', 'workouts-mention'),
+    now,
+  });
+  assert.match(workouts.text, /^Saved workouts:/);
+  assert.equal(db.todos.size, 0);
+  await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('C', 'workouts-mention-cancel'),
+    now,
+  });
+
+  const finance = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('spent $14 on 3 Bears (Groceries)', 'slash-routing-finance'),
+    now,
+  });
+  assert.match(finance.text, /^Recorded expense:/);
+  assert.equal(db.finance_journal_entries.size, 1);
+
+  const todo = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Need to finish report by 9pm tonight', 'slash-routing-todo'),
+    now: new Date('2026-06-20T18:00:00.000Z'),
+  });
+  assert.equal(todo.text, 'Added: finish report (2026-06-20 21:00)');
+
+  const literal_slash = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Review https://example.com/test by 5pm', 'literal-slash-todo'),
+    now,
+  });
+  assert.equal(literal_slash.text, 'Added: Review https://example.com/test (2026-06-07 17:00)');
+
+  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  assert.deepEqual(todos.map((item) => item.title).sort(), [
+    'finish report',
+    'Review https://example.com/test',
+  ].sort());
+});
+
 test('unlinked telegram users are prompted to link once auth users exist', async () => {
   const db = new FakeD1();
   await create_auth_user(db);
