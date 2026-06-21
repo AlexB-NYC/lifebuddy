@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
 import { create_telegram_link_code, create_user_with_password } from '../functions/_lib/auth_repository.mjs';
-import { handle_incoming_message, parse_telegram_date_range } from '../functions/_lib/todo_service.mjs';
+import { handle_incoming_message, parse_telegram_date_range } from '../functions/_lib/journal_service.mjs';
 import { create_simple_finance_entry, list_finance_entries } from '../functions/_lib/finance_repository.mjs';
 import { create_fitness_exercise, create_fitness_workout, list_scheduled_workouts } from '../functions/_lib/fitness_repository.mjs';
-import { create_todo, list_todos } from '../functions/_lib/todo_repository.mjs';
+import { create_journal_entry, list_journal_entries } from '../functions/_lib/journal_repository.mjs';
 
 const env = {
   DEFAULT_USER_ID: 'test-user',
@@ -81,27 +81,30 @@ async function scheduled_workouts_for_test(db, user_id = 'test-user') {
   });
 }
 
-test('creates todo from natural language', async () => {
+test('creates Journal entry from natural language', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({ db, env, message: api_message('remind me to pay rent Friday'), now });
 
   assert.equal(response.text, 'Added To-Do: pay rent (2026-06-12)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos.length, 1);
-  assert.equal(todos[0].title, 'pay rent');
-  assert.equal(todos[0].due_date, '2026-06-12');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'pay rent');
+  assert.equal(entries[0].entry_type, 'todo');
+  assert.equal(entries[0].entry_date, '2026-06-12');
 });
 
-test('creates todo with no due date', async () => {
+test('creates note with no date time duration or action prefix', async () => {
   const db = new FakeD1();
-  await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });
+  const response = await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });
 
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'buy duct tape');
-  assert.equal(todos[0].due_date, '2026-06-07');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(response.text, 'Added note: buy duct tape');
+  assert.equal(entries[0].title, 'buy duct tape');
+  assert.equal(entries[0].kind, 'note');
+  assert.equal(entries[0].entry_date, '2026-06-07');
 });
 
-test('creates todo with converted explicit timezone time', async () => {
+test('creates Journal entry with converted explicit timezone time', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -111,14 +114,14 @@ test('creates todo with converted explicit timezone time', async () => {
   });
 
   assert.equal(response.text, 'Added event: call with Ex Machina (2026-06-08 11:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'call with Ex Machina');
-  assert.equal(todos[0].due_date, '2026-06-08');
-  assert.equal(todos[0].due_time, '11:00');
-  assert.equal(todos[0].source, 'api');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'call with Ex Machina');
+  assert.equal(entries[0].entry_date, '2026-06-08');
+  assert.equal(entries[0].start_time, '11:00');
+  assert.equal(entries[0].source, 'api');
 });
 
-test('creates todo tags from project phrase', async () => {
+test('creates Journal entry tags from project phrase', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -128,13 +131,13 @@ test('creates todo tags from project phrase', async () => {
   });
 
   assert.equal(response.text, 'Added event: finish deck (2026-06-11 10:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'finish deck');
-  assert.equal(todos[0].due_time, '10:00');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['ACME']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'finish deck');
+  assert.equal(entries[0].start_time, '10:00');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['ACME']);
 });
 
-test('creates todo tags from final for phrase without project keyword', async () => {
+test('creates Journal entry tags from final for phrase without project keyword', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -144,13 +147,13 @@ test('creates todo tags from final for phrase without project keyword', async ()
   });
 
   assert.equal(response.text, 'Added event: GOAT executive team call (2026-06-08 07:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'GOAT executive team call');
-  assert.equal(todos[0].due_time, '07:00');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'GOAT executive team call');
+  assert.equal(entries[0].start_time, '07:00');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
-test('creates multiple todo tags from comma-separated final for phrase', async () => {
+test('creates multiple entry tags from comma-separated final for phrase', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -160,14 +163,14 @@ test('creates multiple todo tags from comma-separated final for phrase', async (
   });
 
   assert.equal(response.text, 'Added event: Run (2026-06-08 09:30)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'Run');
-  assert.equal(todos[0].due_time, '09:30');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['conditioning', 'running']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'Run');
+  assert.equal(entries[0].start_time, '09:30');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['conditioning', 'running']);
   assert.equal([...db.tags.values()].some((tag) => tag.name === 'conditioning, running'), false);
 });
 
-test('telegram by time tonight creates a timed todo today', async () => {
+test('telegram by time tonight creates a timed Journal entry today', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -177,15 +180,16 @@ test('telegram by time tonight creates a timed todo today', async () => {
   });
 
   assert.equal(response.text, 'Added To-Do: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos.length, 1);
-  assert.equal(todos[0].title, 'Generate List of Existing S3 Buckets');
-  assert.equal(todos[0].due_date, '2026-06-18');
-  assert.equal(todos[0].due_time, '21:00');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'Generate List of Existing S3 Buckets');
+  assert.equal(entries[0].entry_type, 'todo');
+  assert.equal(entries[0].entry_date, '2026-06-18');
+  assert.equal(entries[0].start_time, '21:00');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
-test('telegram ambiguous tomorrow time prompts and waits before creating todo', async () => {
+test('telegram ambiguous tomorrow time prompts and waits before creating Journal entry', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -195,7 +199,7 @@ test('telegram ambiguous tomorrow time prompts and waits before creating todo', 
   });
 
   assert.equal(response.text, am_pm_prompt);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.pending_messages.size, 1);
 });
 
@@ -210,13 +214,13 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
 
   assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-08 08:30)');
   assert.equal(db.pending_messages.size, 0);
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'Call with Adam and Jay');
-  assert.equal(todos[0].due_time, '08:30');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'Call with Adam and Jay');
+  assert.equal(entries[0].start_time, '08:30');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
-test('telegram unknown slash commands do not fall through to todo parsing', async () => {
+test('telegram unknown slash commands do not fall through to entry parsing', async () => {
   const db = new FakeD1();
   for (const [index, text] of ['/testing', '/testing something else', '   /testing'].entries()) {
     const response = await handle_incoming_message({
@@ -227,7 +231,7 @@ test('telegram unknown slash commands do not fall through to todo parsing', asyn
     });
     assert.equal(response.text, 'Unknown command. Type /help for more info.');
   }
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.finance_journal_entries.size, 0);
 });
 
@@ -239,7 +243,7 @@ test('telegram slash commands support bot mentions and keep known commands worki
     message: telegram_message('/help@LifeBuddyBot', 'help-mention'),
     now,
   });
-  assert.match(help.text, /^Lifebuddy turns your messages into events and To-Dos\./);
+  assert.match(help.text, /^Lifebuddy turns your messages into Journal entries and notes\./);
 
   const unknown = await handle_incoming_message({
     db,
@@ -248,7 +252,7 @@ test('telegram slash commands support bot mentions and keep known commands worki
     now,
   });
   assert.equal(unknown.text, 'Unknown command. Type /help for more info.');
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
 });
 
 test('telegram unknown slash commands do not answer pending flows', async () => {
@@ -279,7 +283,7 @@ test('telegram unknown slash commands do not answer pending flows', async () => 
   assert.equal(cancel.text, 'Workout scheduling cancelled.');
 });
 
-test('telegram slash routing preserves workouts finance todos and literal slashes in normal text', async () => {
+test('telegram slash routing preserves workouts finance Journal and literal slashes in normal text', async () => {
   const db = new FakeD1();
   await seed_telegram_workouts(db);
 
@@ -290,7 +294,7 @@ test('telegram slash routing preserves workouts finance todos and literal slashe
     now,
   });
   assert.match(workouts.text, /^Saved workouts:/);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   await handle_incoming_message({
     db,
     env,
@@ -307,24 +311,24 @@ test('telegram slash routing preserves workouts finance todos and literal slashe
   assert.match(finance.text, /^Recorded expense:/);
   assert.equal(db.finance_journal_entries.size, 1);
 
-  const todo = await handle_incoming_message({
+  const entry = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('Need to finish report by 9pm tonight', 'slash-routing-todo'),
+    message: telegram_message('Need to finish report by 9pm tonight', 'slash-routing-entry'),
     now: new Date('2026-06-20T18:00:00.000Z'),
   });
-  assert.equal(todo.text, 'Added To-Do: finish report (2026-06-20 21:00)');
+  assert.equal(entry.text, 'Added To-Do: finish report (2026-06-20 21:00)');
 
   const literal_slash = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('Review https://example.com/test by 5pm', 'literal-slash-todo'),
+    message: telegram_message('Review https://example.com/test by 5pm', 'literal-slash-entry'),
     now,
   });
   assert.equal(literal_slash.text, 'Added event: Review https://example.com/test (2026-06-07 17:00)');
 
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.deepEqual(todos.map((item) => item.title).sort(), [
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.deepEqual(entries.map((item) => item.title).sort(), [
     'finish report',
     'Review https://example.com/test',
   ].sort());
@@ -341,10 +345,10 @@ test('unlinked telegram users are prompted to link once auth users exist', async
   });
 
   assert.match(response.text, /Telegram is not linked yet/);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
 });
 
-test('linked telegram users can create, list, and complete todos under their account', async () => {
+test('linked telegram users can create, list, and complete Journal entries under their account', async () => {
   const db = new FakeD1();
   const user = await create_auth_user(db);
   const external_user_id = await link_telegram_sender(db, user);
@@ -352,20 +356,20 @@ test('linked telegram users can create, list, and complete todos under their acc
   const created = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('Need to buy milk', 'linked-todo-create', external_user_id),
+    message: telegram_message('Need to buy milk', 'linked-entry-create', external_user_id),
     now,
   });
-  assert.equal(created.text, 'Added To-Do: buy milk (2026-06-07)');
+  assert.equal(created.text, 'Added To-Do: buy milk (2026-06-07 morning)');
 
-  const todos = await list_todos(db, { user_id: user.id, status: 'open' });
-  assert.equal(todos.length, 1);
-  assert.equal(todos[0].title, 'buy milk');
-  assert.equal((await list_todos(db, { user_id: 'test-user', status: 'open' })).length, 0);
+  const entries = await list_journal_entries(db, { user_id: user.id, status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'buy milk');
+  assert.equal((await list_journal_entries(db, { user_id: 'test-user', status: 'open' })).length, 0);
 
   const list = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('/list todos', 'linked-todo-list', external_user_id),
+    message: telegram_message('/list journal', 'linked-entry-list', external_user_id),
     now,
   });
   assert.match(list.text, /1\. buy milk/);
@@ -373,14 +377,14 @@ test('linked telegram users can create, list, and complete todos under their acc
   const done = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('done 1', 'linked-todo-done', external_user_id),
+    message: telegram_message('done 1', 'linked-entry-done', external_user_id),
     now,
   });
   assert.equal(done.text, 'Done: buy milk');
-  assert.equal((await list_todos(db, { user_id: user.id, status: 'open' })).length, 0);
+  assert.equal((await list_journal_entries(db, { user_id: user.id, status: 'open' })).length, 0);
 });
 
-test('telegram spent message creates one-off expense without stealing todo parsing', async () => {
+test('telegram spent message creates one-off expense without stealing entry parsing', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -396,7 +400,7 @@ test('telegram spent message creates one-off expense without stealing todo parsi
     'Account: Default Checking',
     'Balance: -$5.00',
   ].join('\n'));
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const entries = await list_finance_entries(db, {
     user_id: 'test-user',
     start_date: '2026-06-07',
@@ -427,7 +431,7 @@ test('telegram finance parser records trailing for phrase as finance tag', async
     'Tags: Finances',
     'Balance: -$9.00',
   ].join('\n'));
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const entries = await list_finance_entries(db, {
     user_id: 'test-user',
     start_date: '2026-06-19',
@@ -506,7 +510,7 @@ test('/workouts number-only reply asks when and schedules selected workout on ne
     'Scheduled workout: Push Day',
     'Date: Saturday, June 13, 2026, 3:00 PM',
   ].join('\n'));
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const rows = await scheduled_workouts_for_test(db);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].workout_name, 'Push Day');
@@ -538,7 +542,7 @@ test('/workouts accepts number plus date time and blocks unrelated pending finan
   assert.equal((await scheduled_workouts_for_test(db)).length, 1);
 });
 
-test('direct Telegram workout messages schedule saved workouts before todo parsing', async () => {
+test('direct Telegram workout messages schedule saved workouts before entry parsing', async () => {
   const db = new FakeD1();
   await seed_telegram_workouts(db);
 
@@ -560,7 +564,7 @@ test('direct Telegram workout messages schedule saved workouts before todo parsi
     now,
   });
   assert.match(scheduled_do.text, /^Scheduled workout: Push Day/);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal((await scheduled_workouts_for_test(db)).length, 2);
 });
 
@@ -595,7 +599,7 @@ test('direct workout number without time asks when and out-of-range errors clear
   assert.equal((await scheduled_workouts_for_test(db)).length, 0);
 });
 
-test('workout scheduling supports AM PM clarification without creating todos', async () => {
+test('workout scheduling supports AM PM clarification without creating Journal entrys', async () => {
   const db = new FakeD1();
   await seed_telegram_workouts(db);
 
@@ -618,7 +622,7 @@ test('workout scheduling supports AM PM clarification without creating todos', a
     'Scheduled workout: Push Day',
     'Date: Saturday, June 13, 2026, 3:00 PM',
   ].join('\n'));
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const rows = await scheduled_workouts_for_test(db);
   assert.equal(rows[0].start_time, '15:00');
 });
@@ -636,7 +640,7 @@ test('bare workout number outside workout pending flow does not schedule a worko
   assert.equal((await scheduled_workouts_for_test(db)).length, 0);
 });
 
-test('linked telegram finance entries use the linked account and do not create todos', async () => {
+test('linked telegram finance entries use the linked account and do not create Journal entries', async () => {
   const db = new FakeD1();
   const user = await create_auth_user(db);
   const external_user_id = await link_telegram_sender(db, user, 'telegram-finance-linked');
@@ -649,7 +653,7 @@ test('linked telegram finance entries use the linked account and do not create t
   });
 
   assert.match(response.text, /^Recorded expense:\n\$5\.00 - pizza/);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const entries = await list_finance_entries(db, {
     user_id: user.id,
     start_date: '2026-06-07',
@@ -691,19 +695,19 @@ test('telegram received message creates one-off income', async () => {
   assert.equal(entries[0].amount_cents, 50000);
 });
 
-test('bare telegram /list prompts for list type and accepts todo or expense replies', async () => {
+test('bare telegram /list prompts for list type and accepts journal or expense replies', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: telegram_message('Need to buy milk', 'list-choice-create'), now });
   await handle_incoming_message({ db, env, message: telegram_message('spent $5 on pizza', 'list-choice-expense'), now });
 
   const prompt = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt'), now });
-  assert.equal(prompt.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
+  assert.equal(prompt.text, 'What would you like to list?\n1 - Journal\n2 - Expenses');
 
-  const todos = await handle_incoming_message({ db, env, message: telegram_message('1', 'list-choice-todos'), now });
-  assert.match(todos.text, /1\. buy milk/);
+  const entries = await handle_incoming_message({ db, env, message: telegram_message('1', 'list-choice-journal'), now });
+  assert.match(entries.text, /1\. buy milk/);
 
   const prompt_again = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt-2'), now });
-  assert.equal(prompt_again.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
+  assert.equal(prompt_again.text, 'What would you like to list?\n1 - Journal\n2 - Expenses');
 
   const expenses = await handle_incoming_message({ db, env, message: telegram_message('expenses', 'list-choice-expenses'), now });
   assert.match(expenses.text, /Recent expenses/);
@@ -715,40 +719,59 @@ test('invalid bare telegram /list reply repeats the prompt', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-invalid-start'), now });
   const response = await handle_incoming_message({ db, env, message: telegram_message('groceries', 'list-invalid-reply'), now });
-  assert.equal(response.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
+  assert.equal(response.text, 'What would you like to list?\n1 - Journal\n2 - Expenses');
   assert.equal([...db.pending_messages.values()].some((pending) => pending.kind === 'list_choice'), true);
 });
 
-test('/list todos supports inclusive date ranges and keeps done numbering scoped to the last list', async () => {
+test('/list journal supports inclusive date ranges and keeps done numbering scoped to the last list', async () => {
   const db = new FakeD1();
-  await create_todo(db, {
+  await create_journal_entry(db, {
     id: 'in-range',
     user_id: 'test-user',
+    kind: 'entry',
+    entry_type: 'todo',
     title: 'in range task',
-    notes: null,
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-14',
-    due_time: '09:00',
+    entry_date: '2026-06-14',
+    start_time: '09:00',
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Los_Angeles',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-07T01:00:00.000Z',
     updated_at: '2026-06-07T01:00:00.000Z',
     completed_at: null,
   });
-  await create_todo(db, {
+  await create_journal_entry(db, {
     id: 'out-of-range',
     user_id: 'test-user',
+    kind: 'entry',
     title: 'out of range task',
-    notes: null,
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-22',
-    due_time: null,
+    entry_date: '2026-06-22',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Los_Angeles',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-07T02:00:00.000Z',
     updated_at: '2026-06-07T02:00:00.000Z',
     completed_at: null,
@@ -757,22 +780,22 @@ test('/list todos supports inclusive date ranges and keeps done numbering scoped
   const list = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('/list todos for 6/14 through 6/21', 'list-todos-range'),
+    message: telegram_message('/list journal for 6/14 through 6/21', 'list-entries-range'),
     now: new Date('2026-06-14T12:00:00.000Z'),
   });
 
-  assert.match(list.text, /Todos Jun 14-Jun 21/);
+  assert.match(list.text, /Journal Jun 14-Jun 21/);
   assert.match(list.text, /1\. in range task \(2026-06-14 09:00\)/);
   assert.doesNotMatch(list.text, /out of range/);
 
   const done = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('done 1', 'list-todos-range-done'),
+    message: telegram_message('done 1', 'list-entries-range-done'),
     now: new Date('2026-06-14T12:01:00.000Z'),
   });
   assert.equal(done.text, 'Done: in range task');
-  assert.equal((await list_todos(db, { user_id: 'test-user', status: 'open' })).map((todo) => todo.title).join(','), 'out of range task');
+  assert.equal((await list_journal_entries(db, { user_id: 'test-user', status: 'open' })).map((entry) => entry.title).join(','), 'out of range task');
 });
 
 test('/list expenses supports date ranges and totals', async () => {
@@ -854,7 +877,7 @@ test('invalid list and finance date input produces helpful responses', async () 
     message: telegram_message('/list groceries', 'invalid-list-type'),
     now,
   });
-  assert.equal(invalid_list.text, 'Supported list types: /list todos or /list expenses.');
+  assert.equal(invalid_list.text, 'Supported list types: /list journal, /list notes, or /list expenses.');
 
   const invalid_date = await handle_incoming_message({
     db,
@@ -891,7 +914,7 @@ test('malformed finance-looking Telegram message falls through safely', async ()
   });
 
   assert.equal(response.text, 'I could not parse that finance entry. Try: spent $5 on pizza');
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.finance_journal_entries.size, 0);
 });
 
@@ -906,13 +929,13 @@ test('telegram natural morning phrase does not trigger AM/PM prompt', async () =
 
   assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
   assert.equal(db.pending_messages.size, 0);
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'Call with Adam and Jay');
-  assert.equal(todos[0].due_time, '08:30');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'Call with Adam and Jay');
+  assert.equal(entries[0].start_time, '08:30');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
-test('telegram semantic morning creates abstraction todo with matching local date', async () => {
+test('telegram semantic morning creates abstraction entry with matching local date', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
     db,
@@ -923,18 +946,17 @@ test('telegram semantic morning creates abstraction todo with matching local dat
 
   assert.equal(response.text, 'Added To-Do: respond to Datamoon email (2026-06-09 morning)');
   assert.equal(db.pending_messages.size, 0);
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'respond to Datamoon email');
-  assert.equal(todos[0].due_date, '2026-06-09');
-  assert.equal(todos[0].due_time, 'morning');
-  assert.equal(todos[0].due_at, null);
-  assert.equal(todos[0].time_abstraction_name, 'morning');
-  assert.equal(todos[0].due_start_time, '09:00');
-  assert.equal(todos[0].due_duration_minutes, 180);
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['GOAT']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'respond to Datamoon email');
+  assert.equal(entries[0].entry_date, '2026-06-09');
+  assert.equal(entries[0].start_at, null);
+  assert.equal(entries[0].time_abstraction_name, 'morning');
+  assert.equal(entries[0].start_time, '09:00');
+  assert.equal(entries[0].duration_minutes, 180);
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
-async function create_pending_ambiguous_todo(db, reply_text) {
+async function create_pending_ambiguous_journal_entry(db, reply_text) {
   await handle_incoming_message({
     db,
     env,
@@ -950,42 +972,42 @@ async function create_pending_ambiguous_todo(db, reply_text) {
   });
 }
 
-test('telegram reply 1 creates AM todo and clears pending state', async () => {
+test('telegram reply 1 creates AM entry and clears pending state', async () => {
   const db = new FakeD1();
-  const response = await create_pending_ambiguous_todo(db, '1');
+  const response = await create_pending_ambiguous_journal_entry(db, '1');
 
   assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].due_time, '09:00');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].start_time, '09:00');
   assert.equal(db.pending_messages.size, 0);
 });
 
-test('telegram reply 2 creates PM todo and clears pending state', async () => {
+test('telegram reply 2 creates PM entry and clears pending state', async () => {
   const db = new FakeD1();
-  const response = await create_pending_ambiguous_todo(db, '2');
+  const response = await create_pending_ambiguous_journal_entry(db, '2');
 
   assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].due_time, '21:00');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].start_time, '21:00');
   assert.equal(db.pending_messages.size, 0);
 });
 
 test('telegram reply am creates AM by first character', async () => {
   const db = new FakeD1();
-  const response = await create_pending_ambiguous_todo(db, 'am');
+  const response = await create_pending_ambiguous_journal_entry(db, 'am');
 
   assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].due_time, '09:00');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].start_time, '09:00');
 });
 
 test('telegram reply pm creates PM by first character', async () => {
   const db = new FakeD1();
-  const response = await create_pending_ambiguous_todo(db, 'pm');
+  const response = await create_pending_ambiguous_journal_entry(db, 'pm');
 
   assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].due_time, '21:00');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].start_time, '21:00');
 });
 
 test('invalid telegram meridiem reply repeats prompt and keeps pending state', async () => {
@@ -1004,7 +1026,7 @@ test('invalid telegram meridiem reply repeats prompt and keeps pending state', a
   });
 
   assert.equal(response.text, am_pm_prompt);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.pending_messages.size, 1);
 });
 
@@ -1019,7 +1041,7 @@ test('telegram ambiguous timezone prompts before meridiem', async () => {
 
   assert.match(response.text, timezone_prompt_pattern);
   assert.match(response.text, /5 - Pacific \(America\/Los_Angeles\)/);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   const pending = [...db.pending_messages.values()][0];
   assert.equal(pending.kind, 'ambiguous_timezone');
 });
@@ -1041,7 +1063,7 @@ test('invalid telegram timezone reply repeats prompt and keeps pending state', a
   });
 
   assert.match(response.text, timezone_prompt_pattern);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.pending_messages.size, 1);
   assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_timezone');
 });
@@ -1063,7 +1085,7 @@ test('timezone reply by number continues to AM/PM clarification when needed', as
   });
 
   assert.equal(response.text, am_pm_prompt);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.pending_messages.size, 1);
   assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_meridiem');
 });
@@ -1089,7 +1111,7 @@ test('timezone reply by label continues to AM/PM clarification when needed', asy
   assert.equal([...db.pending_messages.values()][0].kind, 'ambiguous_meridiem');
 });
 
-test('timezone then AM reply creates converted todo with clean title', async () => {
+test('timezone then AM reply creates converted entry with clean title', async () => {
   const db = new FakeD1();
   await handle_incoming_message({
     db,
@@ -1112,14 +1134,14 @@ test('timezone then AM reply creates converted todo with clean title', async () 
   });
 
   assert.equal(response.text, 'Added event: Call Adam (2026-06-13 05:30)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos.length, 1);
-  assert.equal(todos[0].title, 'Call Adam');
-  assert.equal(todos[0].due_time, '05:30');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'Call Adam');
+  assert.equal(entries[0].start_time, '05:30');
   assert.equal(db.pending_messages.size, 0);
 });
 
-test('AZ timezone prompts only for AM/PM and creates clean tagged todo after reply', async () => {
+test('AZ timezone prompts only for AM/PM and creates clean tagged entry after reply', async () => {
   const db = new FakeD1();
   const start = await handle_incoming_message({
     db,
@@ -1139,42 +1161,60 @@ test('AZ timezone prompts only for AM/PM and creates clean tagged todo after rep
   });
 
   assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
-  const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
-  assert.equal(todos[0].title, 'Call with Adam and Jay');
-  assert.equal(todos[0].due_time, '08:30');
-  assert.deepEqual(todos[0].tags.map((tag) => tag.name), ['ex machina']);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].title, 'Call with Adam and Jay');
+  assert.equal(entries[0].start_time, '08:30');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['ex machina']);
 });
 
-test('lists open todos and today todos', async () => {
+test('lists open Journal entries and today entries', async () => {
   const db = new FakeD1();
-  await create_todo(db, {
+  await create_journal_entry(db, {
     id: 'today',
     user_id: 'test-user',
+    kind: 'entry',
     title: 'today task',
-    notes: null,
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-07',
-    due_time: null,
+    entry_date: '2026-06-07',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Los_Angeles',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-07T01:00:00.000Z',
     updated_at: '2026-06-07T01:00:00.000Z',
     completed_at: null,
   });
-  await create_todo(db, {
+  await create_journal_entry(db, {
     id: 'later',
     user_id: 'test-user',
+    kind: 'entry',
     title: 'later task',
-    notes: null,
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-08',
-    due_time: null,
+    entry_date: '2026-06-08',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Los_Angeles',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-07T02:00:00.000Z',
     updated_at: '2026-06-07T02:00:00.000Z',
     completed_at: null,
@@ -1189,7 +1229,7 @@ test('lists open todos and today todos', async () => {
   assert.doesNotMatch(today.text, /later task/);
 });
 
-test('marks todo done and cancels todo by deterministic open list order', async () => {
+test('marks entry done and cancels entry by deterministic open list order', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: api_message('Need to first task'), now });
   await handle_incoming_message({ db, env, message: api_message('Need to second task'), now });
@@ -1200,7 +1240,7 @@ test('marks todo done and cancels todo by deterministic open list order', async 
   const cancel = await handle_incoming_message({ db, env, message: api_message('delete 1'), now });
   assert.match(cancel.text, /Cancelled: second task/);
 
-  const open = await list_todos(db, { user_id: 'test-user', status: 'open' });
+  const open = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(open.length, 0);
 });
 
@@ -1219,10 +1259,10 @@ test('rejects unauthorized telegram users', async () => {
   });
 
   assert.equal(response.text, 'Not authorized.');
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
 });
 
-test('prevents duplicate todos for duplicate messages', async () => {
+test('prevents duplicate Journal entries for duplicate messages', async () => {
   const db = new FakeD1();
   const message = api_message('buy duct tape', 'msg-1');
 
@@ -1230,7 +1270,7 @@ test('prevents duplicate todos for duplicate messages', async () => {
   const duplicate = await handle_incoming_message({ db, env, message, now });
 
   assert.equal(duplicate.text, 'OK.');
-  assert.equal(db.todos.size, 1);
+  assert.equal(db.journal_entries.size, 1);
 });
 
 test('repository uses prepared statements', async () => {

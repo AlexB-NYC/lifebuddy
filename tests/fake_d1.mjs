@@ -42,6 +42,48 @@ function sort_todos(todos) {
   });
 }
 
+function journal_entry_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    kind: values[2],
+    title: values[3],
+    body: values[4],
+    status: values[5],
+    priority: values[6],
+    entry_date: values[7],
+    start_time: values[8],
+    end_time: values[9],
+    duration_minutes: values[10],
+    timezone: values[11],
+    source: values[12],
+    raw_input: values[13],
+    source_timezone: values[14],
+    source_time_text: values[15],
+    start_at: values[16],
+    end_at: values[17],
+    time_abstraction_id: values[18],
+    time_abstraction_name: values[19],
+    created_at: values[20],
+    updated_at: values[21],
+    completed_at: values[22],
+    migrated_from_todo_id: values[23],
+    entry_type: values[24] || (values[23] ? 'todo' : 'event'),
+  };
+}
+
+function sort_journal_entries(entries) {
+  return [...entries].sort((a, b) => {
+    const date_a = a.entry_date || '9999-99-99';
+    const date_b = b.entry_date || '9999-99-99';
+    if (date_a !== date_b) return date_a.localeCompare(date_b);
+    const time_a = a.start_time || '';
+    const time_b = b.start_time || '';
+    if (time_a !== time_b) return time_a.localeCompare(time_b);
+    return String(a.created_at).localeCompare(String(b.created_at));
+  });
+}
+
 function time_abstraction_from_binds(values, is_builtin = false) {
   return {
     id: values[0],
@@ -380,6 +422,10 @@ class FakeStatement {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.startsWith('insert into todos')) {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into journal_entries')) {
+      this.db.journal_entries.set(this.values[0], journal_entry_from_binds(this.values));
       return { success: true };
     }
     if (normalized.startsWith('insert into calendar_time_abstractions')) {
@@ -989,6 +1035,36 @@ class FakeStatement {
       });
       return { success: true };
     }
+    if (normalized.startsWith('update journal_entries')) {
+      const current = this.db.journal_entries.get(this.values[0]);
+      assert.ok(current, 'journal entry should exist before update');
+      this.db.journal_entries.set(this.values[0], {
+        ...current,
+        kind: this.values[1],
+        title: this.values[2],
+        body: this.values[3],
+        status: this.values[4],
+        priority: this.values[5],
+        entry_date: this.values[6],
+        start_time: this.values[7],
+        end_time: this.values[8],
+        duration_minutes: this.values[9],
+        timezone: this.values[10],
+        source: this.values[11],
+        raw_input: this.values[12],
+        source_timezone: this.values[13],
+        source_time_text: this.values[14],
+        start_at: this.values[15],
+        end_at: this.values[16],
+        time_abstraction_id: this.values[17],
+        time_abstraction_name: this.values[18],
+        updated_at: this.values[19],
+        completed_at: this.values[20],
+        migrated_from_todo_id: this.values[21],
+        entry_type: this.values[22] || current.entry_type || 'event',
+      });
+      return { success: true };
+    }
     if (normalized.startsWith('insert into user_identities')) {
       this.db.user_identities.set(`${this.values[2]}:${this.values[3]}`, {
         id: this.values[0],
@@ -1149,6 +1225,13 @@ class FakeStatement {
     }
     if (normalized.includes('from todos where id = ?1')) {
       return this.db.todos.get(this.values[0]) || null;
+    }
+    if (normalized.includes('from journal_entries where id = ?1 and user_id = ?2')) {
+      const entry = this.db.journal_entries.get(this.values[0]);
+      return entry?.user_id === this.values[1] ? entry : null;
+    }
+    if (normalized.includes('from journal_entries where id = ?1')) {
+      return this.db.journal_entries.get(this.values[0]) || null;
     }
     if (normalized.includes('from calendar_time_abstractions') && normalized.includes('where user_id = ?1 and name = ?2')) {
       const [user_id, name] = this.values;
@@ -1545,6 +1628,41 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from journal_entries')) {
+      if (normalized.includes("status != 'cancelled'")) {
+        const [user_id, start_date, end_date] = this.values;
+        let rows = [...this.db.journal_entries.values()]
+          .filter((entry) => entry.user_id === user_id && entry.status !== 'cancelled')
+          .filter((entry) => entry.entry_date >= start_date && entry.entry_date <= end_date);
+        if (normalized.includes("kind != 'note'")) rows = rows.filter((entry) => entry.kind !== 'note');
+        return { results: sort_journal_entries(rows) };
+      }
+
+      let index = 0;
+      let entries = [...this.db.journal_entries.values()];
+      if (normalized.includes('user_id = ?')) {
+        const user_id = this.values[index++];
+        entries = entries.filter((entry) => entry.user_id === user_id);
+      }
+      if (normalized.includes('status = ?')) {
+        const status = this.values[index++];
+        entries = entries.filter((entry) => entry.status === status);
+      }
+      if (normalized.includes('kind = ?')) {
+        const kind = this.values[index++];
+        entries = entries.filter((entry) => entry.kind === kind);
+      }
+      if (normalized.includes('entry_type = ?')) {
+        const entry_type = this.values[index++];
+        entries = entries.filter((entry) => (entry.entry_type || 'event') === entry_type);
+      }
+      if (normalized.includes('entry_date = ?')) {
+        const entry_date = this.values[index++];
+        entries = entries.filter((entry) => entry.entry_date === entry_date);
+      }
+      return { results: sort_journal_entries(entries).slice(0, 100) };
+    }
+
     if (!normalized.includes('from todos')) throw new Error(`Unsupported all SQL: ${this.sql}`);
 
     if (normalized.includes("status != 'cancelled'")) {
@@ -1586,6 +1704,7 @@ export class FakeD1 {
     this.auth_sessions = new Map();
     this.telegram_link_codes = new Map();
     this.todos = new Map();
+    this.journal_entries = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
     this.calendar_time_abstractions = new Map();

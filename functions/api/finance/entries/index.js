@@ -1,8 +1,11 @@
 import { get_app_timezone, to_local_date_string } from '../../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
-import { has_db } from '../../../_lib/todo_repository.mjs';
-import { create_simple_finance_entry, is_finance_date, list_finance_entries } from '../../../_lib/finance_repository.mjs';
+import { create_reconciliation_entry, create_simple_finance_entry, is_finance_date, list_finance_entries } from '../../../_lib/finance_repository.mjs';
 import { current_user_id } from '../../../_lib/auth_repository.mjs';
+
+function has_db(env = {}) {
+  return !!env.DB;
+}
 
 function default_date(env = {}) {
   return to_local_date_string(new Date(), get_app_timezone(env));
@@ -33,20 +36,27 @@ export async function onRequestPost(context) {
   if (!body) return error_response('Invalid request payload.', 400);
 
   try {
-    const entry = await create_simple_finance_entry(context.env.DB, {
+    const entry_kind = body.entry_kind || body.kind;
+    const entry_input = {
       user_id: current_user_id(context),
-      entry_kind: body.entry_kind || body.kind,
       amount_cents: body.amount_cents,
       amount: body.amount,
       entry_date: body.entry_date || body.date || default_date(context.env),
       description: body.description,
       bank_account_id: body.bank_account_id,
-      offset_account_id: body.offset_account_id,
+      account_name: body.account_name,
       source: body.source || 'web',
       raw_input: body.raw_input || null,
       tags: body.tags,
       tag_names: body.tag_names,
-    });
+    };
+    const entry = entry_kind === 'reconciliation'
+      ? await create_reconciliation_entry(context.env.DB, entry_input)
+      : await create_simple_finance_entry(context.env.DB, {
+        ...entry_input,
+        entry_kind,
+        offset_account_id: body.offset_account_id,
+      });
     return json_response({ success: true, data: entry, error: null }, { status: 201 });
   } catch (error) {
     return error_response(error.message, 400);

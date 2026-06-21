@@ -9,7 +9,7 @@ import {
   resolve_initial_view_id,
 } from '../public/js/view_state.js';
 
-const valid_view_ids = ['todos-view', 'calendar-view', 'finances-view'];
+const valid_view_ids = ['journal-view', 'calendar-view', 'finances-view'];
 
 function memory_storage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -33,11 +33,11 @@ test('resolve_initial_view_id defaults to Calendar with no stored view', () => {
   }), DEFAULT_VIEW_ID);
 });
 
-test('resolve_initial_view_id restores stored To-Dos and Finances views', () => {
+test('resolve_initial_view_id restores stored Journal and Finances views', () => {
   assert.equal(resolve_initial_view_id({
-    storage: memory_storage({ [ACTIVE_VIEW_STORAGE_KEY]: 'todos-view' }),
+    storage: memory_storage({ [ACTIVE_VIEW_STORAGE_KEY]: 'journal-view' }),
     valid_view_ids,
-  }), 'todos-view');
+  }), 'journal-view');
   assert.equal(resolve_initial_view_id({
     storage: memory_storage({ [ACTIVE_VIEW_STORAGE_KEY]: 'finances-view' }),
     valid_view_ids,
@@ -53,10 +53,10 @@ test('resolve_initial_view_id falls back to Calendar for invalid stored views', 
 
 test('persist_active_view_id stores only valid enabled app views', () => {
   const storage = memory_storage();
-  assert.equal(persist_active_view_id('todos-view', { storage, valid_view_ids }), true);
-  assert.equal(storage.value(ACTIVE_VIEW_STORAGE_KEY), 'todos-view');
+  assert.equal(persist_active_view_id('journal-view', { storage, valid_view_ids }), true);
+  assert.equal(storage.value(ACTIVE_VIEW_STORAGE_KEY), 'journal-view');
   assert.equal(persist_active_view_id('nutrition-view', { storage, valid_view_ids }), false);
-  assert.equal(storage.value(ACTIVE_VIEW_STORAGE_KEY), 'todos-view');
+  assert.equal(storage.value(ACTIVE_VIEW_STORAGE_KEY), 'journal-view');
 });
 
 test('view state helpers ignore storage read and write errors', () => {
@@ -84,7 +84,7 @@ test('index markup defaults to Calendar before JavaScript restoration', async ()
 
   assert.match(html, /<body class="is-calendar-view">/);
   assert.match(html, /<button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar<\/button>/);
-  assert.match(html, /<section class="todo-panel card app-view" id="todos-view"[^>]*hidden>/);
+  assert.match(html, /<section class="journal-panel card app-view" id="journal-view"[^>]*hidden>/);
   assert.match(html, /<section class="calendar-panel card app-view" id="calendar-view" aria-labelledby="calendar-panel-title">/);
   assert.match(html, /<button class="sidebar-settings__button" id="open-settings-modal" type="button" aria-label="Open settings">/);
   assert.match(html, /<div class="modal-backdrop" id="settings-modal" hidden>/);

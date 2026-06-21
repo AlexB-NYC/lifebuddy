@@ -225,7 +225,7 @@ function render_shifts(store) {
     } else {
       occurrences.forEach((occurrence) => {
         const label = document.createElement('label');
-        label.className = 'finance-occurrence todo-toggle';
+        label.className = 'finance-occurrence app-toggle';
         label.innerHTML = `
           <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-work-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
           <span>${escape_html(occurrence.date)}</span>

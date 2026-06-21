@@ -1,6 +1,6 @@
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { send_telegram_message } from '../../_lib/telegram_client.mjs';
-import { handle_incoming_message } from '../../_lib/todo_service.mjs';
+import { handle_incoming_message } from '../../_lib/journal_service.mjs';
 
 function display_name(from = {}) {
   return [from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || undefined;

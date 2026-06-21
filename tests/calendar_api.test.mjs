@@ -11,7 +11,7 @@ import {
   create_simple_finance_entry,
   set_recurring_skip,
 } from '../functions/_lib/finance_repository.mjs';
-import { create_todo } from '../functions/_lib/todo_repository.mjs';
+import { create_journal_entry } from '../functions/_lib/journal_repository.mjs';
 
 function env(db) {
   return {
@@ -52,7 +52,7 @@ test('calendar API validates start and end dates', async () => {
   assert.equal(huge.status, 400);
 });
 
-test('calendar API returns calendar days, entries, and todos together', async () => {
+test('calendar API returns calendar days, entries, and Journal entries together', async () => {
   const db = new FakeD1();
   db.calendar_days.set('day-1', {
     id: 'day-1',
@@ -81,18 +81,27 @@ test('calendar API returns calendar days, entries, and todos together', async ()
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
   });
-  await create_todo(db, {
-    id: 'todo-1',
+  await create_journal_entry(db, {
+    id: 'journal-1',
     user_id: 'test-user',
+    kind: 'entry',
     title: 'Bring wraps',
-    notes: null,
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-10',
-    due_time: null,
+    entry_date: '2026-06-10',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
     completed_at: null,
@@ -108,7 +117,7 @@ test('calendar API returns calendar days, entries, and todos together', async ()
   assert.equal(body.success, true);
   assert.equal(body.data.days[0].location, 'Auckland');
   assert.equal(body.data.days[0].entries[0].title, 'City Kickboxing training');
-  assert.equal(body.data.days[0].todos[0].title, 'Bring wraps');
+  assert.equal(body.data.days[0].journal_entries[0].title, 'Bring wraps');
 });
 
 test('calendar API returns daily finance debit and credit totals for the default account', async () => {
@@ -352,36 +361,54 @@ test('calendar entry POST validates dates and entry kinds', async () => {
   assert.equal(bad_kind.status, 400);
 });
 
-test('calendar day detail includes todos and excludes cancelled todos', async () => {
+test('calendar day detail includes Journal entries and excludes cancelled entries', async () => {
   const db = new FakeD1();
-  await create_todo(db, {
-    id: 'todo-open',
+  await create_journal_entry(db, {
+    id: 'journal-open',
     user_id: 'test-user',
-    title: 'Open todo',
-    notes: null,
+    kind: 'entry',
+    title: 'Open entry',
+    body: null,
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-10',
-    due_time: null,
+    entry_date: '2026-06-10',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
     completed_at: null,
   });
-  await create_todo(db, {
-    id: 'todo-cancelled',
+  await create_journal_entry(db, {
+    id: 'journal-cancelled',
     user_id: 'test-user',
-    title: 'Cancelled todo',
-    notes: null,
+    kind: 'entry',
+    title: 'Cancelled entry',
+    body: null,
     status: 'cancelled',
     priority: 'normal',
-    due_date: '2026-06-10',
-    due_time: null,
+    entry_date: '2026-06-10',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
     completed_at: null,
@@ -393,5 +420,5 @@ test('calendar day detail includes todos and excludes cancelled todos', async ()
   });
   const body = await response.json();
 
-  assert.deepEqual(body.data.todos.map((todo) => todo.title), ['Open todo']);
+  assert.deepEqual(body.data.journal_entries.map((entry) => entry.title), ['Open entry']);
 });

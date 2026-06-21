@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeD1 } from './fake_d1.mjs';
 import { get_effective_location, list_calendar_range, upsert_calendar_day } from '../functions/_lib/calendar_repository.mjs';
-import { create_todo, list_todos_for_calendar } from '../functions/_lib/todo_repository.mjs';
+import { create_journal_entry, list_journal_entries_for_calendar } from '../functions/_lib/journal_repository.mjs';
 
 function seed_calendar(db) {
   db.calendar_days.set('day-1', {
@@ -34,31 +34,38 @@ function seed_calendar(db) {
   });
 }
 
-async function seed_todo(db, overrides = {}) {
-  return create_todo(db, {
+async function seed_journal_entry(db, overrides = {}) {
+  return create_journal_entry(db, {
     id: overrides.id || crypto.randomUUID(),
     user_id: 'test-user',
-    title: overrides.title || 'calendar todo',
-    notes: null,
+    kind: overrides.kind || 'entry',
+    title: overrides.title || 'calendar entry',
+    body: null,
     status: overrides.status || 'open',
     priority: 'normal',
-    due_date: overrides.due_date ?? null,
-    due_time: null,
+    entry_date: overrides.entry_date,
+    start_time: overrides.start_time ?? null,
+    end_time: null,
+    duration_minutes: overrides.duration_minutes ?? null,
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: overrides.start_at ?? null,
+    end_at: null,
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
     completed_at: null,
-    due_at: overrides.due_at ?? null,
-    do_at: overrides.do_at ?? null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
   });
 }
 
-test('list_calendar_range groups days, entries, and todos by date', async () => {
+test('list_calendar_range groups days, entries, and Journal entries by date', async () => {
   const db = new FakeD1();
   seed_calendar(db);
-  await seed_todo(db, { id: 'todo-1', title: 'Pack passport', due_date: '2026-06-10' });
+  await seed_journal_entry(db, { id: 'journal-1', title: 'Pack passport', entry_date: '2026-06-10' });
 
   const days = await list_calendar_range(db, {
     user_id: 'test-user',
@@ -71,26 +78,37 @@ test('list_calendar_range groups days, entries, and todos by date', async () => 
   assert.equal(days[0].lodging.name, 'Achie Home - Old Quarter');
   assert.equal(days[0].entries[0].title, 'Flight to Hanoi');
   assert.equal(days[0].entries[0].details.confirmation, 'sample');
-  assert.equal(days[0].todos[0].title, 'Pack passport');
+  assert.equal(days[0].journal_entries[0].title, 'Pack passport');
 });
 
-test('list_todos_for_calendar maps due_date, due_at, and do_at and excludes cancelled', async () => {
+test('list_journal_entries_for_calendar maps entry dates and excludes cancelled', async () => {
   const db = new FakeD1();
-  await seed_todo(db, { id: 'due-date', title: 'due date todo', due_date: '2026-06-10' });
-  await seed_todo(db, { id: 'due-at', title: 'due at todo', due_at: '2026-06-11T12:00' });
-  await seed_todo(db, { id: 'do-at', title: 'do at todo', do_at: '2026-06-12T09:00' });
-  await seed_todo(db, { id: 'cancelled', title: 'cancelled todo', due_date: '2026-06-10', status: 'cancelled' });
+  await seed_journal_entry(db, { id: 'entry-date', title: 'entry date', entry_date: '2026-06-10' });
+  await seed_journal_entry(db, { id: 'entry-start', title: 'entry start', entry_date: '2026-06-11', start_at: '2026-06-11T12:00' });
+  await seed_journal_entry(db, { id: 'note', kind: 'note', title: 'note', entry_date: '2026-06-12' });
+  await seed_journal_entry(db, { id: 'cancelled', title: 'cancelled entry', entry_date: '2026-06-10', status: 'cancelled' });
 
-  const todos = await list_todos_for_calendar(db, {
+  const entries = await list_journal_entries_for_calendar(db, {
     user_id: 'test-user',
     start_date: '2026-06-10',
     end_date: '2026-06-12',
   });
 
-  assert.deepEqual(todos.map((todo) => [todo.id, todo.calendar_date]), [
-    ['due-date', '2026-06-10'],
-    ['due-at', '2026-06-11'],
-    ['do-at', '2026-06-12'],
+  assert.deepEqual(entries.map((entry) => [entry.id, entry.calendar_date]), [
+    ['entry-date', '2026-06-10'],
+    ['entry-start', '2026-06-11'],
+  ]);
+
+  const with_notes = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-12',
+    include_notes: true,
+  });
+  assert.deepEqual(with_notes.map((entry) => [entry.id, entry.kind, entry.calendar_date]), [
+    ['entry-date', 'entry', '2026-06-10'],
+    ['entry-start', 'entry', '2026-06-11'],
+    ['note', 'note', '2026-06-12'],
   ]);
 });
 

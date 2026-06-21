@@ -1,7 +1,7 @@
 import { current_user_id } from '../../../_lib/auth_repository.mjs';
 import { delete_fitness_workout, update_fitness_workout } from '../../../_lib/fitness_repository.mjs';
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
-import { has_db } from '../../../_lib/todo_repository.mjs';
+import { has_db } from '../../../_lib/journal_repository.mjs';
 
 function delete_error_response(error) {
   if (error?.code === 'WORKOUT_REFERENCED') {

@@ -10,18 +10,21 @@ Run the migrations in the Cloudflare D1 SQL console after the earlier LifeBuddy 
 - `migrations/0005_remove_calendar_seed_data.sql`
 - `migrations/0006_finances.sql` if you want projected finance balances on calendar days.
 - `migrations/0011_user_settings.sql` if you want persisted appearance and calendar color settings.
-- `migrations/0014_time_abstractions.sql` if you want configurable semantic todo time windows such as `morning`, `lunch`, and custom aliases.
+- `migrations/0014_time_abstractions.sql` if you want configurable semantic Journal time windows such as `morning`, `lunch`, and custom aliases.
+- `migrations/0021_journal_model.sql` to create `journal_entries` and migrate existing Todo rows into Journal entries.
 
 `0004_calendar.sql` creates:
 
 - `calendar_days`
 - `calendar_entries`
 
-`0005_remove_calendar_seed_data.sql` removes the temporary seed rows that shipped with the first calendar patch. The calendar now starts empty except for todos and user-created calendar data.
+`0005_remove_calendar_seed_data.sql` removes the temporary seed rows that shipped with the first calendar patch. The calendar now starts empty except for Journal entries and user-created calendar data.
 
 `0011_user_settings.sql` creates a small key/value settings table used by the sidebar Settings menu.
 
-`0014_time_abstractions.sql` creates user-scoped time abstractions and adds semantic due-time fields to todos.
+`0014_time_abstractions.sql` creates user-scoped time abstractions used by Journal entries.
+
+`0021_journal_model.sql` creates `journal_entries`, migrates existing Todo rows into Journal entries, and moves old Todo taggings to `entity_type = 'journal_entry'`.
 
 For existing databases where the first calendar seed data was applied, the manual cleanup SQL is:
 
@@ -38,7 +41,7 @@ Calendar data is loaded from:
 GET /api/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD
 ```
 
-The endpoint returns only dates that have calendar data or relevant todos. The frontend still renders every calendar cell in the requested months.
+The endpoint returns only dates that have calendar data or relevant Journal entries. The frontend still renders every calendar cell in the requested months.
 
 Day detail and mutation endpoints:
 
@@ -55,15 +58,17 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - D1-backed calendar days and entries.
 - Infinite month scrolling in the web UI.
 - User-configured calendar day background colors.
-- Todos shown on calendar dates by `due_date`, `due_at`, or `do_at`.
-- Cancelled todos are excluded.
+- Journal entries are shown on calendar dates by `entry_date`, `start_at`, or configured time abstraction metadata.
+- Cancelled Journal entries are excluded.
+- Notes are hidden from the calendar grid by default unless `calendar.display_notes` is enabled in Settings.
 - Clicking a day opens a detail modal.
-- The day modal shows a clickable location header, a combined "What's going on?" section for activities and todos, collapsed Travel, Notes, and a quiet placeholder for Finance / Budget.
+- The day modal shows a clickable location header, a combined "What's going on?" section for activities and Journal entries, collapsed Travel, Notes, and a quiet placeholder for Finance / Budget.
+- Notes always appear in the day detail view for their local entry date.
 - The Travel section contains Transport and Lodging subsections. Lodging includes both day-level lodging fields and lodging entries.
 - The modal supports adding activities, travel, stays, and notes.
 - Day cards can show projected default-bank-account finance balances from the Finances journal.
 - Day cards also show daily finance totals from the default bank account: debit/spend totals in the bottom-left and credit/income totals in the bottom-right. Empty daily totals are hidden.
-- Existing To-Do Planner, Add Task modal, tags, and countdowns remain unchanged.
+- Workouts, work shifts, and finance entries stay in their own modules and are not duplicated as Journal entries.
 
 ## Time Abstractions
 
@@ -76,7 +81,9 @@ The Settings modal's Calendar Config tab includes configurable time abstractions
 
 Each abstraction has aliases, a start time, duration, and enabled state. Custom abstractions can be added for phrases such as `commute` or `travel time`.
 
-Todos created with an abstraction keep the semantic label in the UI, for example `Jun 15, 2026, morning (9:00 AM-12:00 PM)`. The countdown targets the window start before it begins, stays `Due now` during the configured window, and becomes overdue only after the window end.
+Journal entries created with an abstraction keep the semantic label in the UI, for example `Jun 15, 2026, morning (9:00 AM-12:00 PM)`. The countdown targets the window start before it begins, stays `Due now` during the configured window, and becomes overdue only after the window end.
+
+Action/reminder-prefix Journal entries without an explicit date/time/duration use today's date in the configured app timezone and the default morning abstraction position.
 
 ## Calendar Colors
 

@@ -1286,7 +1286,7 @@ test('scheduled composite workouts appear as one calendar item without schedulin
   ]);
 });
 
-test('calendar range includes scheduled workouts separately from todos and entries', async () => {
+test('calendar range includes scheduled workouts separately from Journal entries and calendar entries', async () => {
   const db = new FakeD1();
   const workout = await seed_workout(db);
   await schedule_fitness_workout(db, 'test-user', {
@@ -1312,6 +1312,7 @@ test('calendar range includes scheduled workouts separately from todos and entri
     'Bench Press — 3 sets × 8 reps',
     'Bent-Over Row — 4 sets × 10 reps',
   ]);
-  assert.equal(days[0].todos.length, 0);
+  assert.equal(days[0].journal_entries.length, 0);
+  assert.equal(days[0].journal_notes.length, 0);
   assert.equal(days[0].entries.length, 0);
 });

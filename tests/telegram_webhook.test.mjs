@@ -55,7 +55,7 @@ test('ignores unsupported update types', async () => {
 
   assert.equal(response.status, 200);
   assert.equal(body.data.ignored, true);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
 });
 
 test('rejects unauthorized telegram user', async () => {
@@ -66,24 +66,24 @@ test('rejects unauthorized telegram user', async () => {
   const response = await onRequestPost(context(update, { db, header_secret: 'secret' }));
 
   assert.equal(response.status, 200);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
 });
 
-test('creates todo for authorized telegram message without bot token', async () => {
+test('creates Journal entry for authorized telegram message without bot token', async () => {
   const db = new FakeD1();
   const response = await onRequestPost(context(message_update(), { db, header_secret: 'secret' }));
 
   assert.equal(response.status, 200);
-  assert.equal(db.todos.size, 1);
-  assert.equal([...db.todos.values()][0].source, 'telegram');
+  assert.equal(db.journal_entries.size, 1);
+  assert.equal([...db.journal_entries.values()][0].source, 'telegram');
 });
 
-test('prevents duplicate todo creation for duplicate telegram update', async () => {
+test('prevents duplicate Journal entry creation for duplicate telegram update', async () => {
   const db = new FakeD1();
   const update = message_update('buy duct tape');
 
   await onRequestPost(context(update, { db, header_secret: 'secret' }));
   await onRequestPost(context(update, { db, header_secret: 'secret' }));
 
-  assert.equal(db.todos.size, 1);
+  assert.equal(db.journal_entries.size, 1);
 });
