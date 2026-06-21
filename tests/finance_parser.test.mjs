@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { looks_like_finance_message, parse_finance_message } from '../functions/_lib/finance_parser.mjs';
+import { looks_like_finance_message, parse_finance_message, parse_reconciliation_command } from '../functions/_lib/finance_parser.mjs';
 
 test('parses one-off Telegram expense phrases', () => {
   assert.deepEqual(parse_finance_message('spent $5 on pizza'), {
@@ -54,6 +54,24 @@ test('parses one-off Telegram income phrases', () => {
     amount_cents: 123456,
     description: 'consulting',
   });
+});
+
+test('parses Telegram checking reconciliation commands', () => {
+  assert.deepEqual(parse_reconciliation_command('Reconcile checking -4.51'), {
+    entry_kind: 'reconciliation',
+    account_name: 'checking',
+    amount_cents: -451,
+    description: 'Reconciliation',
+  });
+  assert.equal(parse_finance_message('reconcile checking 3.50').amount_cents, 350);
+  assert.equal(parse_finance_message('reconcile checking +10').amount_cents, 1000);
+  assert.equal(parse_finance_message('RECONCILE CHECKING minus $5').amount_cents, -500);
+  assert.equal(parse_finance_message('reconcile checking negative $7.25').amount_cents, -725);
+  assert.equal(parse_finance_message('Reconcile -5'), null);
+  assert.equal(parse_finance_message('Reconcile'), null);
+  assert.equal(parse_finance_message('Reconcile savings -5'), null);
+  assert.equal(parse_finance_message('reconcile checking'), null);
+  assert.equal(looks_like_finance_message('reconcile checking'), true);
 });
 
 test('rejects malformed finance-looking messages safely', () => {

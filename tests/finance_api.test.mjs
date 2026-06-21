@@ -75,6 +75,21 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
   assert.equal(entry_body.data.lines.reduce((sum, line) => sum + line.debit_cents, 0), 1000);
   assert.equal(entry_body.data.lines.reduce((sum, line) => sum + line.credit_cents, 0), 1000);
 
+  const reconciliation_response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'reconciliation',
+      amount: '-4.51',
+      entry_date: '2026-06-04',
+      description: 'Manual correction',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  const reconciliation_body = await reconciliation_response.json();
+  assert.equal(reconciliation_response.status, 201);
+  assert.equal(reconciliation_body.data.entry_kind, 'reconciliation');
+  assert.equal(reconciliation_body.data.signed_amount_cents, -451);
+
   const recurring_response = await createRecurring({
     request: json_request('/api/finance/recurring', {
       id: 'coffee',
@@ -109,6 +124,7 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
   assert.deepEqual(entries_body.data.map((entry) => [entry.entry_date, entry.description, entry.is_recurring]), [
     ['2026-06-02', 'Lunch', false],
     ['2026-06-03', 'Coffee', true],
+    ['2026-06-04', 'Manual correction', false],
     ['2026-06-05', 'Coffee', true],
   ]);
   assert.deepEqual(entries_body.data.find((entry) => entry.description === 'Lunch').tags.map((tag) => tag.name), ['Food', 'work']);
@@ -126,8 +142,8 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
     ['2026-06-01', 10000],
     ['2026-06-02', 9000],
     ['2026-06-03', 8500],
-    ['2026-06-04', 8500],
-    ['2026-06-05', 8000],
+    ['2026-06-04', 8049],
+    ['2026-06-05', 7549],
   ]);
 });
 

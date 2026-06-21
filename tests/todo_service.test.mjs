@@ -410,6 +410,35 @@ test('telegram spent message creates one-off expense without stealing todo parsi
   assert.deepEqual(entries[0].tags, []);
 });
 
+test('telegram reconcile checking creates finance reconciliation without creating todo', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Reconcile checking -4.51', 'finance-reconcile-negative'),
+    now,
+  });
+
+  assert.equal(response.text, [
+    'Recorded reconciliation:',
+    '-$4.51 - Reconciliation',
+    'Date: 6/7/2026',
+    'Account: Default Checking',
+    'Balance: -$4.51',
+  ].join('\n'));
+  assert.equal(db.todos.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'reconciliation');
+  assert.equal(entries[0].signed_amount_cents, -451);
+  assert.equal(entries[0].source, 'telegram');
+  assert.equal(entries[0].raw_input, 'Reconcile checking -4.51');
+});
+
 test('telegram finance parser records trailing for phrase as finance tag', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
@@ -891,6 +920,20 @@ test('malformed finance-looking Telegram message falls through safely', async ()
   });
 
   assert.equal(response.text, 'I could not parse that finance entry. Try: spent $5 on pizza');
+  assert.equal(db.todos.size, 0);
+  assert.equal(db.finance_journal_entries.size, 0);
+});
+
+test('malformed reconcile checking command does not create todo', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('reconcile checking', 'finance-reconcile-invalid'),
+    now,
+  });
+
+  assert.equal(response.text, 'I could not parse that reconciliation. Try: Reconcile checking -4.51');
   assert.equal(db.todos.size, 0);
   assert.equal(db.finance_journal_entries.size, 0);
 });

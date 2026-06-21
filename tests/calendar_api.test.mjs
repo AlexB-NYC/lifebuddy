@@ -8,6 +8,7 @@ import { onRequestPost as createEntry } from '../functions/api/calendar/entries.
 import {
   create_finance_account,
   create_recurring_template,
+  create_reconciliation_entry,
   create_simple_finance_entry,
   set_recurring_skip,
 } from '../functions/_lib/finance_repository.mjs';
@@ -147,6 +148,12 @@ test('calendar API returns daily finance debit and credit totals for the default
     entry_date: '2026-06-10',
     description: 'savings-only',
     bank_account_id: 'savings',
+  });
+  await create_reconciliation_entry(db, {
+    user_id: 'test-user',
+    amount: '-4.51',
+    entry_date: '2026-06-10',
+    bank_account_id: 'checking',
   });
 
   const response = await onRequestGet({

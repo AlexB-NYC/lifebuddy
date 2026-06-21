@@ -5,6 +5,8 @@ const AMOUNT_PATTERN = '(\\$?\\d[\\d,]*(?:\\.\\d{1,2})?)';
 const EXPENSE_PATTERN = new RegExp(`^spent\\s+${AMOUNT_PATTERN}\\s+(?:on|at|with)\\s+(.+)$`, 'i');
 const INCOME_PATTERN = new RegExp(`^(?:received|got|earned)\\s+${AMOUNT_PATTERN}\\s+from\\s+(.+)$`, 'i');
 const FINANCE_START_PATTERN = /^(?:spent|received|got|earned)\s+\$?\d/i;
+const RECONCILIATION_START_PATTERN = /^reconcile\s+checking\b/i;
+const RECONCILIATION_PATTERN = /^reconcile\s+checking\s+(?:(minus|negative)\s+)?([+-])?\s*\$?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*$/i;
 
 function clean_description(value) {
   return String(value || '')
@@ -35,11 +37,33 @@ function safe_parse_money(value) {
 }
 
 export function looks_like_finance_message(input) {
-  return FINANCE_START_PATTERN.test(String(input || '').trim());
+  const text = String(input || '').trim();
+  return FINANCE_START_PATTERN.test(text) || RECONCILIATION_START_PATTERN.test(text);
+}
+
+export function looks_like_reconciliation_command(input) {
+  return RECONCILIATION_START_PATTERN.test(String(input || '').trim());
+}
+
+export function parse_reconciliation_command(input) {
+  const match = String(input || '').trim().match(RECONCILIATION_PATTERN);
+  if (!match) return null;
+  const amount_cents = safe_parse_money(match[3]);
+  if (!amount_cents) return null;
+  const negative = !!match[1] || match[2] === '-';
+  return {
+    entry_kind: 'reconciliation',
+    account_name: 'checking',
+    amount_cents: negative ? -amount_cents : amount_cents,
+    description: 'Reconciliation',
+  };
 }
 
 export function parse_finance_message(input) {
   const text = String(input || '').trim();
+  const reconciliation = parse_reconciliation_command(text);
+  if (reconciliation) return reconciliation;
+
   const expense = text.match(EXPENSE_PATTERN);
   if (expense) {
     const amount_cents = safe_parse_money(expense[1]);

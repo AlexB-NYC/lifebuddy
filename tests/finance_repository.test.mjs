@@ -5,7 +5,9 @@ import { FakeD1 } from './fake_d1.mjs';
 import {
   create_finance_account,
   create_recurring_template,
+  create_reconciliation_entry,
   create_simple_finance_entry,
+  daily_finance_totals,
   ensure_finance_system_accounts,
   expand_recurring_template,
   format_cents_usd,
@@ -15,6 +17,7 @@ import {
   normalize_default_bank_account,
   normalize_monthly_days,
   parse_money_to_cents,
+  parse_signed_money_to_cents,
   projected_balances,
   set_default_bank_account,
   set_recurring_skip,
@@ -30,6 +33,10 @@ test('parses and formats money without floating point persistence', () => {
   for (const value of ['', 'abc', '$1.234', '-5', '0', 'Infinity']) {
     assert.throws(() => parse_money_to_cents(value));
   }
+
+  assert.equal(parse_signed_money_to_cents('-4.51'), -451);
+  assert.equal(parse_signed_money_to_cents('+$10'), 1000);
+  assert.equal(parse_signed_money_to_cents('$3.50'), 350);
 });
 
 test('creates balanced expense and income journal entries', async () => {
@@ -58,6 +65,108 @@ test('creates balanced expense and income journal entries', async () => {
   assert.equal(income.entry_kind, 'income');
   assert.equal(income.lines.reduce((sum, line) => sum + line.debit_cents, 0), 2000);
   assert.equal(income.lines.reduce((sum, line) => sum + line.credit_cents, 0), 2000);
+});
+
+test('creates reconciliation entries and applies them to projected balances only', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+
+  const positive = await create_reconciliation_entry(db, {
+    user_id: 'default',
+    amount: '+10.00',
+    entry_date: '2026-06-21',
+    bank_account_id: 'checking',
+  });
+  assert.equal(positive.entry_kind, 'reconciliation');
+  assert.equal(positive.amount_cents, 1000);
+  assert.equal(positive.signed_amount_cents, 1000);
+  assert.equal(positive.signed_amount, '$10.00');
+
+  const negative = await create_reconciliation_entry(db, {
+    user_id: 'default',
+    amount_cents: -451,
+    entry_date: '2026-06-22',
+    bank_account_id: 'checking',
+  });
+  assert.equal(negative.signed_amount, '-$4.51');
+
+  const entries = await list_finance_entries(db, {
+    user_id: 'default',
+    start_date: '2026-06-21',
+    end_date: '2026-06-22',
+  });
+  assert.deepEqual(entries.map((entry) => [entry.entry_date, entry.entry_kind, entry.signed_amount_cents]), [
+    ['2026-06-21', 'reconciliation', 1000],
+    ['2026-06-22', 'reconciliation', -451],
+  ]);
+
+  const projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-20',
+    end_date: '2026-06-23',
+    account_id: 'checking',
+  });
+  assert.deepEqual(projection.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-20', 10000],
+    ['2026-06-21', 11000],
+    ['2026-06-22', 10549],
+    ['2026-06-23', 10549],
+  ]);
+
+  const totals = await daily_finance_totals(db, {
+    user_id: 'default',
+    start_date: '2026-06-21',
+    end_date: '2026-06-22',
+    account_id: 'checking',
+  });
+  assert.equal(totals.size, 0);
+  assert.equal((await list_finance_accounts(db, 'default')).filter((account) => account.is_bank_account && !account.is_archived).length, 1);
+});
+
+test('checking reconciliation prefers an existing checking account over another default bank', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '500.00',
+    is_default_bank_account: true,
+  });
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+  });
+  assert.equal((await get_default_bank_account(db, 'default')).id, 'savings');
+
+  const entry = await create_reconciliation_entry(db, {
+    user_id: 'default',
+    account_name: 'checking',
+    amount: '+10.00',
+    entry_date: '2026-06-21',
+  });
+  const bank_line = entry.lines.find((line) => line.account?.is_bank_account);
+  assert.equal(bank_line.account_id, 'checking');
+
+  const checking_projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-21',
+    end_date: '2026-06-21',
+    account_id: 'checking',
+  });
+  assert.equal(checking_projection.balances[0].balance_cents, 11000);
+
+  const savings_projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-21',
+    end_date: '2026-06-21',
+    account_id: 'savings',
+  });
+  assert.equal(savings_projection.balances[0].balance_cents, 50000);
 });
 
 test('fresh account list ensures system accounts and exactly one fallback bank', async () => {

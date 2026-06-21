@@ -4,8 +4,9 @@ import {
   get_user_id_for_identity,
   use_telegram_link_code,
 } from './auth_repository.mjs';
-import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
+import { looks_like_finance_message, looks_like_reconciliation_command, parse_finance_message } from './finance_parser.mjs';
 import {
+  create_reconciliation_entry,
   create_simple_finance_entry,
   format_cents_usd,
   list_finance_entries,
@@ -354,16 +355,27 @@ async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, 
 
 async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
   const entry_date = to_local_date_string(now, timezone);
-  const entry = await create_simple_finance_entry(db, {
-    user_id,
-    entry_kind: parsed.entry_kind,
-    amount_cents: parsed.amount_cents,
-    entry_date,
-    description: parsed.description,
-    source,
-    raw_input,
-    tags: parsed.tags,
-  }, now);
+  const entry = parsed.entry_kind === 'reconciliation'
+    ? await create_reconciliation_entry(db, {
+      user_id,
+      amount_cents: parsed.amount_cents,
+      entry_date,
+      description: parsed.description,
+      account_name: parsed.account_name,
+      source,
+      raw_input,
+      tags: parsed.tags,
+    }, now)
+    : await create_simple_finance_entry(db, {
+      user_id,
+      entry_kind: parsed.entry_kind,
+      amount_cents: parsed.amount_cents,
+      entry_date,
+      description: parsed.description,
+      source,
+      raw_input,
+      tags: parsed.tags,
+    }, now);
   let balances = null;
   try {
     balances = await projected_balances(db, {
@@ -377,12 +389,17 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
   const balance = balances?.balances?.[0]?.balance || null;
   const bank_line = (entry.lines || []).find((line) => line.account?.is_bank_account);
   const account_name = bank_line?.account?.name || balances.account?.name || 'Account';
-  const kind_label = entry.entry_kind === 'income' ? 'income' : 'expense';
+  const kind_label = entry.entry_kind === 'reconciliation'
+    ? 'reconciliation'
+    : entry.entry_kind === 'income'
+      ? 'income'
+      : 'expense';
+  const amount_label = entry.entry_kind === 'reconciliation' ? entry.signed_amount : entry.amount;
   return {
     entry,
     text: [
       `Recorded ${kind_label}:`,
-      `${entry.amount} - ${entry.description}`,
+      `${amount_label} - ${entry.description}`,
       `Date: ${format_short_date(entry.entry_date, { include_year: true })}`,
       `Account: ${account_name}`,
       entry.tags?.length ? `Tags: ${entry.tags.map((tag) => tag.name).join(', ')}` : null,
@@ -1046,7 +1063,11 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       });
       outgoing = { text: created.text };
     } else if (!outgoing && looks_like_finance_message(text)) {
-      outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
+      outgoing = {
+        text: looks_like_reconciliation_command(text)
+          ? 'I could not parse that reconciliation. Try: Reconcile checking -4.51'
+          : 'I could not parse that finance entry. Try: spent $5 on pizza',
+      };
     } else if (!outgoing) {
       const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
       const parsed = parse_todo_input(text, { timezone, now, time_abstractions });

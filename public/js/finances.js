@@ -291,8 +291,21 @@ function render_default_balance(store) {
   target.textContent = bank && ending ? `${bank.name}: ${ending.balance}` : '';
 }
 
-export function finance_amount_class(entry_kind) {
-  return `finance-amount ${entry_kind === 'income' ? 'finance-amount--credit' : 'finance-amount--debit'}`;
+export function finance_amount_class(entry_kind, amount_cents = null) {
+  const credit = entry_kind === 'income' || (entry_kind === 'reconciliation' && Number(amount_cents || 0) > 0);
+  return `finance-amount ${credit ? 'finance-amount--credit' : 'finance-amount--debit'}`;
+}
+
+function finance_amount_label(entry) {
+  if (entry.entry_kind === 'reconciliation') {
+    return entry.signed_amount || format_cents(entry.signed_amount_cents || 0);
+  }
+  return `${entry.entry_kind === 'expense' ? '-' : '+'}${entry.amount || ''}`;
+}
+
+function finance_source_label(entry) {
+  if (entry.entry_kind === 'reconciliation') return 'Reconciliation';
+  return entry.is_recurring ? 'Recurring' : entry.source || 'web';
 }
 
 function finance_tag_badges_html(tags = []) {
@@ -321,10 +334,10 @@ function render_journal(store) {
         <span class="finance-row__date">${escape_html(entry.entry_date)}</span>
         <strong>${escape_html(entry.description)}</strong>
         ${finance_tag_badges_html(entry.tags)}
-        <span>${escape_html(entry.is_recurring ? 'Recurring' : entry.source || 'web')}</span>
+        <span>${escape_html(finance_source_label(entry))}</span>
       </div>
       <div class="finance-row__meta">
-        <span class="${finance_amount_class(entry.entry_kind)}">${entry.entry_kind === 'expense' ? '-' : '+'}${escape_html(entry.amount || '')}</span>
+        <span class="${finance_amount_class(entry.entry_kind, entry.signed_amount_cents ?? entry.amount_cents)}">${escape_html(finance_amount_label(entry))}</span>
         <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
         ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
       </div>
@@ -452,6 +465,17 @@ function sync_repeat_fields({ force_monthly_default = false } = {}) {
   update_monthly_days_summary(form);
 }
 
+function sync_entry_kind_fields() {
+  const form = document.getElementById('finance-entry-form');
+  const kind = form?.querySelector('[name="entry_kind"]')?.value;
+  const repeat = document.getElementById('finance-repeat-toggle');
+  if (repeat) {
+    repeat.disabled = kind === 'reconciliation';
+    if (kind === 'reconciliation') repeat.checked = false;
+  }
+  sync_repeat_fields();
+}
+
 function prepare_entry_form() {
   const form = document.getElementById('finance-entry-form');
   if (!form) return;
@@ -459,7 +483,7 @@ function prepare_entry_form() {
   const start_date = form.querySelector('[name="start_date"]');
   if (entry_date && !entry_date.value) entry_date.value = today_string();
   if (start_date && !start_date.value) start_date.value = entry_date?.value || today_string();
-  sync_repeat_fields();
+  sync_entry_kind_fields();
 }
 
 export function wire_finance_controls(store, refresh) {
@@ -474,6 +498,7 @@ export function wire_finance_controls(store, refresh) {
   const range_end = document.getElementById('finance-range-end');
   const repeat_toggle = document.getElementById('finance-repeat-toggle');
   const frequency_select = entry_form?.querySelector('[name="frequency"]');
+  const entry_kind_select = entry_form?.querySelector('[name="entry_kind"]');
   const start_date_input = entry_form?.querySelector('[name="start_date"]');
   const entry_date_input = entry_form?.querySelector('[name="entry_date"]');
   const amount_input = entry_form?.querySelector('[name="amount"]');
@@ -494,6 +519,7 @@ export function wire_finance_controls(store, refresh) {
 
   render_monthly_day_picker();
   repeat_toggle?.addEventListener('change', sync_repeat_fields);
+  entry_kind_select?.addEventListener('change', sync_entry_kind_fields);
   frequency_select?.addEventListener('change', () => sync_repeat_fields({ force_monthly_default: frequency_select.value === 'monthly' }));
   start_date_input?.addEventListener('change', () => {
     if (entry_form?.dataset.monthlyDaysTouched !== 'true') sync_repeat_fields({ force_monthly_default: true });
@@ -550,6 +576,9 @@ export function wire_finance_controls(store, refresh) {
       tags: clean_form_value(entry_form, 'tags'),
     };
     try {
+      if (common.entry_kind === 'reconciliation' && data.get('repeat') === 'on') {
+        throw new Error('Reconciliations cannot repeat.');
+      }
       if (data.get('repeat') === 'on') {
         const frequency = clean_form_value(entry_form, 'frequency');
         const monthly_days = frequency === 'monthly'
@@ -572,6 +601,7 @@ export function wire_finance_controls(store, refresh) {
       }
       entry_form.reset();
       entry_form.dataset.monthlyDaysTouched = 'false';
+      sync_entry_kind_fields();
       sync_repeat_fields({ force_monthly_default: true });
       finance_modal?.close();
       await refresh();

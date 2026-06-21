@@ -8,7 +8,7 @@ const ACCOUNT_FIELDS = `
 `;
 
 const ENTRY_FIELDS = `
-  id, user_id, entry_date, description, source, raw_input, recurring_template_id,
+  id, user_id, entry_date, description, entry_kind, source, raw_input, recurring_template_id,
   occurrence_date, created_at, updated_at
 `;
 
@@ -21,7 +21,8 @@ const TEMPLATE_FIELDS = `
 
 const ACCOUNT_TYPES = new Set(['asset', 'liability', 'equity', 'income', 'expense']);
 const FREQUENCIES = new Set(['daily', 'weekly', 'biweekly', 'monthly', 'yearly']);
-const ENTRY_KINDS = new Set(['expense', 'income']);
+const SIMPLE_ENTRY_KINDS = new Set(['expense', 'income']);
+const ENTRY_KINDS = new Set(['expense', 'income', 'reconciliation']);
 const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
 const MAX_MONEY_CENTS = 999999999999;
 const MAX_OCCURRENCES = 2000;
@@ -79,6 +80,20 @@ export function parse_money_to_cents(value) {
   const amount = (BigInt(dollars) * 100n) + BigInt(cents.padEnd(2, '0'));
   if (amount <= 0n || amount > BigInt(MAX_MONEY_CENTS)) throw new Error('Amount is out of range.');
   return Number(amount);
+}
+
+export function parse_signed_money_to_cents(value) {
+  const input = String(value ?? '').trim();
+  if (!input) throw new Error('Amount is required.');
+
+  const sign = input.startsWith('-') ? -1 : 1;
+  const normalized = input.replace(/^[+-]/, '').replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Amount must be a valid currency value.');
+
+  const [dollars, cents = ''] = normalized.split('.');
+  const amount = (BigInt(dollars) * 100n) + BigInt(cents.padEnd(2, '0'));
+  if (amount <= 0n || amount > BigInt(MAX_MONEY_CENTS)) throw new Error('Amount is out of range.');
+  return Number(amount) * sign;
 }
 
 function parse_balance_to_cents(value) {
@@ -283,6 +298,12 @@ async function ensure_non_bank_system_accounts(db, user_id = 'default', now = ne
       account_type: 'equity',
       is_system: 1,
     },
+    {
+      id: system_account_id(user_id, 'reconciliation-adjustments-equity'),
+      name: 'Reconciliation Adjustments Equity',
+      account_type: 'equity',
+      is_system: 1,
+    },
   ];
 
   for (const account of system_accounts) {
@@ -443,10 +464,25 @@ export async function get_default_bank_account(db, user_id, options = {}) {
   `).bind(user_id).first());
 }
 
+export async function get_checking_bank_account(db, user_id) {
+  await ensure_finance_system_accounts(db, user_id);
+  const banks = await list_active_bank_accounts(db, user_id);
+  const checking = banks.find((account) => {
+    const name = String(account.name || '').trim().toLowerCase();
+    return name === 'checking' || name === 'default checking' || name.includes('checking');
+  });
+  return checking || get_default_bank_account(db, user_id);
+}
+
 export async function get_system_offset_account(db, user_id, entry_kind) {
   await ensure_finance_system_accounts(db, user_id);
   const name = entry_kind === 'income' ? 'Uncategorized Income' : 'Uncategorized Expense';
   return get_account_by_name(db, user_id, name);
+}
+
+export async function get_reconciliation_offset_account(db, user_id) {
+  await ensure_finance_system_accounts(db, user_id);
+  return get_account_by_name(db, user_id, 'Reconciliation Adjustments Equity');
 }
 
 export async function create_finance_account(db, user_id, input, now = new Date()) {
@@ -578,6 +614,8 @@ export async function create_journal_entry(db, entry, now = new Date()) {
   const description = clean_text(entry.description);
   if (!description) throw new Error('Description is required.');
   const entry_date = require_date(entry.entry_date || entry.date, 'entry_date');
+  const entry_kind = clean_text(entry.entry_kind) || null;
+  if (entry_kind && !ENTRY_KINDS.has(entry_kind)) throw new Error('Unknown finance entry kind.');
   const source = clean_text(entry.source) || 'web';
   if (!SOURCES.has(source)) throw new Error('Unknown finance source.');
   const lines = validate_balanced_lines(entry.lines || []);
@@ -586,15 +624,16 @@ export async function create_journal_entry(db, entry, now = new Date()) {
 
   await db.prepare(`
     INSERT INTO finance_journal_entries (
-      id, user_id, entry_date, description, source, raw_input, recurring_template_id,
+      id, user_id, entry_date, description, entry_kind, source, raw_input, recurring_template_id,
       occurrence_date, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
   `).bind(
     entry_id,
     entry.user_id,
     entry_date,
     description,
+    entry_kind,
     source,
     entry.raw_input ?? null,
     entry.recurring_template_id ?? null,
@@ -668,7 +707,7 @@ export async function create_simple_finance_entry(db, {
   tags,
   tag_names,
 }, now = new Date()) {
-  if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
+  if (!SIMPLE_ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
   const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
   if (parsed_amount <= 0) throw new Error('Amount must be positive.');
   const { bank, offset } = await require_bank_and_offset(db, user_id, { entry_kind, bank_account_id, offset_account_id });
@@ -685,8 +724,61 @@ export async function create_simple_finance_entry(db, {
 
   return create_journal_entry(db, {
     user_id,
+    entry_kind,
     entry_date,
     description,
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines,
+  }, now);
+}
+
+export async function create_reconciliation_entry(db, {
+  user_id,
+  amount_cents,
+  amount,
+  entry_date,
+  description = 'Reconciliation',
+  bank_account_id,
+  account_name,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const parsed_amount = amount_cents ?? parse_signed_money_to_cents(amount);
+  if (!Number.isFinite(parsed_amount) || !Number.isInteger(parsed_amount) || parsed_amount === 0) {
+    throw new Error('Reconciliation amount must be a non-zero currency value.');
+  }
+  if (Math.abs(parsed_amount) > MAX_MONEY_CENTS) throw new Error('Amount is out of range.');
+  await ensure_finance_system_accounts(db, user_id, now);
+  const bank = bank_account_id
+    ? await get_finance_account(db, user_id, bank_account_id)
+    : clean_text(account_name)?.toLowerCase() === 'checking'
+      ? await get_checking_bank_account(db, user_id)
+      : await get_default_bank_account(db, user_id);
+  if (!bank || !bank.is_bank_account || bank.is_archived) throw new Error('A valid bank account is required.');
+  const offset = await get_reconciliation_offset_account(db, user_id);
+  if (!offset || offset.is_archived) throw new Error('A valid reconciliation account is required.');
+
+  const absolute_amount = Math.abs(parsed_amount);
+  const lines = parsed_amount > 0
+    ? [
+      { account_id: bank.id, debit_cents: absolute_amount, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: absolute_amount },
+    ]
+    : [
+      { account_id: offset.id, debit_cents: absolute_amount, credit_cents: 0 },
+      { account_id: bank.id, debit_cents: 0, credit_cents: absolute_amount },
+    ];
+
+  return create_journal_entry(db, {
+    user_id,
+    entry_kind: 'reconciliation',
+    entry_date,
+    description: clean_text(description) || 'Reconciliation',
     source,
     raw_input,
     ...(tags !== undefined ? { tags } : {}),
@@ -731,11 +823,13 @@ export async function get_journal_entry(db, user_id, entry_id) {
 function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
   const normalized_lines = lines.map((line) => normalize_line(line, account_map.get(line.account_id)));
   const bank_line = normalized_lines.find((line) => line.account?.is_bank_account);
-  let entry_kind = 'journal';
+  let entry_kind = ENTRY_KINDS.has(entry.entry_kind) ? entry.entry_kind : 'journal';
   let amount_cents = normalized_lines.reduce((sum, line) => sum + line.debit_cents, 0);
+  let signed_amount_cents = amount_cents;
   if (bank_line) {
-    entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
+    if (entry_kind !== 'reconciliation') entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
     amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+    signed_amount_cents = bank_line.debit_cents - bank_line.credit_cents;
   }
 
   return {
@@ -744,6 +838,8 @@ function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
     entry_kind,
     amount_cents,
     amount: format_cents_usd(amount_cents),
+    signed_amount_cents,
+    signed_amount: format_cents_usd(signed_amount_cents),
     is_recurring: false,
     is_virtual: false,
   };
@@ -890,7 +986,7 @@ export async function create_recurring_template(db, user_id, input, now = new Da
   const description = clean_text(input.description);
   if (!description) throw new Error('Description is required.');
   const entry_kind = clean_text(input.entry_kind || input.kind);
-  if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
+  if (!SIMPLE_ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
   const frequency = clean_text(input.frequency);
   if (!FREQUENCIES.has(frequency)) throw new Error('Unknown frequency.');
   const amount_cents = input.amount_cents ?? parse_money_to_cents(input.amount);
@@ -1155,6 +1251,7 @@ export async function daily_finance_totals(db, { user_id, start_date, end_date, 
   const entries = await list_finance_entries(db, { user_id, start_date, end_date });
   const by_date = new Map();
   for (const entry of entries) {
+    if (entry.entry_kind === 'reconciliation') continue;
     const bank_line = (entry.lines || []).find((line) => line.account_id === account.id);
     if (!bank_line) continue;
     const current = by_date.get(entry.entry_date) || {

@@ -870,12 +870,13 @@ class FakeStatement {
         user_id: this.values[1],
         entry_date: this.values[2],
         description: this.values[3],
-        source: this.values[4],
-        raw_input: this.values[5],
-        recurring_template_id: this.values[6],
-        occurrence_date: this.values[7],
-        created_at: this.values[8],
-        updated_at: this.values[9],
+        entry_kind: this.values[4],
+        source: this.values[5],
+        raw_input: this.values[6],
+        recurring_template_id: this.values[7],
+        occurrence_date: this.values[8],
+        created_at: this.values[9],
+        updated_at: this.values[10],
       });
       return { success: true };
     }

@@ -6,6 +6,8 @@ import { expand_template_for_ui, finance_amount_class, normalize_monthly_days_in
 test('finance amount class maps expenses to debit and income to credit styling', () => {
   assert.equal(finance_amount_class('expense'), 'finance-amount finance-amount--debit');
   assert.equal(finance_amount_class('income'), 'finance-amount finance-amount--credit');
+  assert.equal(finance_amount_class('reconciliation', 1000), 'finance-amount finance-amount--credit');
+  assert.equal(finance_amount_class('reconciliation', -451), 'finance-amount finance-amount--debit');
   assert.equal(finance_amount_class('journal'), 'finance-amount finance-amount--debit');
 });
 
@@ -28,6 +30,7 @@ test('finance markup uses add entry modal and orders journal, recurring, then ac
   assert.match(html, /id="cancel-finance-entry-modal"/);
   assert.match(html, /id="finance-monthly-days" hidden/);
   assert.match(html, /id="finance-monthly-days-grid"/);
+  assert.match(html, /<option value="reconciliation">Reconciliation<\/option>/);
   assert.match(html, /<label>Tags <input name="tags"/);
   assert.match(html, /<details class="finance-add-account" id="finance-add-account-details">\s*<summary>Add bank account<\/summary>/);
   assert.doesNotMatch(html, /<details class="finance-add-account"[^>]*open/);
