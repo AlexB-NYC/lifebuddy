@@ -1,0 +1,170 @@
+async function request_json(path, options = {}) {
+  const _response = await fetch(path, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
+  if (!_response.ok || !_payload.success) {
+    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+    error.status = _response.status;
+    error.payload = _payload;
+    throw error;
+  }
+  return _payload.data;
+}
+
+async function request_form(path, form_data, options = {}) {
+  const _response = await fetch(path, {
+    ...options,
+    method: options.method || 'POST',
+    body: form_data,
+  });
+  const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
+  if (!_response.ok || !_payload.success) {
+    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+    error.status = _response.status;
+    error.payload = _payload;
+    throw error;
+  }
+  return _payload.data;
+}
+
+export const auth_api = {
+  me: () => request_json('/api/auth/me'),
+  login: (credentials) => request_json('/api/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
+  signup: (credentials) => request_json('/api/auth/signup', { method: 'POST', body: JSON.stringify(credentials) }),
+  logout: () => request_json('/api/auth/logout', { method: 'POST' }),
+  telegram_link_code: () => request_json('/api/auth/telegram-link-code', { method: 'POST' }),
+};
+
+export const journal_api = {
+  list: () => request_json('/api/journal'),
+  create: (entry_data) => request_json('/api/journal', { method: 'POST', body: JSON.stringify(entry_data) }),
+  update: (id, updates) => request_json(`/api/journal/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  delete: (id) => request_json(`/api/journal/${id}`, { method: 'DELETE' }),
+};
+
+export const calendar_api = {
+  list_range: (start_date, end_date) => request_json(`/api/calendar?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+  get_day: (date) => request_json(`/api/calendar/day?date=${encodeURIComponent(date)}`),
+  update_day: (date, updates) => request_json(`/api/calendar/day?date=${encodeURIComponent(date)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  create_entry: (entry) => request_json('/api/calendar/entries', { method: 'POST', body: JSON.stringify(entry) }),
+};
+
+export const finance_api = {
+  accounts: {
+    list: () => request_json('/api/finance/accounts'),
+    create: (account) => request_json('/api/finance/accounts', { method: 'POST', body: JSON.stringify(account) }),
+    update: (id, updates) => request_json(`/api/finance/accounts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/finance/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  entries: {
+    list: (start_date, end_date) => request_json(`/api/finance/entries?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+    create: (entry) => request_json('/api/finance/entries', { method: 'POST', body: JSON.stringify(entry) }),
+    delete: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  recurring: {
+    list: () => request_json('/api/finance/recurring'),
+    create: (template) => request_json('/api/finance/recurring', { method: 'POST', body: JSON.stringify(template) }),
+    update: (id, updates) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    set_skip: (id, occurrence_date, skipped) => request_json(`/api/finance/recurring/${encodeURIComponent(id)}/skips`, {
+      method: 'POST',
+      body: JSON.stringify({ occurrence_date, skipped }),
+    }),
+  },
+  balances: (start_date, end_date, account_id = null) => {
+    const params = new URLSearchParams({ start: start_date, end: end_date });
+    if (account_id) params.set('account_id', account_id);
+    return request_json(`/api/finance/balances?${params.toString()}`);
+  },
+};
+
+export const work_api = {
+  employers: {
+    list: () => request_json('/api/work/employers'),
+    create: (employer) => request_json('/api/work/employers', { method: 'POST', body: JSON.stringify(employer) }),
+    update: (id, updates) => request_json(`/api/work/employers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/work/employers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  shifts: {
+    list: (start_date, end_date) => request_json(`/api/work/shifts?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+    create: (shift) => request_json('/api/work/shifts', { method: 'POST', body: JSON.stringify(shift) }),
+    update: (id, updates) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    set_skip: (id, occurrence_date, skipped) => request_json(`/api/work/shifts/${encodeURIComponent(id)}/skips`, {
+      method: 'POST',
+      body: JSON.stringify({ occurrence_date, skipped }),
+    }),
+  },
+};
+
+export const list_fitness_exercises = () => request_json('/api/fitness/exercises');
+export const create_fitness_exercise = (exercise) => request_json('/api/fitness/exercises', { method: 'POST', body: JSON.stringify(exercise) });
+export const update_fitness_exercise = (id, exercise) => request_json(`/api/fitness/exercises/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(exercise) });
+export const list_fitness_workouts = () => request_json('/api/fitness/workouts');
+export const create_fitness_workout = (workout) => request_json('/api/fitness/workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const update_fitness_workout = (id, workout) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(workout) });
+export const delete_fitness_workout = (id) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const delete_fitness_workout_with_action = (id, reference_action) => request_json(`/api/fitness/workouts/${encodeURIComponent(id)}/delete`, {
+  method: 'POST',
+  body: JSON.stringify({ reference_action }),
+});
+export const list_scheduled_workouts = (start_date, end_date) => request_json(`/api/fitness/scheduled-workouts?start_date=${encodeURIComponent(start_date)}&end_date=${encodeURIComponent(end_date)}`);
+export const schedule_workout = (workout) => request_json('/api/fitness/scheduled-workouts', { method: 'POST', body: JSON.stringify(workout) });
+export const update_scheduled_workout = (id, updates) => request_json(`/api/fitness/scheduled-workouts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) });
+
+export const fitness_api = {
+  list_fitness_exercises,
+  create_fitness_exercise,
+  update_fitness_exercise,
+  list_fitness_workouts,
+  create_fitness_workout,
+  update_fitness_workout,
+  delete_fitness_workout,
+  delete_fitness_workout_with_action,
+  list_scheduled_workouts,
+  schedule_workout,
+  update_scheduled_workout,
+};
+
+export const my_files_api = {
+  list: () => request_json('/api/my-files'),
+  upload: (form_data) => request_form('/api/my-files', form_data),
+  delete: (id) => request_json(`/api/my-files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  open_url: (id) => `/api/my-files/${encodeURIComponent(id)}?disposition=inline`,
+  download_url: (id) => `/api/my-files/${encodeURIComponent(id)}`,
+};
+
+export const settings_api = {
+  get: () => request_json('/api/settings'),
+  update: (settings) => request_json('/api/settings', { method: 'PATCH', body: JSON.stringify(settings) }),
+};
+
+export const time_abstractions_api = {
+  list: () => request_json('/api/time-abstractions'),
+  create: (abstraction) => request_json('/api/time-abstractions', { method: 'POST', body: JSON.stringify(abstraction) }),
+  update: (id, updates) => request_json(`/api/time-abstractions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  delete: (id) => request_json(`/api/time-abstractions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+export const sync_api = {
+  changes: (since_id = 0) => request_json(`/api/sync?since_id=${encodeURIComponent(since_id || 0)}`),
+  bootstrap: ({
+    calendar_start,
+    calendar_end,
+    finance_start,
+    finance_end,
+    work_start,
+    work_end,
+  } = {}) => {
+    const params = new URLSearchParams({ bootstrap: '1' });
+    if (calendar_start) params.set('calendar_start', calendar_start);
+    if (calendar_end) params.set('calendar_end', calendar_end);
+    if (finance_start) params.set('finance_start', finance_start);
+    if (finance_end) params.set('finance_end', finance_end);
+    if (work_start) params.set('work_start', work_start);
+    if (work_end) params.set('work_end', work_end);
+    return request_json(`/api/sync?${params.toString()}`);
+  },
+};

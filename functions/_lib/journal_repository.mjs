@@ -1,0 +1,340 @@
+import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
+import { record_sync_change } from './sync_repository.mjs';
+
+const JOURNAL_FIELDS = `
+  id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
+  duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
+  start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
+  completed_at, migrated_from_todo_id
+`;
+
+export function has_db(env = {}) {
+  return !!env.DB;
+}
+
+export function normalize_journal_entry(row) {
+  if (!row) return null;
+  const status = row.status || 'open';
+  const entry_date = row.entry_date || row.due_date || (row.start_at ? String(row.start_at).slice(0, 10) : null);
+  const start_time = row.start_time || row.due_start_time || row.due_time || null;
+
+  return {
+    ...row,
+    user_id: row.user_id || 'default',
+    kind: row.kind || 'entry',
+    title: row.title || '',
+    body: row.body ?? row.notes ?? row.description ?? null,
+    status,
+    priority: row.priority || 'normal',
+    entry_date,
+    start_time,
+    end_time: row.end_time || null,
+    duration_minutes: row.duration_minutes == null ? null : Number(row.duration_minutes),
+    timezone: row.timezone || 'America/Los_Angeles',
+    source: row.source || 'web',
+    raw_input: row.raw_input || null,
+    source_timezone: row.source_timezone || null,
+    source_time_text: row.source_time_text || row.source_due_time || null,
+    start_at: row.start_at || row.due_at || row.do_at || null,
+    end_at: row.end_at || null,
+    completed: row.completed ?? (status === 'done' ? 1 : 0),
+    time_abstraction_id: row.time_abstraction_id || null,
+    time_abstraction_name: row.time_abstraction_name || null,
+    completed_at: row.completed_at || null,
+    migrated_from_todo_id: row.migrated_from_todo_id || null,
+    tags: row.tags || [],
+  };
+}
+
+function journal_date_values(entry = {}) {
+  return [entry.entry_date, entry.start_at && String(entry.start_at).slice(0, 10), entry.end_at && String(entry.end_at).slice(0, 10)]
+    .filter(Boolean);
+}
+
+function journal_sync_scope(...entries) {
+  return {
+    modules: ['journal', 'calendar'],
+    dates: [...new Set(entries.flatMap(journal_date_values))],
+  };
+}
+
+export async function create_journal_entry(db, entry) {
+  await db.prepare(`
+    INSERT INTO journal_entries (
+      id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
+      duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
+      start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
+      completed_at, migrated_from_todo_id
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+  `).bind(
+    entry.id,
+    entry.user_id,
+    entry.kind || 'entry',
+    entry.title,
+    entry.body ?? null,
+    entry.status || 'open',
+    entry.priority || 'normal',
+    entry.entry_date,
+    entry.start_time ?? null,
+    entry.end_time ?? null,
+    entry.duration_minutes ?? null,
+    entry.timezone || 'America/Los_Angeles',
+    entry.source || 'api',
+    entry.raw_input ?? null,
+    entry.source_timezone ?? null,
+    entry.source_time_text ?? null,
+    entry.start_at ?? null,
+    entry.end_at ?? null,
+    entry.time_abstraction_id ?? null,
+    entry.time_abstraction_name ?? null,
+    entry.created_at,
+    entry.updated_at,
+    entry.completed_at ?? null,
+    entry.migrated_from_todo_id ?? null,
+  ).run();
+
+  const created = normalize_journal_entry(entry);
+  if (entry.tags !== undefined || entry.tag_names !== undefined) {
+    created.tags = await set_entity_tags(db, created.user_id, 'journal_entry', created.id, entry.tags ?? entry.tag_names);
+  }
+
+  await record_sync_change(db, {
+    user_id: created.user_id,
+    entity_type: 'journal_entry',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: journal_sync_scope(created),
+    source: created.source || 'api',
+  });
+
+  return created;
+}
+
+async function attach_tags_to_journal_entries(db, entries) {
+  const normalized = entries.map(normalize_journal_entry).filter(Boolean);
+  if (!normalized.length) return normalized;
+
+  const by_user = new Map();
+  for (const entry of normalized) {
+    if (!by_user.has(entry.user_id)) by_user.set(entry.user_id, []);
+    by_user.get(entry.user_id).push(entry.id);
+  }
+
+  const tag_maps = new Map();
+  for (const [user_id, ids] of by_user.entries()) {
+    tag_maps.set(user_id, await get_tags_for_entities(db, user_id, 'journal_entry', ids));
+  }
+
+  return normalized.map((entry) => ({
+    ...entry,
+    tags: tag_maps.get(entry.user_id)?.[entry.id] || [],
+  }));
+}
+
+export async function get_journal_entry(db, entry_id, user_id = null) {
+  const sql = user_id
+    ? `SELECT ${JOURNAL_FIELDS} FROM journal_entries WHERE id = ?1 AND user_id = ?2`
+    : `SELECT ${JOURNAL_FIELDS} FROM journal_entries WHERE id = ?1`;
+  const stmt = user_id ? db.prepare(sql).bind(entry_id, user_id) : db.prepare(sql).bind(entry_id);
+  const entry = normalize_journal_entry(await stmt.first());
+  if (!entry) return null;
+  const [with_tags] = await attach_tags_to_journal_entries(db, [entry]);
+  return with_tags;
+}
+
+export async function list_journal_entries(db, filters = {}) {
+  const clauses = [];
+  const binds = [];
+
+  if (filters.user_id) {
+    clauses.push(`user_id = ?${binds.length + 1}`);
+    binds.push(filters.user_id);
+  }
+  if (filters.status) {
+    clauses.push(`status = ?${binds.length + 1}`);
+    binds.push(filters.status);
+  }
+  if (filters.kind) {
+    clauses.push(`kind = ?${binds.length + 1}`);
+    binds.push(filters.kind);
+  }
+  if (filters.entry_date) {
+    clauses.push(`entry_date = ?${binds.length + 1}`);
+    binds.push(filters.entry_date);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const result = await db.prepare(`
+    SELECT ${JOURNAL_FIELDS}
+    FROM journal_entries
+    ${where}
+    ORDER BY
+      entry_date ASC,
+      COALESCE(start_time, '99:99') ASC,
+      created_at ASC
+    LIMIT 100
+  `).bind(...binds).all();
+
+  return attach_tags_to_journal_entries(db, result.results || []);
+}
+
+export async function list_journal_entries_for_calendar(db, { user_id, start_date, end_date, include_notes = false }) {
+  const kind_clause = include_notes ? '' : "AND kind != 'note'";
+  const result = await db.prepare(`
+    SELECT ${JOURNAL_FIELDS}
+    FROM journal_entries
+    WHERE user_id = ?1
+      AND status != 'cancelled'
+      ${kind_clause}
+      AND entry_date BETWEEN ?2 AND ?3
+    ORDER BY
+      entry_date ASC,
+      COALESCE(start_time, '99:99') ASC,
+      created_at ASC
+  `).bind(user_id, start_date, end_date).all();
+
+  const entries = await attach_tags_to_journal_entries(db, result.results || []);
+  return entries
+    .map((entry) => ({ ...entry, calendar_date: entry.entry_date }))
+    .filter((entry) => entry.calendar_date >= start_date && entry.calendar_date <= end_date);
+}
+
+export async function update_journal_entry(db, entry_id, updates, user_id = null) {
+  const current = await get_journal_entry(db, entry_id, user_id);
+  if (!current) return null;
+
+  const next = normalize_journal_entry({ ...current, ...updates });
+  if (Object.prototype.hasOwnProperty.call(updates, 'status')) {
+    next.completed = next.status === 'done' ? 1 : 0;
+    if (next.status === 'done' && !next.completed_at) next.completed_at = new Date().toISOString();
+    if (next.status !== 'done') next.completed_at = null;
+  }
+  next.updated_at = updates.updated_at || new Date().toISOString();
+
+  await db.prepare(`
+    UPDATE journal_entries
+    SET kind = ?2, title = ?3, body = ?4, status = ?5, priority = ?6, entry_date = ?7,
+        start_time = ?8, end_time = ?9, duration_minutes = ?10, timezone = ?11,
+        source = ?12, raw_input = ?13, source_timezone = ?14, source_time_text = ?15,
+        start_at = ?16, end_at = ?17, time_abstraction_id = ?18, time_abstraction_name = ?19,
+        updated_at = ?20, completed_at = ?21, migrated_from_todo_id = ?22
+    WHERE id = ?1
+  `).bind(
+    entry_id,
+    next.kind,
+    next.title,
+    next.body ?? null,
+    next.status,
+    next.priority,
+    next.entry_date,
+    next.start_time ?? null,
+    next.end_time ?? null,
+    next.duration_minutes ?? null,
+    next.timezone,
+    next.source,
+    next.raw_input ?? null,
+    next.source_timezone ?? null,
+    next.source_time_text ?? null,
+    next.start_at ?? null,
+    next.end_at ?? null,
+    next.time_abstraction_id ?? null,
+    next.time_abstraction_name ?? null,
+    next.updated_at,
+    next.completed_at ?? null,
+    next.migrated_from_todo_id ?? null,
+  ).run();
+
+  if (updates.tags !== undefined || updates.tag_names !== undefined) {
+    await set_entity_tags(db, next.user_id, 'journal_entry', entry_id, updates.tags ?? updates.tag_names);
+  }
+
+  const updated = await get_journal_entry(db, entry_id, user_id);
+  await record_sync_change(db, {
+    user_id: updated.user_id,
+    entity_type: 'journal_entry',
+    entity_id: updated.id,
+    operation: updated.status === 'cancelled' ? 'delete' : 'update',
+    record_json: updated.status === 'cancelled' ? null : updated,
+    scope_json: journal_sync_scope(current, updated),
+    source: updated.source || 'api',
+  });
+  return updated;
+}
+
+export async function upsert_user_identity(db, identity) {
+  await db.prepare(`
+    INSERT INTO user_identities (id, user_id, provider, external_user_id, display_name, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    ON CONFLICT(provider, external_user_id) DO UPDATE SET
+      user_id = excluded.user_id,
+      display_name = excluded.display_name,
+      updated_at = excluded.updated_at
+  `).bind(
+    identity.id,
+    identity.user_id,
+    identity.provider,
+    identity.external_user_id,
+    identity.display_name ?? null,
+    identity.created_at,
+    identity.updated_at,
+  ).run();
+}
+
+export async function has_processed_message(db, provider, external_message_id) {
+  if (!external_message_id) return false;
+  const row = await db.prepare(`
+    SELECT id FROM processed_messages
+    WHERE provider = ?1 AND external_message_id = ?2
+  `).bind(provider, external_message_id).first();
+  return !!row;
+}
+
+export async function mark_processed_message(db, message) {
+  if (!message.external_message_id) return;
+  await db.prepare(`
+    INSERT OR IGNORE INTO processed_messages (id, provider, external_message_id, processed_at)
+    VALUES (?1, ?2, ?3, ?4)
+  `).bind(
+    crypto.randomUUID(),
+    message.channel,
+    message.external_message_id,
+    new Date().toISOString(),
+  ).run();
+}
+
+export async function get_pending_message(db, { provider, external_user_id, kind }) {
+  return db.prepare(`
+    SELECT id, user_id, provider, external_user_id, kind, payload, created_at, updated_at
+    FROM pending_messages
+    WHERE provider = ?1 AND external_user_id = ?2 AND kind = ?3
+  `).bind(provider, String(external_user_id), kind).first();
+}
+
+export async function upsert_pending_message(db, pending) {
+  await db.prepare(`
+    INSERT INTO pending_messages (id, user_id, provider, external_user_id, kind, payload, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+    ON CONFLICT(provider, external_user_id, kind) DO UPDATE SET
+      user_id = excluded.user_id,
+      payload = excluded.payload,
+      updated_at = excluded.updated_at
+  `).bind(
+    pending.id,
+    pending.user_id,
+    pending.provider,
+    String(pending.external_user_id),
+    pending.kind,
+    pending.payload,
+    pending.created_at,
+    pending.updated_at,
+  ).run();
+}
+
+export async function delete_pending_message(db, { provider, external_user_id, kind }) {
+  await db.prepare(`
+    DELETE FROM pending_messages
+    WHERE provider = ?1 AND external_user_id = ?2 AND kind = ?3
+  `).bind(provider, String(external_user_id), kind).run();
+}

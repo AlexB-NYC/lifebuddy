@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeD1 } from './fake_d1.mjs';
+import { get_effective_location, list_calendar_range, upsert_calendar_day } from '../functions/_lib/calendar_repository.mjs';
+import { create_journal_entry, list_journal_entries_for_calendar } from '../functions/_lib/journal_repository.mjs';
+
+function seed_calendar(db) {
+  db.calendar_days.set('day-1', {
+    id: 'day-1',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    location: 'Hanoi',
+    lodging_name: 'Achie Home - Old Quarter',
+    lodging_type: 'hotel',
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_entries.set('entry-1', {
+    id: 'entry-1',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    kind: 'transport',
+    title: 'Flight to Hanoi',
+    start_time: '06:55',
+    end_time: '08:45',
+    origin: 'Bangkok',
+    destination: 'Hanoi',
+    mode: 'flight',
+    sort_order: 10,
+    details_json: '{"confirmation":"sample"}',
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+}
+
+async function seed_journal_entry(db, overrides = {}) {
+  return create_journal_entry(db, {
+    id: overrides.id || crypto.randomUUID(),
+    user_id: 'test-user',
+    kind: overrides.kind || 'entry',
+    title: overrides.title || 'calendar entry',
+    body: null,
+    status: overrides.status || 'open',
+    priority: 'normal',
+    entry_date: overrides.entry_date,
+    start_time: overrides.start_time ?? null,
+    end_time: null,
+    duration_minutes: overrides.duration_minutes ?? null,
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: overrides.start_at ?? null,
+    end_at: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+    completed_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
+  });
+}
+
+test('list_calendar_range groups days, entries, and Journal entries by date', async () => {
+  const db = new FakeD1();
+  seed_calendar(db);
+  await seed_journal_entry(db, { id: 'journal-1', title: 'Pack passport', entry_date: '2026-06-10' });
+
+  const days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-10',
+  });
+
+  assert.equal(days.length, 1);
+  assert.equal(days[0].location, 'Hanoi');
+  assert.equal(days[0].lodging.name, 'Achie Home - Old Quarter');
+  assert.equal(days[0].entries[0].title, 'Flight to Hanoi');
+  assert.equal(days[0].entries[0].details.confirmation, 'sample');
+  assert.equal(days[0].journal_entries[0].title, 'Pack passport');
+});
+
+test('list_journal_entries_for_calendar maps entry dates and excludes cancelled', async () => {
+  const db = new FakeD1();
+  await seed_journal_entry(db, { id: 'entry-date', title: 'entry date', entry_date: '2026-06-10' });
+  await seed_journal_entry(db, { id: 'entry-start', title: 'entry start', entry_date: '2026-06-11', start_at: '2026-06-11T12:00' });
+  await seed_journal_entry(db, { id: 'note', kind: 'note', title: 'note', entry_date: '2026-06-12' });
+  await seed_journal_entry(db, { id: 'cancelled', title: 'cancelled entry', entry_date: '2026-06-10', status: 'cancelled' });
+
+  const entries = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-12',
+  });
+
+  assert.deepEqual(entries.map((entry) => [entry.id, entry.calendar_date]), [
+    ['entry-date', '2026-06-10'],
+    ['entry-start', '2026-06-11'],
+  ]);
+
+  const with_notes = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-12',
+    include_notes: true,
+  });
+  assert.deepEqual(with_notes.map((entry) => [entry.id, entry.kind, entry.calendar_date]), [
+    ['entry-date', 'entry', '2026-06-10'],
+    ['entry-start', 'entry', '2026-06-11'],
+    ['note', 'note', '2026-06-12'],
+  ]);
+});
+
+test('effective location uses explicit, inherited, override, and default locations', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-anchorage', {
+    id: 'day-anchorage',
+    user_id: 'test-user',
+    date: '2026-06-01',
+    location: 'Anchorage',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_days.set('day-seattle', {
+    id: 'day-seattle',
+    user_id: 'test-user',
+    date: '2026-06-04',
+    location: 'Seattle',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-05-31' }), 'Home');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-01' }), 'Anchorage');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-03' }), 'Anchorage');
+  assert.equal(await get_effective_location(db, { user_id: 'test-user', date: '2026-06-05' }), 'Seattle');
+});
+
+test('list_calendar_range includes inherited user locations without default-only days', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-healy', {
+    id: 'day-healy',
+    user_id: 'test-user',
+    date: '2026-06-10',
+    location: 'Healy, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.calendar_days.set('day-fairbanks', {
+    id: 'day-fairbanks',
+    user_id: 'test-user',
+    date: '2026-06-13',
+    location: 'Fairbanks, AK',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const default_days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-01',
+    end_date: '2026-06-03',
+  });
+  assert.deepEqual(default_days, []);
+
+  const days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-14',
+  });
+
+  assert.deepEqual(days.map((day) => [day.date, day.explicit_location, day.effective_location, day.location_source]), [
+    ['2026-06-10', 'Healy, AK', 'Healy, AK', 'explicit'],
+    ['2026-06-11', null, 'Healy, AK', 'inherited'],
+    ['2026-06-12', null, 'Healy, AK', 'inherited'],
+    ['2026-06-13', 'Fairbanks, AK', 'Fairbanks, AK', 'explicit'],
+    ['2026-06-14', null, 'Fairbanks, AK', 'inherited'],
+  ]);
+});
+
+test('clearing explicit location falls back to inherited location', async () => {
+  const db = new FakeD1();
+  db.calendar_days.set('day-anchorage', {
+    id: 'day-anchorage',
+    user_id: 'test-user',
+    date: '2026-06-01',
+    location: 'Anchorage',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const updated = await upsert_calendar_day(db, {
+    id: 'day-clear',
+    user_id: 'test-user',
+    date: '2026-06-03',
+    location: 'Seattle',
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  assert.equal(updated.explicit_location, 'Seattle');
+  assert.equal(updated.effective_location, 'Seattle');
+
+  const cleared = await upsert_calendar_day(db, {
+    id: 'day-clear',
+    user_id: 'test-user',
+    date: '2026-06-03',
+    location: null,
+    lodging_name: null,
+    lodging_type: null,
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T01:00:00.000Z',
+  });
+
+  assert.equal(cleared.explicit_location, null);
+  assert.equal(cleared.effective_location, 'Anchorage');
+});

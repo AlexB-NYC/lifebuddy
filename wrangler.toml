@@ -1,8 +1,17 @@
 name = "lifebuddy"
 compatibility_date = "2026-05-13"
+compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "public"
+
+[vars]
+DEFAULT_USER_ID = "default"
+APP_TIMEZONE = "America/Anchorage"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "lifebuddy_db"
 database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"
+
+[[r2_buckets]]
+binding = "FILE_BUCKET"
+bucket_name = "lifebuddy-files"

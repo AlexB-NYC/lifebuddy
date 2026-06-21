@@ -1,0 +1,93 @@
+import { get_app_timezone, add_days_to_date_string, to_local_date_string } from '../../_lib/date_utils.mjs';
+import { error_response, json_response, read_json } from '../../_lib/http.mjs';
+import { parse_journal_input } from '../../_lib/journal_parser.mjs';
+import { create_journal_entry, has_db, list_journal_entries } from '../../_lib/journal_repository.mjs';
+import { current_user_id } from '../../_lib/auth_repository.mjs';
+import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
+
+function clean_optional_text(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const next = String(value).trim();
+  return next ? next : null;
+}
+
+function map_query_filters(url, context) {
+  const params = url.searchParams;
+  const timezone = get_app_timezone(context.env);
+  const today = to_local_date_string(new Date(), timezone);
+  const filters = { user_id: current_user_id(context) };
+
+  if (params.get('status')) filters.status = params.get('status');
+  if (params.get('kind')) filters.kind = params.get('kind');
+  if (params.get('entry_date')) filters.entry_date = params.get('entry_date');
+  if (params.get('today') === '1' || params.get('today') === 'true') filters.entry_date = today;
+  if (params.get('tomorrow') === '1' || params.get('tomorrow') === 'true') {
+    filters.entry_date = add_days_to_date_string(today, 1);
+  }
+
+  return filters;
+}
+
+export async function onRequestGet(context) {
+  if (!has_db(context.env)) return error_response('Journal storage is not configured.', 503);
+  const url = new URL(context.request.url);
+  const filters = map_query_filters(url, context);
+  let entries = await list_journal_entries(context.env.DB, filters);
+  if (!url.searchParams.get('status')) entries = entries.filter((entry) => entry.status !== 'cancelled');
+  return json_response({ success: true, data: entries, error: null });
+}
+
+export async function onRequestPost(context) {
+  if (!has_db(context.env)) return error_response('Journal storage is not configured.', 503);
+
+  const body = await read_json(context.request);
+  if (!body) return error_response('Invalid request payload.', 400);
+
+  const timezone = get_app_timezone(context.env);
+  const raw_text = clean_optional_text(body.text || body.raw_text);
+  const time_abstractions = await list_time_abstractions(context.env.DB, current_user_id(context), { include_disabled: false });
+  const parsed = raw_text ? parse_journal_input(raw_text, { timezone, time_abstractions }) : null;
+  const title = clean_optional_text(body.title || body.name || parsed?.title);
+  if (!title) return error_response('Title is required.', 400);
+
+  const created_at = new Date().toISOString();
+  const has_entry_time = Boolean(
+    body.entry_date
+    || body.start_time
+    || body.end_time
+    || body.duration_minutes
+    || parsed?.kind === 'entry',
+  );
+  const entry = {
+    id: crypto.randomUUID(),
+    user_id: current_user_id(context),
+    kind: clean_optional_text(body.kind ?? parsed?.kind) || (has_entry_time ? 'entry' : 'note'),
+    title,
+    body: clean_optional_text(body.body ?? body.notes ?? body.description ?? parsed?.body ?? parsed?.notes) ?? null,
+    status: clean_optional_text(body.status) || 'open',
+    priority: clean_optional_text(body.priority ?? parsed?.priority) || 'normal',
+    entry_date: clean_optional_text(body.entry_date ?? parsed?.entry_date) || to_local_date_string(new Date(), timezone),
+    start_time: clean_optional_text(body.start_time ?? parsed?.start_time) ?? null,
+    end_time: clean_optional_text(body.end_time ?? parsed?.end_time) ?? null,
+    duration_minutes: body.duration_minutes ?? parsed?.duration_minutes ?? null,
+    timezone,
+    source: clean_optional_text(body.source) || (raw_text ? 'api' : 'web'),
+    raw_input: raw_text,
+    source_timezone: clean_optional_text(body.source_timezone ?? parsed?.source_timezone) ?? null,
+    source_time_text: clean_optional_text(body.source_time_text ?? parsed?.source_time_text) ?? null,
+    start_at: clean_optional_text(body.start_at ?? parsed?.start_at) ?? null,
+    end_at: clean_optional_text(body.end_at ?? parsed?.end_at) ?? null,
+    created_at,
+    updated_at: created_at,
+    completed_at: null,
+    time_abstraction_id: clean_optional_text(body.time_abstraction_id ?? parsed?.time_abstraction_id) ?? null,
+    time_abstraction_name: clean_optional_text(body.time_abstraction_name ?? parsed?.time_abstraction_name) ?? null,
+    tags: body.tags ?? body.tag_names ?? parsed?.tags,
+  };
+
+  if (!['entry', 'note'].includes(entry.kind)) return error_response('Journal kind must be entry or note.', 400);
+
+  const created = await create_journal_entry(context.env.DB, entry);
+  return json_response({ success: true, data: created, error: null }, { status: 201 });
+}

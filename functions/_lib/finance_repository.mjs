@@ -1,0 +1,1247 @@
+import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
+import { record_sync_change } from './sync_repository.mjs';
+import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
+
+const ACCOUNT_FIELDS = `
+  id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
+  is_default_bank_account, is_system, is_archived, created_at, updated_at
+`;
+
+const ENTRY_FIELDS = `
+  id, user_id, entry_date, description, source, raw_input, recurring_template_id,
+  occurrence_date, created_at, updated_at
+`;
+
+const LINE_FIELDS = 'id, entry_id, account_id, debit_cents, credit_cents, memo, created_at';
+
+const TEMPLATE_FIELDS = `
+  id, user_id, description, start_date, end_date, frequency, interval, bank_account_id,
+  offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, monthly_days, created_at, updated_at
+`;
+
+const ACCOUNT_TYPES = new Set(['asset', 'liability', 'equity', 'income', 'expense']);
+const FREQUENCIES = new Set(['daily', 'weekly', 'biweekly', 'monthly', 'yearly']);
+const ENTRY_KINDS = new Set(['expense', 'income']);
+const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
+const MAX_MONEY_CENTS = 999999999999;
+const MAX_OCCURRENCES = 2000;
+const FINANCE_ENTRY_TAG_ENTITY = 'finance_entry';
+const FINANCE_TEMPLATE_TAG_ENTITY = 'finance_recurring_template';
+
+function clean_text(value) {
+  const text = String(value ?? '').trim().replace(/\s+/g, ' ');
+  return text || null;
+}
+
+function now_iso(now = new Date()) {
+  return now.toISOString();
+}
+
+function finance_sync_scope({ date = null, start_date = null } = {}) {
+  const affected_date = date || start_date || null;
+  return {
+    modules: ['finances', 'calendar'],
+    dates: affected_date ? [affected_date] : [],
+    dirty_from: affected_date,
+    finance_projection_dirty: true,
+  };
+}
+
+export function is_finance_date(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+}
+
+function require_date(value, label = 'date') {
+  if (!is_finance_date(value)) throw new Error(`${label} must be YYYY-MM-DD.`);
+  return value;
+}
+
+function require_range(start_date, end_date) {
+  require_date(start_date, 'start');
+  require_date(end_date, 'end');
+  if (compare_date_strings(start_date, end_date) > 0) throw new Error('end must be on or after start.');
+}
+
+function normalize_int(value) {
+  const number = Number(value || 0);
+  return Number.isFinite(number) ? Math.trunc(number) : 0;
+}
+
+export function parse_money_to_cents(value) {
+  const input = String(value ?? '').trim();
+  if (!input) throw new Error('Amount is required.');
+  if (/[-+]/.test(input)) throw new Error('Amount must be positive.');
+
+  const normalized = input.replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Amount must be a valid currency value.');
+
+  const [dollars, cents = ''] = normalized.split('.');
+  const amount = (BigInt(dollars) * 100n) + BigInt(cents.padEnd(2, '0'));
+  if (amount <= 0n || amount > BigInt(MAX_MONEY_CENTS)) throw new Error('Amount is out of range.');
+  return Number(amount);
+}
+
+function parse_balance_to_cents(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  const input = String(value).trim();
+  if (/[-+]/.test(input)) throw new Error('Balance must not be negative.');
+  const normalized = input.replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Balance must be a valid currency value.');
+  const [dollars, cents = ''] = normalized.split('.');
+  const amount = (BigInt(dollars) * 100n) + BigInt(cents.padEnd(2, '0'));
+  if (amount > BigInt(MAX_MONEY_CENTS)) throw new Error('Balance is out of range.');
+  return Number(amount);
+}
+
+export function format_cents_usd(cents) {
+  const amount = normalize_int(cents);
+  const sign = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  const dollars = Math.floor(abs / 100).toLocaleString('en-US');
+  return `${sign}$${dollars}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+function cents_to_decimal(cents) {
+  return Number((normalize_int(cents) / 100).toFixed(2));
+}
+
+function normalize_account(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    user_id: row.user_id || 'default',
+    initial_balance_cents: normalize_int(row.initial_balance_cents),
+    is_bank_account: Number(row.is_bank_account || 0) ? 1 : 0,
+    is_default_bank_account: Number(row.is_default_bank_account || 0) ? 1 : 0,
+    is_system: Number(row.is_system || 0) ? 1 : 0,
+    is_archived: Number(row.is_archived || 0) ? 1 : 0,
+  };
+}
+
+function normalize_line(row, account = null) {
+  if (!row) return null;
+  return {
+    ...row,
+    debit_cents: normalize_int(row.debit_cents),
+    credit_cents: normalize_int(row.credit_cents),
+    account: account ? normalize_account(account) : row.account || null,
+  };
+}
+
+export function normalize_monthly_days(value) {
+  if (value === undefined || value === null || value === '') return null;
+  let raw_days = value;
+  if (typeof value === 'string') {
+    try {
+      raw_days = JSON.parse(value);
+    } catch {
+      raw_days = value.split(',');
+    }
+  }
+  if (!Array.isArray(raw_days)) throw new Error('monthly_days must be an array.');
+  const days = [];
+  for (const raw_day of raw_days) {
+    const number = Number(raw_day);
+    if (!Number.isInteger(number) || number < 1 || number > 31) {
+      throw new Error('monthly_days must contain integers from 1 through 31.');
+    }
+    days.push(number);
+  }
+  const normalized = [...new Set(days)].sort((left, right) => left - right);
+  if (!normalized.length) throw new Error('monthly_days must include at least one day.');
+  return normalized;
+}
+
+function parse_stored_monthly_days(value) {
+  try {
+    return normalize_monthly_days(value);
+  } catch {
+    return null;
+  }
+}
+
+function monthly_days_for_input(input, frequency, current = null) {
+  if (frequency !== 'monthly') return null;
+  if (Object.prototype.hasOwnProperty.call(input, 'monthly_days')) return normalize_monthly_days(input.monthly_days);
+  return current ? parse_stored_monthly_days(current.monthly_days) : null;
+}
+
+function serialize_monthly_days(days) {
+  return days?.length ? JSON.stringify(days) : null;
+}
+
+function normalize_template(row) {
+  if (!row) return null;
+  const frequency = row.frequency;
+  return {
+    ...row,
+    user_id: row.user_id || 'default',
+    interval: Math.max(1, normalize_int(row.interval) || 1),
+    amount_cents: normalize_int(row.amount_cents),
+    is_archived: Number(row.is_archived || 0) ? 1 : 0,
+    monthly_days: frequency === 'monthly' ? parse_stored_monthly_days(row.monthly_days) : null,
+    tags: row.tags || [],
+  };
+}
+
+function tag_input_for(value = {}) {
+  if (Object.prototype.hasOwnProperty.call(value, 'tags')) return value.tags;
+  if (Object.prototype.hasOwnProperty.call(value, 'tag_names')) return value.tag_names;
+  return undefined;
+}
+
+function has_tag_input(value = {}) {
+  return Object.prototype.hasOwnProperty.call(value, 'tags')
+    || Object.prototype.hasOwnProperty.call(value, 'tag_names');
+}
+
+async function attach_tags_to_entries(db, user_id, entries) {
+  const rows = (entries || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_ENTRY_TAG_ENTITY, rows.map((entry) => entry.id));
+  return rows.map((entry) => ({
+    ...entry,
+    tags: tags_by_id[entry.id] || [],
+  }));
+}
+
+async function attach_tags_to_templates(db, user_id, templates) {
+  const rows = (templates || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, rows.map((template) => template.id));
+  return rows.map((template) => ({
+    ...template,
+    tags: tags_by_id[template.id] || [],
+  }));
+}
+
+function system_account_id(user_id, key) {
+  return `finance:${user_id}:${key}`;
+}
+
+function fallback_bank_account_id(user_id) {
+  return system_account_id(user_id, 'default-checking');
+}
+
+async function get_account_by_name(db, user_id, name) {
+  return normalize_account(await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1 AND name = ?2
+  `).bind(user_id, name).first());
+}
+
+export async function get_finance_account(db, user_id, account_id) {
+  return normalize_account(await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, account_id).first());
+}
+
+async function insert_account(db, account) {
+  await db.prepare(`
+    INSERT OR IGNORE INTO finance_accounts (
+      id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
+      is_default_bank_account, is_system, is_archived, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+  `).bind(
+    account.id,
+    account.user_id,
+    account.name,
+    account.account_type,
+    account.currency || 'USD',
+    account.initial_balance_cents || 0,
+    account.is_bank_account ? 1 : 0,
+    account.is_default_bank_account ? 1 : 0,
+    account.is_system ? 1 : 0,
+    account.is_archived ? 1 : 0,
+    account.created_at,
+    account.updated_at,
+  ).run();
+}
+
+async function ensure_non_bank_system_accounts(db, user_id = 'default', now = new Date()) {
+  const timestamp = now_iso(now);
+  const system_accounts = [
+    {
+      id: system_account_id(user_id, 'uncategorized-expense'),
+      name: 'Uncategorized Expense',
+      account_type: 'expense',
+      is_system: 1,
+    },
+    {
+      id: system_account_id(user_id, 'uncategorized-income'),
+      name: 'Uncategorized Income',
+      account_type: 'income',
+      is_system: 1,
+    },
+    {
+      id: system_account_id(user_id, 'opening-balances-equity'),
+      name: 'Opening Balances Equity',
+      account_type: 'equity',
+      is_system: 1,
+    },
+  ];
+
+  for (const account of system_accounts) {
+    await insert_account(db, {
+      ...account,
+      user_id,
+      currency: 'USD',
+      initial_balance_cents: 0,
+      is_bank_account: 0,
+      is_default_bank_account: 0,
+      is_archived: 0,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+  }
+}
+
+async function list_active_bank_accounts(db, user_id) {
+  const result = await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1 AND is_bank_account = 1 AND is_archived = 0
+    ORDER BY is_system ASC, created_at ASC, id ASC
+  `).bind(user_id).all();
+  return (result.results || []).map(normalize_account).filter(Boolean);
+}
+
+async function is_account_referenced(db, account_id) {
+  const line = await db.prepare(`
+    SELECT id
+    FROM finance_journal_lines
+    WHERE account_id = ?1
+    LIMIT 1
+  `).bind(account_id).first();
+  if (line) return true;
+
+  const template = await db.prepare(`
+    SELECT id
+    FROM finance_recurring_templates
+    WHERE bank_account_id = ?1 OR offset_account_id = ?1
+    LIMIT 1
+  `).bind(account_id).first();
+  return !!template;
+}
+
+async function archive_bank_account_direct(db, user_id, account_id, updated_at) {
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_archived = 1, is_default_bank_account = 0, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(updated_at, user_id, account_id).run();
+}
+
+function preferred_default_bank(left, right) {
+  return Number(left.is_system || 0) - Number(right.is_system || 0)
+    || String(right.updated_at || right.created_at || '').localeCompare(String(left.updated_at || left.created_at || ''))
+    || String(left.id).localeCompare(String(right.id));
+}
+
+function stable_bank_choice(left, right) {
+  return Number(left.is_system || 0) - Number(right.is_system || 0)
+    || String(left.created_at || '').localeCompare(String(right.created_at || ''))
+    || String(left.id).localeCompare(String(right.id));
+}
+
+export async function normalize_default_bank_account(db, user_id = 'default', now = new Date(), options = {}) {
+  const timestamp = now_iso(now);
+  if (!options.system_accounts_ready) await ensure_non_bank_system_accounts(db, user_id, now);
+
+  let banks = await list_active_bank_accounts(db, user_id);
+  const fallback_id = fallback_bank_account_id(user_id);
+  const fallback = banks.find((account) => account.id === fallback_id);
+  const user_banks = banks.filter((account) => account.id !== fallback_id);
+
+  if (fallback && user_banks.length > 0 && !(await is_account_referenced(db, fallback.id))) {
+    await archive_bank_account_direct(db, user_id, fallback.id, timestamp);
+    banks = banks.filter((account) => account.id !== fallback.id);
+  }
+
+  if (!banks.length) {
+    await insert_account(db, {
+      id: fallback_id,
+      user_id,
+      name: 'Default Checking',
+      account_type: 'asset',
+      currency: 'USD',
+      initial_balance_cents: 0,
+      is_bank_account: 1,
+      is_default_bank_account: 1,
+      is_system: 1,
+      is_archived: 0,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+    await db.prepare(`
+      UPDATE finance_accounts
+      SET is_bank_account = 1, is_default_bank_account = 1, is_archived = 0, is_system = 1, updated_at = ?1
+      WHERE user_id = ?2 AND id = ?3
+    `).bind(timestamp, user_id, fallback_id).run();
+    banks = await list_active_bank_accounts(db, user_id);
+  }
+
+  const defaults = banks.filter((account) => account.is_default_bank_account);
+  const keep = (defaults.length ? [...defaults].sort(preferred_default_bank) : [...banks].sort(stable_bank_choice))[0];
+  if (keep && (defaults.length !== 1 || defaults[0].id !== keep.id)) {
+    await set_default_bank_account(db, user_id, keep.id, timestamp);
+  }
+
+  return keep ? get_finance_account(db, user_id, keep.id) : null;
+}
+
+export async function set_default_bank_account(db, user_id, account_id, updated_at = now_iso()) {
+  const account = await get_finance_account(db, user_id, account_id);
+  if (!account || !account.is_bank_account || account.is_archived) {
+    throw new Error('Default account must be an active bank account.');
+  }
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_default_bank_account = 0, updated_at = ?1
+    WHERE user_id = ?2 AND is_bank_account = 1
+  `).bind(updated_at, user_id).run();
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_default_bank_account = 1, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(updated_at, user_id, account_id).run();
+
+  return get_finance_account(db, user_id, account_id);
+}
+
+export async function ensure_finance_system_accounts(db, user_id = 'default', now = new Date()) {
+  await ensure_non_bank_system_accounts(db, user_id, now);
+  await normalize_default_bank_account(db, user_id, now, { system_accounts_ready: true });
+}
+
+export async function list_finance_accounts(db, user_id, options = {}) {
+  await ensure_finance_system_accounts(db, user_id);
+  const result = await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1
+      AND (?2 = 1 OR is_archived = 0)
+    ORDER BY is_bank_account DESC, is_default_bank_account DESC, is_system ASC, name ASC
+  `).bind(user_id, options.include_archived ? 1 : 0).all();
+  return (result.results || []).map(normalize_account).filter(Boolean);
+}
+
+export async function get_default_bank_account(db, user_id, options = {}) {
+  if (options.ensure !== false) return normalize_default_bank_account(db, user_id);
+  return normalize_account(await db.prepare(`
+    SELECT ${ACCOUNT_FIELDS}
+    FROM finance_accounts
+    WHERE user_id = ?1 AND is_bank_account = 1 AND is_default_bank_account = 1 AND is_archived = 0
+    ORDER BY updated_at DESC
+    LIMIT 1
+  `).bind(user_id).first());
+}
+
+export async function get_system_offset_account(db, user_id, entry_kind) {
+  await ensure_finance_system_accounts(db, user_id);
+  const name = entry_kind === 'income' ? 'Uncategorized Income' : 'Uncategorized Expense';
+  return get_account_by_name(db, user_id, name);
+}
+
+export async function create_finance_account(db, user_id, input, now = new Date()) {
+  await ensure_non_bank_system_accounts(db, user_id, now);
+  const name = clean_text(input.name);
+  if (!name) throw new Error('Account name is required.');
+  const account_type = clean_text(input.account_type || 'asset');
+  if (!ACCOUNT_TYPES.has(account_type)) throw new Error('Unknown account type.');
+
+  const timestamp = now_iso(now);
+  const account = {
+    id: input.id || crypto.randomUUID(),
+    user_id,
+    name,
+    account_type,
+    currency: clean_text(input.currency) || 'USD',
+    initial_balance_cents: input.initial_balance_cents ?? parse_balance_to_cents(input.initial_balance),
+    is_bank_account: input.is_bank_account || account_type === 'asset' ? 1 : 0,
+    is_default_bank_account: input.is_default_bank_account || input.is_default ? 1 : 0,
+    is_system: input.is_system ? 1 : 0,
+    is_archived: 0,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+
+  await insert_account(db, account);
+  if (account.is_bank_account && account.is_default_bank_account) {
+    await set_default_bank_account(db, user_id, account.id, timestamp);
+  }
+  if (account.is_bank_account) await normalize_default_bank_account(db, user_id, now, { system_accounts_ready: true });
+  const created = await get_finance_account(db, user_id, account.id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return created;
+}
+
+export async function update_finance_account(db, user_id, account_id, updates, now = new Date()) {
+  const current = await get_finance_account(db, user_id, account_id);
+  if (!current) throw new Error('Account not found.');
+
+  const next = {
+    ...current,
+    name: Object.prototype.hasOwnProperty.call(updates, 'name') ? clean_text(updates.name) : current.name,
+    currency: Object.prototype.hasOwnProperty.call(updates, 'currency') ? clean_text(updates.currency) || 'USD' : current.currency,
+    initial_balance_cents: Object.prototype.hasOwnProperty.call(updates, 'initial_balance_cents')
+      ? normalize_int(updates.initial_balance_cents)
+      : Object.prototype.hasOwnProperty.call(updates, 'initial_balance')
+        ? parse_balance_to_cents(updates.initial_balance)
+        : current.initial_balance_cents,
+    updated_at: now_iso(now),
+  };
+  if (!next.name) throw new Error('Account name is required.');
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET name = ?1, currency = ?2, initial_balance_cents = ?3, updated_at = ?4
+    WHERE user_id = ?5 AND id = ?6
+  `).bind(next.name, next.currency, next.initial_balance_cents, next.updated_at, user_id, account_id).run();
+
+  let updated;
+  if (updates.is_default_bank_account || updates.is_default) updated = await set_default_bank_account(db, user_id, account_id, next.updated_at);
+  else {
+    await normalize_default_bank_account(db, user_id, now);
+    updated = await get_finance_account(db, user_id, account_id);
+  }
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: updated.id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return updated;
+}
+
+export async function archive_finance_account(db, user_id, account_id, now = new Date()) {
+  const current = await get_finance_account(db, user_id, account_id);
+  if (!current) throw new Error('Account not found.');
+  if (current.is_system) throw new Error('System accounts cannot be archived.');
+
+  await db.prepare(`
+    UPDATE finance_accounts
+    SET is_archived = 1, is_default_bank_account = 0, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(now_iso(now), user_id, account_id).run();
+
+  const default_bank = await get_default_bank_account(db, user_id, { ensure: false });
+  if (!default_bank) await normalize_default_bank_account(db, user_id, now);
+  const archived = await get_finance_account(db, user_id, account_id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_account',
+    entity_id: archived.id,
+    operation: 'archive',
+    record_json: archived,
+    scope_json: finance_sync_scope(),
+    source: 'api',
+  });
+  return archived;
+}
+
+function validate_line(line) {
+  const debit = normalize_int(line.debit_cents);
+  const credit = normalize_int(line.credit_cents);
+  if ((debit > 0 && credit > 0) || (debit <= 0 && credit <= 0)) {
+    throw new Error('Each journal line must have exactly one debit or credit amount.');
+  }
+  return { ...line, debit_cents: debit, credit_cents: credit };
+}
+
+function validate_balanced_lines(lines) {
+  const normalized = lines.map(validate_line);
+  const debits = normalized.reduce((sum, line) => sum + line.debit_cents, 0);
+  const credits = normalized.reduce((sum, line) => sum + line.credit_cents, 0);
+  if (debits !== credits) throw new Error('Journal entry must balance.');
+  return normalized;
+}
+
+export async function create_journal_entry(db, entry, now = new Date()) {
+  const description = clean_text(entry.description);
+  if (!description) throw new Error('Description is required.');
+  const entry_date = require_date(entry.entry_date || entry.date, 'entry_date');
+  const source = clean_text(entry.source) || 'web';
+  if (!SOURCES.has(source)) throw new Error('Unknown finance source.');
+  const lines = validate_balanced_lines(entry.lines || []);
+  const timestamp = now_iso(now);
+  const entry_id = entry.id || crypto.randomUUID();
+
+  await db.prepare(`
+    INSERT INTO finance_journal_entries (
+      id, user_id, entry_date, description, source, raw_input, recurring_template_id,
+      occurrence_date, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+  `).bind(
+    entry_id,
+    entry.user_id,
+    entry_date,
+    description,
+    source,
+    entry.raw_input ?? null,
+    entry.recurring_template_id ?? null,
+    entry.occurrence_date ?? null,
+    timestamp,
+    timestamp,
+  ).run();
+
+  for (const line of lines) {
+    await db.prepare(`
+      INSERT INTO finance_journal_lines (
+        id, entry_id, account_id, debit_cents, credit_cents, memo, created_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    `).bind(
+      line.id || crypto.randomUUID(),
+      entry_id,
+      line.account_id,
+      line.debit_cents,
+      line.credit_cents,
+      line.memo ?? null,
+      timestamp,
+    ).run();
+  }
+
+  if (has_tag_input(entry)) {
+    await set_entity_tags(db, entry.user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, tag_input_for(entry));
+  }
+
+  const created = await get_journal_entry(db, entry.user_id, entry_id);
+  await record_sync_change(db, {
+    user_id: entry.user_id,
+    entity_type: 'finance_entry',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope({ date: created.entry_date }),
+    source: created.source || 'api',
+  });
+  return created;
+}
+
+async function require_bank_and_offset(db, user_id, { entry_kind, bank_account_id, offset_account_id }) {
+  await ensure_finance_system_accounts(db, user_id);
+  const bank = bank_account_id
+    ? await get_finance_account(db, user_id, bank_account_id)
+    : await get_default_bank_account(db, user_id);
+  if (!bank || !bank.is_bank_account || bank.is_archived) throw new Error('A valid bank account is required.');
+
+  const offset = offset_account_id
+    ? await get_finance_account(db, user_id, offset_account_id)
+    : await get_system_offset_account(db, user_id, entry_kind);
+  if (!offset || offset.is_archived) throw new Error('A valid offset account is required.');
+  if (entry_kind === 'expense' && offset.account_type !== 'expense') throw new Error('Expense entries require an expense account.');
+  if (entry_kind === 'income' && offset.account_type !== 'income') throw new Error('Income entries require an income account.');
+
+  return { bank, offset };
+}
+
+export async function create_simple_finance_entry(db, {
+  user_id,
+  entry_kind,
+  amount_cents,
+  amount,
+  entry_date,
+  description,
+  bank_account_id,
+  offset_account_id,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
+  const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
+  if (parsed_amount <= 0) throw new Error('Amount must be positive.');
+  const { bank, offset } = await require_bank_and_offset(db, user_id, { entry_kind, bank_account_id, offset_account_id });
+
+  const lines = entry_kind === 'expense'
+    ? [
+      { account_id: offset.id, debit_cents: parsed_amount, credit_cents: 0 },
+      { account_id: bank.id, debit_cents: 0, credit_cents: parsed_amount },
+    ]
+    : [
+      { account_id: bank.id, debit_cents: parsed_amount, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: parsed_amount },
+    ];
+
+  return create_journal_entry(db, {
+    user_id,
+    entry_date,
+    description,
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines,
+  }, now);
+}
+
+async function list_journal_lines_for_entries(db, entry_ids) {
+  if (!entry_ids.length) return new Map();
+  const placeholders = entry_ids.map((_, index) => `?${index + 1}`).join(', ');
+  const result = await db.prepare(`
+    SELECT ${LINE_FIELDS}
+    FROM finance_journal_lines
+    WHERE entry_id IN (${placeholders})
+    ORDER BY created_at ASC
+  `).bind(...entry_ids).all();
+
+  const by_entry = new Map();
+  for (const row of result.results || []) {
+    if (!by_entry.has(row.entry_id)) by_entry.set(row.entry_id, []);
+    by_entry.get(row.entry_id).push(normalize_line(row));
+  }
+  return by_entry;
+}
+
+export async function get_journal_entry(db, user_id, entry_id) {
+  const entry = await db.prepare(`
+    SELECT ${ENTRY_FIELDS}
+    FROM finance_journal_entries
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, entry_id).first();
+  if (!entry) return null;
+  const lines = await list_journal_lines_for_entries(db, [entry_id]);
+  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  const [tagged] = await attach_tags_to_entries(db, user_id, [
+    normalize_entry_with_lines(entry, lines.get(entry_id) || [], accounts),
+  ]);
+  return tagged || null;
+}
+
+function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
+  const normalized_lines = lines.map((line) => normalize_line(line, account_map.get(line.account_id)));
+  const bank_line = normalized_lines.find((line) => line.account?.is_bank_account);
+  let entry_kind = 'journal';
+  let amount_cents = normalized_lines.reduce((sum, line) => sum + line.debit_cents, 0);
+  if (bank_line) {
+    entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
+    amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+  }
+
+  return {
+    ...entry,
+    lines: normalized_lines,
+    entry_kind,
+    amount_cents,
+    amount: format_cents_usd(amount_cents),
+    is_recurring: false,
+    is_virtual: false,
+  };
+}
+
+export async function list_journal_entries(db, { user_id, start_date, end_date }) {
+  require_range(start_date, end_date);
+  const entry_result = await db.prepare(`
+    SELECT ${ENTRY_FIELDS}
+    FROM finance_journal_entries
+    WHERE user_id = ?1 AND entry_date >= ?2 AND entry_date <= ?3
+    ORDER BY entry_date ASC, created_at ASC
+  `).bind(user_id, start_date, end_date).all();
+  const entries = entry_result.results || [];
+  const lines = await list_journal_lines_for_entries(db, entries.map((entry) => entry.id));
+  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  return attach_tags_to_entries(
+    db,
+    user_id,
+    entries.map((entry) => normalize_entry_with_lines(entry, lines.get(entry.id) || [], accounts)),
+  );
+}
+
+function last_day_of_month(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function date_from_parts(year, month, day) {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function add_months_clamped(date, months, anchor_day = null) {
+  const [year, month, day] = date.split('-').map(Number);
+  const total_month = (year * 12) + (month - 1) + months;
+  const next_year = Math.floor(total_month / 12);
+  const next_month = (total_month % 12) + 1;
+  const target_day = Math.min(anchor_day || day, last_day_of_month(next_year, next_month));
+  return date_from_parts(next_year, next_month, target_day);
+}
+
+function add_years_clamped(date, years, anchor_month = null, anchor_day = null) {
+  const [year, month, day] = date.split('-').map(Number);
+  const next_year = year + years;
+  const next_month = anchor_month || month;
+  const target_day = Math.min(anchor_day || day, last_day_of_month(next_year, next_month));
+  return date_from_parts(next_year, next_month, target_day);
+}
+
+function add_months_to_month(date, months) {
+  const [year, month] = date.split('-').map(Number);
+  const total_month = (year * 12) + (month - 1) + months;
+  return {
+    year: Math.floor(total_month / 12),
+    month: (total_month % 12) + 1,
+  };
+}
+
+function monthly_dates_for_month(year, month, days) {
+  const last_day = last_day_of_month(year, month);
+  return [...new Set(days.map((day) => date_from_parts(year, month, Math.min(day, last_day))))].sort();
+}
+
+function next_occurrence_date(template, index) {
+  const interval = Math.max(1, normalize_int(template.interval) || 1);
+  const [year, month, day] = template.start_date.split('-').map(Number);
+  if (template.frequency === 'daily') return add_days_to_date_string(template.start_date, index * interval);
+  if (template.frequency === 'weekly') return add_days_to_date_string(template.start_date, index * interval * 7);
+  if (template.frequency === 'biweekly') return add_days_to_date_string(template.start_date, index * interval * 14);
+  if (template.frequency === 'monthly') return add_months_clamped(template.start_date, index * interval, day);
+  if (template.frequency === 'yearly') return add_years_clamped(template.start_date, index * interval, month, day);
+  throw new Error('Unknown frequency.');
+}
+
+export function expand_recurring_template(template, { start_date, end_date, skips = new Set() }) {
+  require_range(start_date, end_date);
+  const normalized = normalize_template(template);
+  if (!normalized || normalized.is_archived) return [];
+
+  const rows = [];
+  if (normalized.frequency === 'monthly' && normalized.monthly_days?.length) {
+    const interval = Math.max(1, normalize_int(normalized.interval) || 1);
+    for (let index = 0; index < MAX_OCCURRENCES && rows.length < MAX_OCCURRENCES; index += 1) {
+      const { year, month } = add_months_to_month(normalized.start_date, index * interval);
+      const dates = monthly_dates_for_month(year, month, normalized.monthly_days);
+      for (const occurrence_date of dates) {
+        if (compare_date_strings(occurrence_date, normalized.start_date) < 0) continue;
+        if (normalized.end_date && compare_date_strings(occurrence_date, normalized.end_date) > 0) return rows;
+        if (compare_date_strings(occurrence_date, end_date) > 0) return rows;
+        if (compare_date_strings(occurrence_date, start_date) >= 0 && !skips.has(occurrence_date)) {
+          rows.push(recurring_occurrence_to_entry(normalized, occurrence_date));
+        }
+      }
+    }
+    return rows;
+  }
+
+  for (let index = 0; index < MAX_OCCURRENCES; index += 1) {
+    const occurrence_date = next_occurrence_date(normalized, index);
+    if (normalized.end_date && compare_date_strings(occurrence_date, normalized.end_date) > 0) break;
+    if (compare_date_strings(occurrence_date, end_date) > 0) break;
+    if (compare_date_strings(occurrence_date, start_date) >= 0 && !skips.has(occurrence_date)) {
+      rows.push(recurring_occurrence_to_entry(normalized, occurrence_date));
+    }
+  }
+  return rows;
+}
+
+function recurring_occurrence_to_entry(template, occurrence_date, account_map = new Map()) {
+  const bank = account_map.get(template.bank_account_id) || { id: template.bank_account_id, is_bank_account: 1 };
+  const offset = account_map.get(template.offset_account_id) || { id: template.offset_account_id };
+  const lines = template.entry_kind === 'expense'
+    ? [
+      { id: `${template.id}:${occurrence_date}:offset`, entry_id: `${template.id}:${occurrence_date}`, account_id: offset.id, debit_cents: template.amount_cents, credit_cents: 0, account: offset },
+      { id: `${template.id}:${occurrence_date}:bank`, entry_id: `${template.id}:${occurrence_date}`, account_id: bank.id, debit_cents: 0, credit_cents: template.amount_cents, account: bank },
+    ]
+    : [
+      { id: `${template.id}:${occurrence_date}:bank`, entry_id: `${template.id}:${occurrence_date}`, account_id: bank.id, debit_cents: template.amount_cents, credit_cents: 0, account: bank },
+      { id: `${template.id}:${occurrence_date}:offset`, entry_id: `${template.id}:${occurrence_date}`, account_id: offset.id, debit_cents: 0, credit_cents: template.amount_cents, account: offset },
+    ];
+
+  return {
+    id: `${template.id}:${occurrence_date}`,
+    user_id: template.user_id,
+    entry_date: occurrence_date,
+    description: template.description,
+    source: 'recurring',
+    raw_input: template.raw_input || null,
+    recurring_template_id: template.id,
+    occurrence_date,
+    created_at: template.created_at,
+    updated_at: template.updated_at,
+    lines: lines.map((line) => normalize_line(line, line.account)),
+    entry_kind: template.entry_kind,
+    amount_cents: template.amount_cents,
+    amount: format_cents_usd(template.amount_cents),
+    is_recurring: true,
+    is_virtual: true,
+    tags: template.tags || [],
+    template,
+  };
+}
+
+export async function create_recurring_template(db, user_id, input, now = new Date()) {
+  const description = clean_text(input.description);
+  if (!description) throw new Error('Description is required.');
+  const entry_kind = clean_text(input.entry_kind || input.kind);
+  if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
+  const frequency = clean_text(input.frequency);
+  if (!FREQUENCIES.has(frequency)) throw new Error('Unknown frequency.');
+  const amount_cents = input.amount_cents ?? parse_money_to_cents(input.amount);
+  if (amount_cents <= 0) throw new Error('Amount must be positive.');
+  const start_date = require_date(input.start_date || input.entry_date, 'start_date');
+  const end_date = input.end_date ? require_date(input.end_date, 'end_date') : null;
+  if (end_date && compare_date_strings(start_date, end_date) > 0) throw new Error('end_date must be on or after start_date.');
+  const monthly_days = monthly_days_for_input(input, frequency);
+  const { bank, offset } = await require_bank_and_offset(db, user_id, {
+    entry_kind,
+    bank_account_id: input.bank_account_id,
+    offset_account_id: input.offset_account_id,
+  });
+  const timestamp = now_iso(now);
+  const template = {
+    id: input.id || crypto.randomUUID(),
+    user_id,
+    description,
+    start_date,
+    end_date,
+    frequency,
+    interval: Math.max(1, normalize_int(input.interval) || 1),
+    bank_account_id: bank.id,
+    offset_account_id: offset.id,
+    amount_cents,
+    entry_kind,
+    source: clean_text(input.source) || 'web',
+    raw_input: input.raw_input ?? null,
+    is_archived: 0,
+    monthly_days,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+
+  await db.prepare(`
+    INSERT INTO finance_recurring_templates (
+      id, user_id, description, start_date, end_date, frequency, interval, bank_account_id,
+      offset_account_id, amount_cents, entry_kind, source, raw_input, is_archived, monthly_days, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+  `).bind(
+    template.id,
+    template.user_id,
+    template.description,
+    template.start_date,
+    template.end_date,
+    template.frequency,
+    template.interval,
+    template.bank_account_id,
+    template.offset_account_id,
+    template.amount_cents,
+    template.entry_kind,
+    template.source,
+    template.raw_input,
+    template.is_archived,
+    serialize_monthly_days(template.monthly_days),
+    template.created_at,
+    template.updated_at,
+  ).run();
+
+  if (has_tag_input(input)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template.id, tag_input_for(input));
+  }
+
+  const created = await get_recurring_template(db, user_id, template.id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: created.id,
+    operation: 'create',
+    record_json: created,
+    scope_json: finance_sync_scope({ start_date: created.start_date }),
+    source: created.source || 'api',
+  });
+  return created;
+}
+
+export async function get_recurring_template(db, user_id, template_id) {
+  const template = normalize_template(await db.prepare(`
+    SELECT ${TEMPLATE_FIELDS}
+    FROM finance_recurring_templates
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, template_id).first());
+  if (!template) return null;
+  const [tagged] = await attach_tags_to_templates(db, user_id, [template]);
+  return tagged || null;
+}
+
+export async function list_recurring_templates(db, user_id, options = {}) {
+  await ensure_finance_system_accounts(db, user_id);
+  const result = await db.prepare(`
+    SELECT ${TEMPLATE_FIELDS}
+    FROM finance_recurring_templates
+    WHERE user_id = ?1
+      AND (?2 = 1 OR is_archived = 0)
+    ORDER BY start_date ASC, description ASC
+  `).bind(user_id, options.include_archived ? 1 : 0).all();
+  const templates = await attach_tags_to_templates(db, user_id, (result.results || []).map(normalize_template).filter(Boolean));
+  if (!templates.length) return templates;
+  const skips = await list_recurring_skips(db, templates.map((template) => template.id));
+  return templates.map((template) => ({
+    ...template,
+    skips: [...(skips.get(template.id) || new Set())],
+  }));
+}
+
+export async function update_recurring_template(db, user_id, template_id, updates, now = new Date()) {
+  const current = await get_recurring_template(db, user_id, template_id);
+  if (!current) throw new Error('Recurring template not found.');
+  const next = {
+    ...current,
+    description: Object.prototype.hasOwnProperty.call(updates, 'description') ? clean_text(updates.description) : current.description,
+    start_date: Object.prototype.hasOwnProperty.call(updates, 'start_date') ? require_date(updates.start_date, 'start_date') : current.start_date,
+    end_date: Object.prototype.hasOwnProperty.call(updates, 'end_date') && updates.end_date ? require_date(updates.end_date, 'end_date') : updates.end_date === null ? null : current.end_date,
+    frequency: Object.prototype.hasOwnProperty.call(updates, 'frequency') ? clean_text(updates.frequency) : current.frequency,
+    interval: Object.prototype.hasOwnProperty.call(updates, 'interval') ? Math.max(1, normalize_int(updates.interval) || 1) : current.interval,
+    amount_cents: Object.prototype.hasOwnProperty.call(updates, 'amount_cents') ? normalize_int(updates.amount_cents) : Object.prototype.hasOwnProperty.call(updates, 'amount') ? parse_money_to_cents(updates.amount) : current.amount_cents,
+    updated_at: now_iso(now),
+  };
+  next.monthly_days = monthly_days_for_input(updates, next.frequency, current);
+  if (!next.description) throw new Error('Description is required.');
+  if (!FREQUENCIES.has(next.frequency)) throw new Error('Unknown frequency.');
+  if (next.end_date && compare_date_strings(next.start_date, next.end_date) > 0) throw new Error('end_date must be on or after start_date.');
+  if (next.amount_cents <= 0) throw new Error('Amount must be positive.');
+
+  await db.prepare(`
+    UPDATE finance_recurring_templates
+    SET description = ?1, start_date = ?2, end_date = ?3, frequency = ?4, interval = ?5,
+      amount_cents = ?6, monthly_days = ?7, updated_at = ?8
+    WHERE user_id = ?9 AND id = ?10
+  `).bind(
+    next.description,
+    next.start_date,
+    next.end_date,
+    next.frequency,
+    next.interval,
+    next.amount_cents,
+    serialize_monthly_days(next.monthly_days),
+    next.updated_at,
+    user_id,
+    template_id,
+  ).run();
+  if (has_tag_input(updates)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template_id, tag_input_for(updates));
+  }
+  const updated = await get_recurring_template(db, user_id, template_id);
+  const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: updated.id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: finance_sync_scope({ start_date: dirty_from }),
+    source: updated.source || 'api',
+  });
+  return updated;
+}
+
+export async function archive_recurring_template(db, user_id, template_id, now = new Date()) {
+  const current = await get_recurring_template(db, user_id, template_id);
+  await db.prepare(`
+    UPDATE finance_recurring_templates
+    SET is_archived = 1, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3
+  `).bind(now_iso(now), user_id, template_id).run();
+  const archived = await get_recurring_template(db, user_id, template_id);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: template_id,
+    operation: 'archive',
+    record_json: archived,
+    scope_json: finance_sync_scope({ start_date: current?.start_date || archived?.start_date }),
+    source: archived?.source || 'api',
+  });
+  return archived;
+}
+
+export async function list_recurring_skips(db, template_ids = []) {
+  if (!template_ids.length) return new Map();
+  const placeholders = template_ids.map((_, index) => `?${index + 1}`).join(', ');
+  const result = await db.prepare(`
+    SELECT recurring_template_id, occurrence_date
+    FROM finance_recurring_skips
+    WHERE recurring_template_id IN (${placeholders})
+    ORDER BY occurrence_date ASC
+  `).bind(...template_ids).all();
+  const map = new Map();
+  for (const row of result.results || []) {
+    if (!map.has(row.recurring_template_id)) map.set(row.recurring_template_id, new Set());
+    map.get(row.recurring_template_id).add(row.occurrence_date);
+  }
+  return map;
+}
+
+export async function set_recurring_skip(db, user_id, template_id, occurrence_date, skipped, now = new Date()) {
+  const template = await get_recurring_template(db, user_id, template_id);
+  if (!template) throw new Error('Recurring template not found.');
+  require_date(occurrence_date, 'occurrence_date');
+  if (skipped) {
+    await db.prepare(`
+      INSERT OR IGNORE INTO finance_recurring_skips (id, recurring_template_id, occurrence_date, created_at)
+      VALUES (?1, ?2, ?3, ?4)
+    `).bind(crypto.randomUUID(), template_id, occurrence_date, now_iso(now)).run();
+  } else {
+    await db.prepare(`
+      DELETE FROM finance_recurring_skips
+      WHERE recurring_template_id = ?1 AND occurrence_date = ?2
+    `).bind(template_id, occurrence_date).run();
+  }
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_skip',
+    entity_id: `${template_id}:${occurrence_date}`,
+    operation: skipped ? 'create' : 'delete',
+    record_json: skipped ? { template_id, occurrence_date, skipped: true } : null,
+    scope_json: finance_sync_scope({ date: occurrence_date }),
+    source: 'api',
+  });
+  return template;
+}
+
+export async function list_finance_entries(db, { user_id, start_date, end_date }) {
+  const [entries, templates] = await Promise.all([
+    list_journal_entries(db, { user_id, start_date, end_date }),
+    list_recurring_templates(db, user_id),
+  ]);
+  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  const skips = await list_recurring_skips(db, templates.map((template) => template.id));
+  const recurring = templates.flatMap((template) => expand_recurring_template(template, {
+    start_date,
+    end_date,
+    skips: skips.get(template.id) || new Set(),
+  }).map((entry) => recurring_occurrence_to_entry(template, entry.occurrence_date, accounts)));
+
+  return [...entries, ...recurring].sort((left, right) => (
+    left.entry_date.localeCompare(right.entry_date)
+    || String(left.description).localeCompare(String(right.description))
+  ));
+}
+
+function finance_summary_from_cents({ date, debits_cents = 0, credits_cents = 0, currency = 'USD' }) {
+  return {
+    date,
+    debits_cents: normalize_int(debits_cents),
+    credits_cents: normalize_int(credits_cents),
+    debits_total: cents_to_decimal(debits_cents),
+    credits_total: cents_to_decimal(credits_cents),
+    debits_label: debits_cents > 0 ? `-${format_cents_usd(debits_cents)}` : null,
+    credits_label: credits_cents > 0 ? `+${format_cents_usd(credits_cents)}` : null,
+    currency,
+  };
+}
+
+export async function daily_finance_totals(db, { user_id, start_date, end_date, account_id = null }) {
+  require_range(start_date, end_date);
+  await ensure_finance_system_accounts(db, user_id);
+  const account = account_id ? await get_finance_account(db, user_id, account_id) : await get_default_bank_account(db, user_id);
+  if (!account || !account.is_bank_account || account.is_archived) throw new Error('A valid bank account is required.');
+
+  const entries = await list_finance_entries(db, { user_id, start_date, end_date });
+  const by_date = new Map();
+  for (const entry of entries) {
+    const bank_line = (entry.lines || []).find((line) => line.account_id === account.id);
+    if (!bank_line) continue;
+    const current = by_date.get(entry.entry_date) || {
+      date: entry.entry_date,
+      debits_cents: 0,
+      credits_cents: 0,
+      currency: account.currency || 'USD',
+    };
+    if (bank_line.credit_cents > 0) current.debits_cents += bank_line.credit_cents;
+    if (bank_line.debit_cents > 0) current.credits_cents += bank_line.debit_cents;
+    by_date.set(entry.entry_date, current);
+  }
+
+  return new Map([...by_date.entries()].map(([date, summary]) => [
+    date,
+    finance_summary_from_cents(summary),
+  ]));
+}
+
+export async function delete_journal_entry(db, user_id, entry_id) {
+  const existing = await get_journal_entry(db, user_id, entry_id);
+  if (!existing) throw new Error('Entry not found.');
+  if (existing.recurring_template_id) throw new Error('Generated recurring entries cannot be deleted.');
+
+  await set_entity_tags(db, user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, []);
+  await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
+  await db.prepare('DELETE FROM finance_journal_entries WHERE user_id = ?1 AND id = ?2').bind(user_id, entry_id).run();
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_entry',
+    entity_id: entry_id,
+    operation: 'delete',
+    record_json: null,
+    scope_json: finance_sync_scope({ date: existing.entry_date }),
+    source: 'api',
+  });
+  return existing;
+}
+
+export async function projected_balances(db, { user_id, start_date, end_date, account_id = null }) {
+  require_range(start_date, end_date);
+  await ensure_finance_system_accounts(db, user_id);
+  const account = account_id ? await get_finance_account(db, user_id, account_id) : await get_default_bank_account(db, user_id);
+  if (!account || !account.is_bank_account || account.is_archived) throw new Error('A valid bank account is required.');
+
+  const entries = await list_journal_entries(db, { user_id, start_date: '0000-01-01', end_date });
+  const one_off_deltas = new Map();
+  for (const entry of entries) {
+    for (const line of entry.lines || []) {
+      if (line.account_id !== account.id) continue;
+      one_off_deltas.set(entry.entry_date, (one_off_deltas.get(entry.entry_date) || 0) + line.debit_cents - line.credit_cents);
+    }
+  }
+
+  const templates = (await list_recurring_templates(db, user_id)).filter((template) => template.bank_account_id === account.id);
+  const skips = await list_recurring_skips(db, templates.map((template) => template.id));
+  const recurring_deltas = new Map();
+  for (const template of templates) {
+    const occurrences = expand_recurring_template(template, {
+      start_date: template.start_date,
+      end_date,
+      skips: skips.get(template.id) || new Set(),
+    });
+    for (const occurrence of occurrences) {
+      const delta = template.entry_kind === 'income' ? template.amount_cents : -template.amount_cents;
+      recurring_deltas.set(occurrence.entry_date, (recurring_deltas.get(occurrence.entry_date) || 0) + delta);
+    }
+  }
+
+  let balance = account.initial_balance_cents;
+  const balances = [];
+  for (let date = '0000-01-01'; date <= end_date; date = date === '0000-01-01' ? start_date : add_days_to_date_string(date, 1)) {
+    if (date !== '0000-01-01') {
+      balance += one_off_deltas.get(date) || 0;
+      balance += recurring_deltas.get(date) || 0;
+      if (compare_date_strings(date, start_date) >= 0) {
+        balances.push({ date, balance_cents: balance, balance: format_cents_usd(balance) });
+      }
+    } else {
+      for (const [delta_date, delta] of one_off_deltas.entries()) {
+        if (compare_date_strings(delta_date, start_date) < 0) balance += delta;
+      }
+      for (const [delta_date, delta] of recurring_deltas.entries()) {
+        if (compare_date_strings(delta_date, start_date) < 0) balance += delta;
+      }
+    }
+  }
+
+  return { account, balances };
+}
