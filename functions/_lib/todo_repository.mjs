@@ -4,11 +4,17 @@ import { record_sync_change } from './sync_repository.mjs';
 const TODO_FIELDS = `
   id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
   created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed,
-  time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes
+  time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes, entry_type
 `;
 
 export function has_db(env = {}) {
   return !!env.DB;
+}
+
+export function normalize_entry_type(value) {
+  const entry_type = String(value || 'todo').trim().toLowerCase();
+  if (entry_type === 'event' || entry_type === 'todo') return entry_type;
+  throw new Error('Entry type must be event or todo.');
 }
 
 export function normalize_todo(row) {
@@ -16,6 +22,7 @@ export function normalize_todo(row) {
   const title = row.title || row.name || '';
   const status = row.status || (row.completed ? 'done' : 'open');
   const due_date = row.due_date || (row.due_at ? String(row.due_at).slice(0, 10) : null);
+  const entry_type = normalize_entry_type(row.entry_type || 'todo');
 
   return {
     ...row,
@@ -36,6 +43,7 @@ export function normalize_todo(row) {
     time_abstraction_name: row.time_abstraction_name || null,
     due_start_time: row.due_start_time || null,
     due_duration_minutes: row.due_duration_minutes == null ? null : Number(row.due_duration_minutes),
+    entry_type,
     tags: row.tags || [],
   };
 }
@@ -53,6 +61,10 @@ function todo_sync_scope(...todos) {
 }
 
 export async function create_todo(db, todo) {
+  const entry_type = normalize_entry_type(todo.entry_type || 'todo');
+  if (entry_type === 'event' && (todo.status === 'done' || todo.completed || todo.completed_at)) {
+    throw new Error('Regular events cannot be completed.');
+  }
   const completed = todo.status === 'done' ? 1 : 0;
   const name = todo.name || todo.title;
   const description = todo.description ?? todo.notes ?? null;
@@ -63,9 +75,9 @@ export async function create_todo(db, todo) {
     INSERT INTO todos (
       id, user_id, title, notes, status, priority, due_date, due_time, timezone, source, raw_input,
       created_at, updated_at, completed_at, name, description, due_at, do_at, project, completed,
-      time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes
+      time_abstraction_id, time_abstraction_name, due_start_time, due_duration_minutes, entry_type
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
   `).bind(
     todo.id,
     todo.user_id,
@@ -91,9 +103,10 @@ export async function create_todo(db, todo) {
     todo.time_abstraction_name ?? null,
     todo.due_start_time ?? null,
     todo.due_duration_minutes ?? null,
+    entry_type,
   ).run();
 
-  const created = normalize_todo(todo);
+  const created = normalize_todo({ ...todo, entry_type });
   if (todo.tags !== undefined || todo.tag_names !== undefined) {
     created.tags = await set_entity_tags(db, created.user_id, 'todo', created.id, todo.tags ?? todo.tag_names);
   }
@@ -159,6 +172,10 @@ export async function list_todos(db, filters = {}) {
     clauses.push(`due_date = ?${binds.length + 1}`);
     binds.push(filters.due_date);
   }
+  if (filters.entry_type) {
+    clauses.push(`entry_type = ?${binds.length + 1}`);
+    binds.push(normalize_entry_type(filters.entry_type));
+  }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const result = await db.prepare(`
@@ -213,6 +230,12 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
   if (!current) return null;
 
   const next = normalize_todo({ ...current, ...updates });
+  if (Object.prototype.hasOwnProperty.call(updates, 'entry_type')) {
+    next.entry_type = normalize_entry_type(updates.entry_type);
+  }
+  if (next.entry_type === 'event' && Object.prototype.hasOwnProperty.call(updates, 'status') && next.status === 'done') {
+    throw new Error('Regular events cannot be completed.');
+  }
   if (Object.prototype.hasOwnProperty.call(updates, 'status')) {
     next.completed = next.status === 'done' ? 1 : 0;
     if (next.status === 'done' && !next.completed_at) next.completed_at = new Date().toISOString();
@@ -225,7 +248,8 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     SET title = ?2, notes = ?3, status = ?4, priority = ?5, due_date = ?6, due_time = ?7,
         timezone = ?8, source = ?9, raw_input = ?10, updated_at = ?11, completed_at = ?12,
         name = ?13, description = ?14, due_at = ?15, do_at = ?16, project = ?17, completed = ?18,
-        time_abstraction_id = ?19, time_abstraction_name = ?20, due_start_time = ?21, due_duration_minutes = ?22
+        time_abstraction_id = ?19, time_abstraction_name = ?20, due_start_time = ?21, due_duration_minutes = ?22,
+        entry_type = ?23
     WHERE id = ?1
   `).bind(
     todo_id,
@@ -250,6 +274,7 @@ export async function update_todo(db, todo_id, updates, user_id = null) {
     next.time_abstraction_name ?? null,
     next.due_start_time ?? null,
     next.due_duration_minutes ?? null,
+    next.entry_type,
   ).run();
 
   if (updates.tags !== undefined || updates.tag_names !== undefined) {

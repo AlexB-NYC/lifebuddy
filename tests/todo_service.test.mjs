@@ -85,7 +85,7 @@ test('creates todo from natural language', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({ db, env, message: api_message('remind me to pay rent Friday'), now });
 
-  assert.equal(response.text, 'Added: pay rent (2026-06-12)');
+  assert.equal(response.text, 'Added To-Do: pay rent (2026-06-12)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos.length, 1);
   assert.equal(todos[0].title, 'pay rent');
@@ -110,7 +110,7 @@ test('creates todo with converted explicit timezone time', async () => {
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: call with Ex Machina (2026-06-08 11:00)');
+  assert.equal(response.text, 'Added event: call with Ex Machina (2026-06-08 11:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'call with Ex Machina');
   assert.equal(todos[0].due_date, '2026-06-08');
@@ -127,7 +127,7 @@ test('creates todo tags from project phrase', async () => {
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: finish deck (2026-06-11 10:00)');
+  assert.equal(response.text, 'Added event: finish deck (2026-06-11 10:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'finish deck');
   assert.equal(todos[0].due_time, '10:00');
@@ -143,7 +143,7 @@ test('creates todo tags from final for phrase without project keyword', async ()
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: GOAT executive team call (2026-06-08 07:00)');
+  assert.equal(response.text, 'Added event: GOAT executive team call (2026-06-08 07:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'GOAT executive team call');
   assert.equal(todos[0].due_time, '07:00');
@@ -159,7 +159,7 @@ test('creates multiple todo tags from comma-separated final for phrase', async (
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Run (2026-06-08 09:30)');
+  assert.equal(response.text, 'Added event: Run (2026-06-08 09:30)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'Run');
   assert.equal(todos[0].due_time, '09:30');
@@ -176,7 +176,7 @@ test('telegram by time tonight creates a timed todo today', async () => {
     now: new Date('2026-06-18T18:00:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
+  assert.equal(response.text, 'Added To-Do: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos.length, 1);
   assert.equal(todos[0].title, 'Generate List of Existing S3 Buckets');
@@ -208,7 +208,7 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-08 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-08 08:30)');
   assert.equal(db.pending_messages.size, 0);
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'Call with Adam and Jay');
@@ -239,7 +239,7 @@ test('telegram slash commands support bot mentions and keep known commands worki
     message: telegram_message('/help@LifeBuddyBot', 'help-mention'),
     now,
   });
-  assert.match(help.text, /^Lifebuddy turns your messages into todos\./);
+  assert.match(help.text, /^Lifebuddy turns your messages into events and To-Dos\./);
 
   const unknown = await handle_incoming_message({
     db,
@@ -313,7 +313,7 @@ test('telegram slash routing preserves workouts finance todos and literal slashe
     message: telegram_message('Need to finish report by 9pm tonight', 'slash-routing-todo'),
     now: new Date('2026-06-20T18:00:00.000Z'),
   });
-  assert.equal(todo.text, 'Added: finish report (2026-06-20 21:00)');
+  assert.equal(todo.text, 'Added To-Do: finish report (2026-06-20 21:00)');
 
   const literal_slash = await handle_incoming_message({
     db,
@@ -321,7 +321,7 @@ test('telegram slash routing preserves workouts finance todos and literal slashe
     message: telegram_message('Review https://example.com/test by 5pm', 'literal-slash-todo'),
     now,
   });
-  assert.equal(literal_slash.text, 'Added: Review https://example.com/test (2026-06-07 17:00)');
+  assert.equal(literal_slash.text, 'Added event: Review https://example.com/test (2026-06-07 17:00)');
 
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.deepEqual(todos.map((item) => item.title).sort(), [
@@ -352,10 +352,10 @@ test('linked telegram users can create, list, and complete todos under their acc
   const created = await handle_incoming_message({
     db,
     env,
-    message: telegram_message('buy milk', 'linked-todo-create', external_user_id),
+    message: telegram_message('Need to buy milk', 'linked-todo-create', external_user_id),
     now,
   });
-  assert.equal(created.text, 'Added: buy milk (2026-06-07)');
+  assert.equal(created.text, 'Added To-Do: buy milk (2026-06-07)');
 
   const todos = await list_todos(db, { user_id: user.id, status: 'open' });
   assert.equal(todos.length, 1);
@@ -693,17 +693,17 @@ test('telegram received message creates one-off income', async () => {
 
 test('bare telegram /list prompts for list type and accepts todo or expense replies', async () => {
   const db = new FakeD1();
-  await handle_incoming_message({ db, env, message: telegram_message('buy milk', 'list-choice-create'), now });
+  await handle_incoming_message({ db, env, message: telegram_message('Need to buy milk', 'list-choice-create'), now });
   await handle_incoming_message({ db, env, message: telegram_message('spent $5 on pizza', 'list-choice-expense'), now });
 
   const prompt = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt'), now });
-  assert.equal(prompt.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+  assert.equal(prompt.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
 
   const todos = await handle_incoming_message({ db, env, message: telegram_message('1', 'list-choice-todos'), now });
   assert.match(todos.text, /1\. buy milk/);
 
   const prompt_again = await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-choice-prompt-2'), now });
-  assert.equal(prompt_again.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+  assert.equal(prompt_again.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
 
   const expenses = await handle_incoming_message({ db, env, message: telegram_message('expenses', 'list-choice-expenses'), now });
   assert.match(expenses.text, /Recent expenses/);
@@ -715,7 +715,7 @@ test('invalid bare telegram /list reply repeats the prompt', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: telegram_message('/list', 'list-invalid-start'), now });
   const response = await handle_incoming_message({ db, env, message: telegram_message('groceries', 'list-invalid-reply'), now });
-  assert.equal(response.text, 'What would you like to list?\n1 - Todos\n2 - Expenses');
+  assert.equal(response.text, 'What would you like to list?\n1 - To-Dos\n2 - Expenses');
   assert.equal([...db.pending_messages.values()].some((pending) => pending.kind === 'list_choice'), true);
 });
 
@@ -904,7 +904,7 @@ test('telegram natural morning phrase does not trigger AM/PM prompt', async () =
     now: new Date('2026-06-11T17:54:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-13 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
   assert.equal(db.pending_messages.size, 0);
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'Call with Adam and Jay');
@@ -921,7 +921,7 @@ test('telegram semantic morning creates abstraction todo with matching local dat
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: respond to Datamoon email (2026-06-09 morning)');
+  assert.equal(response.text, 'Added To-Do: respond to Datamoon email (2026-06-09 morning)');
   assert.equal(db.pending_messages.size, 0);
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'respond to Datamoon email');
@@ -954,7 +954,7 @@ test('telegram reply 1 creates AM todo and clears pending state', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_todo(db, '1');
 
-  assert.equal(response.text, 'Added: call Bob (2026-06-11 09:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].due_time, '09:00');
   assert.equal(db.pending_messages.size, 0);
@@ -964,7 +964,7 @@ test('telegram reply 2 creates PM todo and clears pending state', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_todo(db, '2');
 
-  assert.equal(response.text, 'Added: call Bob (2026-06-11 21:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].due_time, '21:00');
   assert.equal(db.pending_messages.size, 0);
@@ -974,7 +974,7 @@ test('telegram reply am creates AM by first character', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_todo(db, 'am');
 
-  assert.equal(response.text, 'Added: call Bob (2026-06-11 09:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].due_time, '09:00');
 });
@@ -983,7 +983,7 @@ test('telegram reply pm creates PM by first character', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_todo(db, 'pm');
 
-  assert.equal(response.text, 'Added: call Bob (2026-06-11 21:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].due_time, '21:00');
 });
@@ -1111,7 +1111,7 @@ test('timezone then AM reply creates converted todo with clean title', async () 
     now: new Date('2026-06-11T17:56:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Call Adam (2026-06-13 05:30)');
+  assert.equal(response.text, 'Added event: Call Adam (2026-06-13 05:30)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos.length, 1);
   assert.equal(todos[0].title, 'Call Adam');
@@ -1138,7 +1138,7 @@ test('AZ timezone prompts only for AM/PM and creates clean tagged todo after rep
     now: new Date('2026-06-11T17:55:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added: Call with Adam and Jay (2026-06-13 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
   const todos = await list_todos(db, { user_id: 'test-user', status: 'open' });
   assert.equal(todos[0].title, 'Call with Adam and Jay');
   assert.equal(todos[0].due_time, '08:30');
@@ -1191,8 +1191,8 @@ test('lists open todos and today todos', async () => {
 
 test('marks todo done and cancels todo by deterministic open list order', async () => {
   const db = new FakeD1();
-  await handle_incoming_message({ db, env, message: api_message('first task'), now });
-  await handle_incoming_message({ db, env, message: api_message('second task'), now });
+  await handle_incoming_message({ db, env, message: api_message('Need to first task'), now });
+  await handle_incoming_message({ db, env, message: api_message('Need to second task'), now });
 
   const done = await handle_incoming_message({ db, env, message: api_message('done 1'), now });
   assert.match(done.text, /Done: first task/);

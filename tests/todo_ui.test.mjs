@@ -37,10 +37,11 @@ test('visible todo items include completed items only when enabled', () => {
   const items = [
     { id: 'active', completed: 0 },
     { id: 'done', completed: 1 },
+    { id: 'past-event', completed: 1, entry_type: 'event' },
   ];
 
-  assert.deepEqual(visible_todo_items({ items, show_completed: false }).map((todo) => todo.id), ['active']);
-  assert.deepEqual(visible_todo_items({ items, show_completed: true }).map((todo) => todo.id), ['active', 'done']);
+  assert.deepEqual(visible_todo_items({ items, show_completed: false }).map((todo) => todo.id), ['active', 'past-event']);
+  assert.deepEqual(visible_todo_items({ items, show_completed: true }).map((todo) => todo.id), ['active', 'done', 'past-event']);
 });
 
 function minutes_from_now(now, minutes) {
@@ -97,4 +98,19 @@ test('uses abstraction end time as overdue threshold', () => {
   assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 11, 45)), '15 minutes');
   assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 12, 30)), 'Due now');
   assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 13, 14)), 'Overdue by 14 minutes');
+});
+
+test('regular events use elapsed labels instead of overdue labels', () => {
+  const now = new Date('2026-06-09T12:00:00.000Z');
+  const past_event = {
+    entry_type: 'event',
+    due_at: minutes_from_now(now, -14),
+  };
+  const future_event = {
+    entry_type: 'event',
+    due_at: minutes_from_now(now, 45),
+  };
+
+  assert.equal(format_todo_time_remaining(past_event, now), '14 minutes ago');
+  assert.equal(format_todo_time_remaining(future_event, now), '45 minutes');
 });

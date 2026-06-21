@@ -356,13 +356,13 @@ export function whats_going_on_items(day = {}) {
     order: activities.length + work_shifts.length + index,
   }));
   const todos = (day.todos || []).map((todo, index) => ({
-    type: 'todo',
+    type: todo.entry_type === 'event' ? 'event' : 'todo',
     time: todo_sort_time(todo),
     label: todo_snippet(todo),
-    completed: !!(todo.completed || todo.status === 'done'),
+    completed: todo.entry_type === 'event' ? false : !!(todo.completed || todo.status === 'done'),
     order: activities.length + work_shifts.length + workouts.length + index,
   }));
-  const type_order = { activity: 0, work: 1, workout: 2, todo: 3 };
+  const type_order = { activity: 0, event: 1, work: 2, workout: 3, todo: 4 };
 
   return [...activities, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
     if (left.time && right.time) return left.time.localeCompare(right.time);
@@ -653,10 +653,10 @@ export function calendar_card_snippets(day = {}) {
     const display_time = todo_card_display_time(todo);
     const placement_time = todo_card_placement_time(todo);
     return calendar_card_snippet({
-      type: 'todo',
+      type: todo.entry_type === 'event' ? 'event' : 'todo',
       item: todo,
       label: todo.title || todo.name || 'Todo',
-      completed: !!(todo.completed || todo.status === 'done'),
+      completed: todo.entry_type === 'event' ? false : !!(todo.completed || todo.status === 'done'),
       order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,
@@ -665,7 +665,7 @@ export function calendar_card_snippets(day = {}) {
       drag_source_date: todo.calendar_date || todo.due_date || day.date,
     });
   });
-  const type_order = { activity: 0, work: 1, workout: 2, todo: 3, transport: 4, lodging: 5 };
+  const type_order = { activity: 0, event: 1, work: 2, workout: 3, todo: 4, transport: 5, lodging: 6 };
   return [...entries, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
     const left_time = left.sort_time || left.start_time;
     const right_time = right.sort_time || right.start_time;

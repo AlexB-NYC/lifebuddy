@@ -11,6 +11,32 @@ test('strips common todo prefixes', () => {
   assert.equal(parse_todo_input('remind me to pay rent Friday', options).title, 'pay rent');
   assert.equal(parse_todo_input('I need to call the dentist', options).title, 'call the dentist');
   assert.equal(parse_todo_input('add todo clean the truck', options).title, 'clean the truck');
+  assert.equal(parse_todo_input('Please remind me to take medication at 8pm', options).title, 'take medication');
+  assert.equal(parse_todo_input('Dont forget to send the invoice by 9am tomorrow', options).title, 'send the invoice');
+});
+
+test('classifies To-Do intent phrases as todos and calendar-like text as events', () => {
+  const todo_cases = [
+    'Need to submit taxes by Friday at 5pm',
+    'I need to call mom tomorrow',
+    'Remind me to take out trash tonight',
+    'Reminder to check the oven in 20 minutes',
+    "Don't forget to send the invoice by 9am tomorrow",
+  ];
+  for (const input of todo_cases) {
+    assert.equal(parse_todo_input(input, options).entry_type, 'todo', input);
+  }
+
+  const event_cases = [
+    'Dentist Tuesday at 2pm',
+    'Dinner with Sam Friday at 7pm',
+    'Flight to Denver Saturday 9am',
+    'Coffee with Jamie tomorrow at 10',
+    'Team meeting Monday at noon',
+  ];
+  for (const input of event_cases) {
+    assert.equal(parse_todo_input(input, options).entry_type, 'event', input);
+  }
 });
 
 test('extracts tomorrow and time labels', () => {

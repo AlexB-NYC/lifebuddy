@@ -26,6 +26,7 @@ function todo_from_binds(values) {
     time_abstraction_name: values[21],
     due_start_time: values[22],
     due_duration_minutes: values[23],
+    entry_type: values[24] || 'todo',
   };
 }
 
@@ -984,6 +985,7 @@ class FakeStatement {
         time_abstraction_name: this.values[19],
         due_start_time: this.values[20],
         due_duration_minutes: this.values[21],
+        entry_type: this.values[22] || current.entry_type || 'todo',
       });
       return { success: true };
     }
@@ -1569,6 +1571,10 @@ class FakeStatement {
     if (normalized.includes('due_date = ?')) {
       const due_date = this.values[index++];
       todos = todos.filter((todo) => todo.due_date === due_date);
+    }
+    if (normalized.includes('entry_type = ?')) {
+      const entry_type = this.values[index++];
+      todos = todos.filter((todo) => (todo.entry_type || 'todo') === entry_type);
     }
     return { results: sort_todos(todos) };
   }

@@ -135,6 +135,53 @@ test('todo update splits comma-separated tag names inside arrays', async () => {
   assert.deepEqual(update_body.data.tags.map((tag) => tag.name), ['conditioning', 'mobility', 'running']);
 });
 
+test('todo API persists entry type and rejects invalid category values', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'Dinner with Sam',
+      entry_type: 'event',
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+  assert.equal(created.entry_type, 'event');
+
+  const update_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { entry_type: 'todo' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const updated = (await update_response.json()).data;
+  assert.equal(updated.entry_type, 'todo');
+
+  const invalid_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { entry_type: 'appointment' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  assert.equal(invalid_response.status, 400);
+});
+
+test('regular events cannot be completed through the todo API', async () => {
+  const db = new FakeD1();
+  const create_response = await createTodo({
+    request: json_request('https://example.com/api/todos', {
+      name: 'Dinner with Sam',
+      entry_type: 'event',
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+
+  const complete_response = await updateTodo({
+    request: json_request(`https://example.com/api/todos/${created.id}`, { completed: 1 }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  assert.equal(complete_response.status, 400);
+});
+
 test('tags endpoint lists auto-created tags', async () => {
   const db = new FakeD1();
   await createTodo({

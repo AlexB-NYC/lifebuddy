@@ -30,6 +30,8 @@ function normalize_updates(body) {
     time_abstraction_name: 'time_abstraction_name',
     due_start_time: 'due_start_time',
     due_duration_minutes: 'due_duration_minutes',
+    entry_type: 'entry_type',
+    type: 'entry_type',
   };
 
   for (const [source, target] of Object.entries(field_map)) {
@@ -62,8 +64,12 @@ export async function onRequestPatch(context) {
   const updates = normalize_updates(body);
   if (!updates) return error_response('Title cannot be empty.', 400);
 
-  const updated = await update_todo(context.env.DB, todo_id, updates, user_id);
-  return json_response({ success: true, data: updated, error: null });
+  try {
+    const updated = await update_todo(context.env.DB, todo_id, updates, user_id);
+    return json_response({ success: true, data: updated, error: null });
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
 }
 
 export async function onRequestGet(context) {

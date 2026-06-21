@@ -1,7 +1,7 @@
 import { get_app_timezone, add_days_to_date_string, to_local_date_string } from '../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { parse_todo_input } from '../../_lib/todo_parser.mjs';
-import { create_todo, has_db, list_todos } from '../../_lib/todo_repository.mjs';
+import { create_todo, has_db, list_todos, normalize_entry_type } from '../../_lib/todo_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
 
@@ -20,6 +20,7 @@ function map_query_filters(url, context) {
 
   if (params.get('status')) filters.status = params.get('status');
   if (params.get('due_date')) filters.due_date = params.get('due_date');
+  if (params.get('entry_type')) filters.entry_type = params.get('entry_type');
   if (params.get('today') === '1' || params.get('today') === 'true') filters.due_date = today;
   if (params.get('tomorrow') === '1' || params.get('tomorrow') === 'true') {
     filters.due_date = add_days_to_date_string(today, 1);
@@ -50,6 +51,13 @@ export async function onRequestPost(context) {
   const title = clean_optional_text(body.title || body.name || parsed?.title);
   if (!title) return error_response('Title is required.', 400);
 
+  let entry_type;
+  try {
+    entry_type = normalize_entry_type(body.entry_type ?? body.type ?? parsed?.entry_type ?? 'todo');
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
+
   const created_at = new Date().toISOString();
   const todo = {
     id: crypto.randomUUID(),
@@ -75,9 +83,14 @@ export async function onRequestPost(context) {
     time_abstraction_name: clean_optional_text(body.time_abstraction_name ?? parsed?.time_abstraction_name) ?? null,
     due_start_time: clean_optional_text(body.due_start_time ?? parsed?.due_start_time) ?? null,
     due_duration_minutes: body.due_duration_minutes ?? parsed?.due_duration_minutes ?? null,
+    entry_type,
     tags: body.tags ?? body.tag_names ?? parsed?.tags,
   };
 
-  const created = await create_todo(context.env.DB, todo);
-  return json_response({ success: true, data: created, error: null }, { status: 201 });
+  try {
+    const created = await create_todo(context.env.DB, todo);
+    return json_response({ success: true, data: created, error: null }, { status: 201 });
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
 }

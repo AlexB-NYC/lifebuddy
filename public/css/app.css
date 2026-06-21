@@ -357,7 +357,8 @@ select { appearance: none; }
 .todo-tag:hover .todo-tag__remove, .todo-tag:focus-within .todo-tag__remove { display: grid; place-items: center; }
 .todo-add-tag { border: 0; background: transparent; color: var(--color-accent); padding: .18rem 0; font: inherit; font-size: .82rem; font-style: italic; text-decoration: underline; cursor: pointer; }
 .todo-add-tag-input { width: 9rem; max-width: 55vw; padding: .28rem .45rem; font-size: .82rem; }
-.todo-actions { display: flex; gap: .4rem; }
+.todo-actions { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.todo-type-toggle { font-size: .82rem; }
 .btn-subtle { background: transparent; color: var(--color-muted); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: .35rem .5rem; cursor: pointer; }
 .btn-danger { border-color: rgba(251,113,133,.45); color: #fecdd3; }
 .todo-states, .form-message { min-height: 1.2rem; color: var(--color-muted); font-size: .9rem; }
@@ -464,6 +465,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-line__time { display: block; white-space: nowrap; }
 .calendar-line__label { min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--todo { color: #dbeafe; }
+.calendar-line--event { color: #c7d2fe; }
 .calendar-line--work { color: #bbf7d0; }
 .calendar-line--workout { color: #fde68a; }
 .calendar-line--completed { color: var(--color-muted); text-decoration: line-through; }
@@ -471,6 +473,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-line--transport { color: #bfdbfe; }
 .calendar-line--more { color: var(--color-muted); font-style: italic; }
 :root[data-theme="light"] .calendar-line--todo { color: #1e3a8a; }
+:root[data-theme="light"] .calendar-line--event { color: #3730a3; }
 :root[data-theme="light"] .calendar-line--work { color: #166534; }
 :root[data-theme="light"] .calendar-line--workout { color: #92400e; }
 :root[data-theme="light"] .calendar-line--lodging { color: #854d0e; }

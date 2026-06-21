@@ -10,6 +10,7 @@ import { find_time_zone_suffix } from './timezone_lookup.mjs';
 import { BUILTIN_TIME_ABSTRACTIONS, normalize_time_abstraction_alias } from './time_abstractions_repository.mjs';
 
 const PREFIX_PATTERNS = [
+  /^please\s+remind me to\s+/i,
   /^remind me to\s+/i,
   /^reminder to\s+/i,
   /^i need to\s+/i,
@@ -17,6 +18,7 @@ const PREFIX_PATTERNS = [
   /^add todo\s+/i,
   /^todo\s+/i,
   /^don['’]t forget to\s+/i,
+  /^dont forget to\s+/i,
   /^remember to\s+/i,
   /^make sure i\s+/i,
   /^make sure to\s+/i,
@@ -31,6 +33,24 @@ const PREFIX_PATTERNS = [
   /^create\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)?\s*/i,
   /^put\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
   /^set up\s+(?:an?\s+|the\s+)(?=call|meeting|appointment|reminder|todo|to-do|task)/i,
+];
+
+const TODO_INTENT_PATTERNS = [
+  /^please\s+remind me to\s+/i,
+  /^remind me to\s+/i,
+  /^reminder to\s+/i,
+  /^i need to\s+/i,
+  /^need to\s+/i,
+  /^don['’]?t forget to\s+/i,
+  /^dont forget to\s+/i,
+  /^remember to\s+/i,
+  /^make sure to\s+/i,
+  /^make sure i\s+/i,
+  /^add todo\s+/i,
+  /^todo\s+/i,
+  /^add\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^create\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^put\s+(?:an?\s+|the\s+)?(?:todo|to-do|task)\s+/i,
 ];
 
 const TIME_LABELS = ['morning', 'afternoon', 'evening', 'tonight'];
@@ -89,6 +109,11 @@ function strip_prefix(input) {
     if (next === before) break;
   }
   return next;
+}
+
+export function classify_entry_type(input) {
+  const text = clean_spaces(input);
+  return TODO_INTENT_PATTERNS.some((pattern) => pattern.test(text)) ? 'todo' : 'event';
 }
 
 function cleanup_tag_fragment(input) {
@@ -733,6 +758,7 @@ export function parse_todo_input(input, options = {}) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const now = options.now || new Date();
   const original = clean_spaces(input);
+  const entry_type = classify_entry_type(original);
   const without_prefix = strip_prefix(original);
   const tag_info = extract_for_tag(without_prefix);
   const todo_text = tag_info.text;
@@ -758,6 +784,7 @@ export function parse_todo_input(input, options = {}) {
 
   return {
     title,
+    entry_type,
     notes: null,
     due_date: time_info?.due_date || abstraction_info?.due_date || date_info.due_date || to_local_date_string(now, timezone),
     due_time: time_info?.due_time || abstraction_info?.due_time || null,

@@ -27,7 +27,7 @@ export function create_todo_store() {
 
 export function visible_todo_items(store) {
   if (store.show_completed) return store.items;
-  return store.items.filter((_todo) => !_todo.completed);
+  return store.items.filter((_todo) => _todo.entry_type === 'event' || !_todo.completed);
 }
 
 function set_status(message) { document.getElementById('todo-status').textContent = message || ''; }
@@ -39,6 +39,7 @@ function countdown_todo_from_element(element) {
     due_date: element.dataset.countdownDueDate || null,
     due_start_time: element.dataset.countdownDueStartTime || null,
     due_duration_minutes: element.dataset.countdownDueDurationMinutes || null,
+    entry_type: element.dataset.countdownEntryType || null,
   };
 }
 
@@ -61,7 +62,7 @@ function start_countdown_updates() {
 }
 
 function todo_meta_tags(todo_item) {
-  const _tags = [];
+  const _tags = [todo_item.entry_type === 'event' ? 'Event' : 'To-Do'];
   if (todo_item.project) _tags.push(`Project: ${todo_item.project}`);
   const _do_label = format_datetime(todo_item.do_at);
   const _due_label = format_todo_due_label(todo_item);
@@ -158,7 +159,7 @@ function render_empty_state(show_completed) {
   const _list = document.getElementById('todo-list');
   const _item = document.createElement('li');
   _item.className = 'todo-item';
-  _item.textContent = show_completed ? 'No to-dos found. Add one above to get started.' : 'No active to-dos. Add one above to get started.';
+  _item.textContent = show_completed ? 'No entries found. Add one above to get started.' : 'No active To-Dos or events. Add one above to get started.';
   _list.appendChild(_item);
 }
 
@@ -185,20 +186,41 @@ export function render_todos(store, on_after_change) {
       if (todo_item.due_date) _countdown.dataset.countdownDueDate = todo_item.due_date;
       if (todo_item.due_start_time) _countdown.dataset.countdownDueStartTime = todo_item.due_start_time;
       if (todo_item.due_duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(todo_item.due_duration_minutes);
+      if (todo_item.entry_type) _countdown.dataset.countdownEntryType = todo_item.entry_type;
       _countdown.textContent = _countdown_label;
       _title_line.appendChild(_countdown);
     }
 
     const _actions = document.createElement('div'); _actions.className = 'todo-actions';
-    const _toggle = document.createElement('button'); _toggle.className = 'btn-subtle'; _toggle.textContent = todo_item.completed ? 'Mark active' : 'Complete';
-    _toggle.addEventListener('click', async () => {
-      set_status('Updating task...');
+    const _type_toggle = document.createElement('label');
+    _type_toggle.className = 'todo-toggle todo-type-toggle';
+    const _type_checkbox = document.createElement('input');
+    _type_checkbox.type = 'checkbox';
+    _type_checkbox.checked = todo_item.entry_type !== 'event';
+    _type_checkbox.setAttribute('aria-label', `Mark ${todo_item.name || todo_item.title} as To-Do`);
+    _type_checkbox.addEventListener('change', async () => {
+      set_status('Updating entry type...');
       try {
-        await todo_api.update(todo_item.id, { completed: todo_item.completed ? 0 : 1 });
+        await todo_api.update(todo_item.id, { entry_type: _type_checkbox.checked ? 'todo' : 'event' });
         await on_after_change();
-        set_status('Task updated.');
+        set_status('Entry type updated.');
       } catch (_error) { set_status(_error.message); }
     });
+    _type_toggle.append(_type_checkbox, document.createTextNode('To-Do'));
+    _actions.appendChild(_type_toggle);
+
+    if (todo_item.entry_type !== 'event') {
+      const _toggle = document.createElement('button'); _toggle.className = 'btn-subtle'; _toggle.textContent = todo_item.completed ? 'Mark active' : 'Complete';
+      _toggle.addEventListener('click', async () => {
+        set_status('Updating task...');
+        try {
+          await todo_api.update(todo_item.id, { completed: todo_item.completed ? 0 : 1 });
+          await on_after_change();
+          set_status('Task updated.');
+        } catch (_error) { set_status(_error.message); }
+      });
+      _actions.appendChild(_toggle);
+    }
 
     const _delete = document.createElement('button'); _delete.className = 'btn-subtle btn-danger'; _delete.textContent = 'Delete';
     _delete.addEventListener('click', async () => {
@@ -210,7 +232,7 @@ export function render_todos(store, on_after_change) {
       } catch (_error) { set_status(_error.message); }
     });
 
-    _actions.append(_toggle, _delete);
+    _actions.appendChild(_delete);
     _top.append(_title_line, _actions);
     _li.appendChild(_top);
 
@@ -281,18 +303,19 @@ export function wire_todo_controls(store, refresh_handler, render_handler = refr
     const _payload = {
       name: _name,
       description: String(_form_data.get('description') || '').trim() || null,
+      entry_type: _form_data.get('entry_type_todo') === 'on' ? 'todo' : 'event',
       do_at: to_iso_or_null(String(_form_data.get('do_at') || '')),
       due_at: to_iso_or_null(String(_form_data.get('due_at') || '')),
       project: String(_form_data.get('project') || '').trim() || null,
     };
 
-    set_form_message('Creating to-do...');
+    set_form_message('Creating entry...');
     try {
       await todo_api.create(_payload);
       _form.reset();
       await refresh_handler();
       _task_modal?.close();
-      set_status('Task created.');
+      set_status('Entry created.');
     } catch (_error) {
       set_form_message(_error.message);
     }
