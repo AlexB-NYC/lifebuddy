@@ -323,9 +323,17 @@ async function run_numbered_update(db, user_id, text, status, message = null) {
   const index = parse_number_arg(text);
   if (!index) return { text: status === 'done' ? 'Use done 1 to complete a Journal entry.' : 'Use delete 1 to cancel a Journal entry.' };
   const last_list = await journal_entries_from_last_list(db, user_id, message);
-  const entries = last_list.length ? last_list : await list_journal_entries(db, { user_id, status: 'open', kind: 'entry' });
+  const entries = last_list.length
+    ? last_list
+    : await list_journal_entries(db, {
+      user_id,
+      status: 'open',
+      kind: 'entry',
+      ...(status === 'done' ? { entry_type: 'todo' } : {}),
+    });
   const entry = entries[index - 1];
   if (!entry) return { text: `Journal entry ${index} was not found in the open list.` };
+  if (status === 'done' && entry.entry_type !== 'todo') return { text: 'Only To-Dos can be completed.' };
 
   const updated = await update_journal_entry(db, entry.id, {
     status,
@@ -343,6 +351,7 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
     id: crypto.randomUUID(),
     user_id,
     kind: parsed.kind || 'entry',
+    entry_type: parsed.entry_type || 'event',
     title: parsed.title,
     body: parsed.body ?? parsed.notes ?? null,
     status: 'open',
@@ -369,7 +378,8 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
 
 function format_journal_created(entry) {
   if (entry.kind === 'note') return `Added note: ${entry.title}`;
-  return `Added entry: ${entry.title}${format_entry_when(entry)}`;
+  const label = entry.entry_type === 'todo' ? 'To-Do' : 'event';
+  return `Added ${label}: ${entry.title}${format_entry_when(entry)}`;
 }
 
 async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {

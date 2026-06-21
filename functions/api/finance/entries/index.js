@@ -1,8 +1,11 @@
 import { get_app_timezone, to_local_date_string } from '../../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
-import { has_db } from '../../../_lib/todo_repository.mjs';
 import { create_reconciliation_entry, create_simple_finance_entry, is_finance_date, list_finance_entries } from '../../../_lib/finance_repository.mjs';
 import { current_user_id } from '../../../_lib/auth_repository.mjs';
+
+function has_db(env = {}) {
+  return !!env.DB;
+}
 
 function default_date(env = {}) {
   return to_local_date_string(new Date(), get_app_timezone(env));

@@ -5,11 +5,19 @@ const JOURNAL_FIELDS = `
   id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
   duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
   start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
-  completed_at, migrated_from_todo_id
+  completed_at, migrated_from_todo_id, entry_type
 `;
+const ENTRY_TYPES = new Set(['event', 'todo']);
 
 export function has_db(env = {}) {
   return !!env.DB;
+}
+
+export function normalize_entry_type(value, entry = {}) {
+  const fallback = entry.migrated_from_todo_id ? 'todo' : 'event';
+  const next = String(value || fallback).trim().toLowerCase();
+  if (!ENTRY_TYPES.has(next)) throw new Error('Journal entry type must be event or todo.');
+  return entry.kind === 'note' ? 'event' : next;
 }
 
 export function normalize_journal_entry(row) {
@@ -22,6 +30,7 @@ export function normalize_journal_entry(row) {
     ...row,
     user_id: row.user_id || 'default',
     kind: row.kind || 'entry',
+    entry_type: normalize_entry_type(row.entry_type, row),
     title: row.title || '',
     body: row.body ?? row.notes ?? row.description ?? null,
     status,
@@ -59,14 +68,19 @@ function journal_sync_scope(...entries) {
 }
 
 export async function create_journal_entry(db, entry) {
+  const normalized_entry_type = normalize_entry_type(entry.entry_type, entry);
+  if ((entry.status || 'open') === 'done' && normalized_entry_type !== 'todo') {
+    throw new Error('Only To-Dos can be completed.');
+  }
+
   await db.prepare(`
     INSERT INTO journal_entries (
       id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
       duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
       start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
-      completed_at, migrated_from_todo_id
+      completed_at, migrated_from_todo_id, entry_type
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
   `).bind(
     entry.id,
     entry.user_id,
@@ -92,9 +106,10 @@ export async function create_journal_entry(db, entry) {
     entry.updated_at,
     entry.completed_at ?? null,
     entry.migrated_from_todo_id ?? null,
+    normalized_entry_type,
   ).run();
 
-  const created = normalize_journal_entry(entry);
+  const created = normalize_journal_entry({ ...entry, entry_type: normalized_entry_type });
   if (entry.tags !== undefined || entry.tag_names !== undefined) {
     created.tags = await set_entity_tags(db, created.user_id, 'journal_entry', created.id, entry.tags ?? entry.tag_names);
   }
@@ -160,6 +175,10 @@ export async function list_journal_entries(db, filters = {}) {
     clauses.push(`kind = ?${binds.length + 1}`);
     binds.push(filters.kind);
   }
+  if (filters.entry_type) {
+    clauses.push(`entry_type = ?${binds.length + 1}`);
+    binds.push(normalize_entry_type(filters.entry_type, { kind: filters.kind || 'entry' }));
+  }
   if (filters.entry_date) {
     clauses.push(`entry_date = ?${binds.length + 1}`);
     binds.push(filters.entry_date);
@@ -206,6 +225,14 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
   if (!current) return null;
 
   const next = normalize_journal_entry({ ...current, ...updates });
+  if (updates.entry_type !== undefined) next.entry_type = normalize_entry_type(updates.entry_type, next);
+  if (
+    Object.prototype.hasOwnProperty.call(updates, 'status')
+    && updates.status === 'done'
+    && next.entry_type !== 'todo'
+  ) {
+    throw new Error('Only To-Dos can be completed.');
+  }
   if (Object.prototype.hasOwnProperty.call(updates, 'status')) {
     next.completed = next.status === 'done' ? 1 : 0;
     if (next.status === 'done' && !next.completed_at) next.completed_at = new Date().toISOString();
@@ -219,7 +246,7 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
         start_time = ?8, end_time = ?9, duration_minutes = ?10, timezone = ?11,
         source = ?12, raw_input = ?13, source_timezone = ?14, source_time_text = ?15,
         start_at = ?16, end_at = ?17, time_abstraction_id = ?18, time_abstraction_name = ?19,
-        updated_at = ?20, completed_at = ?21, migrated_from_todo_id = ?22
+        updated_at = ?20, completed_at = ?21, migrated_from_todo_id = ?22, entry_type = ?23
     WHERE id = ?1
   `).bind(
     entry_id,
@@ -244,6 +271,7 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
     next.updated_at,
     next.completed_at ?? null,
     next.migrated_from_todo_id ?? null,
+    next.entry_type,
   ).run();
 
   if (updates.tags !== undefined || updates.tag_names !== undefined) {

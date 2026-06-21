@@ -38,7 +38,7 @@ export function set_journal_settings(store, settings = {}) {
 
 export function visible_journal_items(store) {
   if (store.show_completed) return store.items;
-  return store.items.filter((entry) => entry.kind === 'note' || entry.status !== 'done');
+  return store.items.filter((entry) => entry.kind === 'note' || entry.entry_type !== 'todo' || entry.status !== 'done');
 }
 
 function set_status(message) { document.getElementById('journal-status').textContent = message || ''; }
@@ -46,6 +46,7 @@ function set_form_message(message) { document.getElementById('journal-form-messa
 
 function entry_due_shape(entry = {}) {
   return {
+    entry_type: entry.entry_type || 'event',
     due_at: entry.start_at || null,
     due_date: entry.entry_date || null,
     due_time: entry.start_time || null,
@@ -59,6 +60,7 @@ function update_countdown_elements(now = new Date()) {
   document.querySelectorAll('.journal-countdown').forEach((_element) => {
     const _label = format_journal_time_remaining({
       due_at: _element.dataset.countdownDueAt || null,
+      entry_type: _element.dataset.countdownEntryType || 'event',
       due_date: _element.dataset.countdownDueDate || null,
       due_start_time: _element.dataset.countdownDueStartTime || null,
       due_duration_minutes: _element.dataset.countdownDueDurationMinutes || null,
@@ -80,7 +82,7 @@ function start_countdown_updates() {
 
 function journal_meta_tags(entry) {
   const _tags = [];
-  _tags.push(entry.kind === 'note' ? 'Note' : 'Entry');
+  _tags.push(entry.kind === 'note' ? 'Note' : entry.entry_type === 'todo' ? 'To-Do' : 'Event');
   const _due_label = format_journal_entry_date_label(entry_due_shape(entry));
   if (_due_label) _tags.push(_due_label);
   return _tags;
@@ -211,6 +213,7 @@ function edit_journal_item(store, entry) {
   form.elements.start_time.value = entry.kind === 'note' ? '' : entry.start_time || '';
   form.elements.end_time.value = entry.kind === 'note' ? '' : entry.end_time || '';
   form.elements.duration_minutes.value = entry.kind === 'note' ? '' : entry.duration_minutes || '';
+  form.elements.entry_type_todo.checked = entry.kind === 'entry' && entry.entry_type === 'todo';
   form.elements.tags.value = (entry.tags || []).map((tag) => tag.name).join(', ');
   set_journal_form_mode('edit');
   set_form_message('');
@@ -225,7 +228,8 @@ export function render_journal(store, on_after_change) {
 
   _items.forEach((entry) => {
     const _li = document.createElement('li');
-    _li.className = `journal-item ${entry.status === 'done' ? 'journal-item--completed' : ''}`;
+    const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
+    _li.className = `journal-item ${_is_todo && entry.status === 'done' ? 'journal-item--completed' : ''}`;
 
     const _top = document.createElement('div'); _top.className = 'journal-item__top';
     const _title_line = document.createElement('div'); _title_line.className = 'journal-item__title-line';
@@ -237,6 +241,7 @@ export function render_journal(store, on_after_change) {
       const _countdown = document.createElement('span');
       _countdown.className = 'journal-countdown';
       if (entry.start_at) _countdown.dataset.countdownDueAt = entry.start_at;
+      _countdown.dataset.countdownEntryType = entry.entry_type || 'event';
       if (entry.entry_date) _countdown.dataset.countdownDueDate = entry.entry_date;
       if (entry.start_time) _countdown.dataset.countdownDueStartTime = entry.start_time;
       if (entry.duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(entry.duration_minutes);
@@ -245,7 +250,7 @@ export function render_journal(store, on_after_change) {
     }
 
     const _actions = document.createElement('div'); _actions.className = 'journal-actions';
-    if (entry.kind !== 'note') {
+    if (_is_todo) {
       const _toggle = document.createElement('button'); _toggle.className = 'btn-subtle'; _toggle.textContent = entry.status === 'done' ? 'Mark active' : 'Complete';
       _toggle.addEventListener('click', async () => {
         set_status('Updating Journal entry...');
@@ -358,6 +363,7 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
     const _start_time = String(_form_data.get('start_time') || '').trim();
     const _end_time = String(_form_data.get('end_time') || '').trim();
     const _duration = Number(_form_data.get('duration_minutes') || 0);
+    const _is_todo_payload = _form_data.get('entry_type_todo') === 'on';
     const _tags = String(_form_data.get('tags') || '')
       .split(',')
       .map((tag) => tag.trim())
@@ -366,7 +372,8 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
     const _payload = {
       title: _title,
       body: String(_form_data.get('body') || '').trim() || null,
-      kind: (_entry_date || _start_time || _end_time || _duration > 0) ? 'entry' : 'note',
+      kind: (_is_todo_payload || _entry_date || _start_time || _end_time || _duration > 0) ? 'entry' : 'note',
+      entry_type: _is_todo_payload ? 'todo' : 'event',
       entry_date: _entry_date || null,
       start_time: _start_time || null,
       end_time: _end_time || null,

@@ -359,7 +359,7 @@ export function whats_going_on_items(day = {}) {
     type: entry.kind === 'note' ? 'note' : 'journal',
     time: journal_sort_time(entry),
     label: journal_snippet(entry),
-    completed: entry.status === 'done',
+    completed: entry.entry_type === 'todo' && entry.status === 'done',
     order: activities.length + work_shifts.length + workouts.length + index,
   }));
   const type_order = { activity: 0, work: 1, workout: 2, journal: 3, note: 4 };
@@ -662,7 +662,7 @@ export function calendar_card_snippets(day = {}) {
       type: is_note ? 'note' : 'journal',
       item: hide_semantic_time ? { ...entry, start_time: null } : entry,
       label: entry.title || (is_note ? 'Note' : 'Journal entry'),
-      completed: entry.status === 'done',
+      completed: entry.entry_type === 'todo' && entry.status === 'done',
       order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,

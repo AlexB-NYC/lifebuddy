@@ -170,6 +170,82 @@ test('note edits are allowed by default and rejected when immutable setting is e
   assert.equal(rejected_body.error, 'Notes are immutable in settings.');
 });
 
+test('journal entry type can be created and toggled between event and To-Do', async () => {
+  const db = new FakeD1();
+  const create_response = await createJournalEntry({
+    request: json_request('https://example.com/api/journal', {
+      name: 'Need to call mom',
+      entry_type: 'todo',
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+  assert.equal(create_response.status, 201);
+  assert.equal(created.kind, 'entry');
+  assert.equal(created.entry_type, 'todo');
+
+  const event_response = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${created.id}`, { entry_type: 'event' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const event_body = await event_response.json();
+  assert.equal(event_response.status, 200);
+  assert.equal(event_body.data.entry_type, 'event');
+
+  const todo_response = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${created.id}`, { entry_type: 'todo' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const todo_body = await todo_response.json();
+  assert.equal(todo_response.status, 200);
+  assert.equal(todo_body.data.entry_type, 'todo');
+});
+
+test('journal API rejects invalid entry types and completing regular events', async () => {
+  const db = new FakeD1();
+  const invalid_create = await createJournalEntry({
+    request: json_request('https://example.com/api/journal', {
+      name: 'Dinner with Sam',
+      entry_type: 'task',
+    }),
+    env: env(db),
+  });
+  const invalid_create_body = await invalid_create.json();
+  assert.equal(invalid_create.status, 400);
+  assert.equal(invalid_create_body.error, 'Journal entry type must be event or todo.');
+
+  const create_response = await createJournalEntry({
+    request: json_request('https://example.com/api/journal', {
+      name: 'Dinner with Sam',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-06-20',
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+
+  const complete_event = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${created.id}`, { completed: true }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const complete_event_body = await complete_event.json();
+  assert.equal(complete_event.status, 400);
+  assert.equal(complete_event_body.error, 'Only To-Dos can be completed.');
+
+  const invalid_update = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${created.id}`, { entry_type: 'task' }),
+    params: { id: created.id },
+    env: env(db),
+  });
+  const invalid_update_body = await invalid_update.json();
+  assert.equal(invalid_update.status, 400);
+  assert.equal(invalid_update_body.error, 'Journal entry type must be event or todo.');
+});
+
 test('tags endpoint lists auto-created tags', async () => {
   const db = new FakeD1();
   await createJournalEntry({

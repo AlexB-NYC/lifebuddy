@@ -11,11 +11,13 @@ import { find_time_zone_suffix } from './timezone_lookup.mjs';
 import { BUILTIN_TIME_ABSTRACTIONS, normalize_time_abstraction_alias } from './time_abstractions_repository.mjs';
 
 const PREFIX_PATTERNS = [
+  /^please\s+remind me to\s+/i,
   /^remind me to\s+/i,
   /^reminder to\s+/i,
   /^i need to\s+/i,
   /^need to\s+/i,
-  /^don['’]t forget to\s+/i,
+  /^don['’]?t forget to\s+/i,
+  /^dont forget to\s+/i,
   /^remember to\s+/i,
   /^make sure i\s+/i,
   /^make sure to\s+/i,
@@ -30,6 +32,23 @@ const PREFIX_PATTERNS = [
   /^create\s+(?:an?\s+|the\s+)?(?:reminder|entry|note)?\s*/i,
   /^put\s+(?:an?\s+|the\s+)?(?:reminder|entry|note)\s+/i,
   /^set up\s+(?:an?\s+|the\s+)(?=call|meeting|appointment|reminder|entry|note)/i,
+];
+const TODO_INTENT_PATTERNS = [
+  /^please\s+remind me to\s+/i,
+  /^remind me to\s+/i,
+  /^reminder to\s+/i,
+  /^i need to\s+/i,
+  /^need to\s+/i,
+  /^don['’]?t forget to\s+/i,
+  /^dont forget to\s+/i,
+  /^remember to\s+/i,
+  /^make sure to\s+/i,
+  /^make sure i\s+/i,
+  /^add todo\s+/i,
+  /^todo\s+/i,
+  /^add\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^create\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^put\s+(?:an?\s+|the\s+)?(?:todo|to-do|task)\s+/i,
 ];
 const DEFAULT_ENTRY_ABSTRACTION = Object.freeze({
   id: 'default-morning',
@@ -109,6 +128,11 @@ function strip_prefix(input) {
 function has_action_prefix(input) {
   const text = clean_spaces(input);
   return PREFIX_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+export function classify_entry_type(input) {
+  const text = clean_spaces(input);
+  return TODO_INTENT_PATTERNS.some((pattern) => pattern.test(text)) ? 'todo' : 'event';
 }
 
 function number_value(text) {
@@ -912,6 +936,7 @@ export function parse_journal_input(input, options = {}) {
   const now = options.now || new Date();
   const original = clean_spaces(input);
   const action_prefix = has_action_prefix(original);
+  const entry_type = classify_entry_type(original);
   const without_prefix = strip_prefix(original);
   const range_info = extract_time_range(without_prefix);
   const duration_info = extract_duration(range_info?.text || without_prefix);
@@ -997,6 +1022,7 @@ export function parse_journal_input(input, options = {}) {
 
   return {
     kind,
+    entry_type: kind === 'entry' ? entry_type : 'event',
     title,
     body: kind === 'note' ? title : null,
     entry_date: resolved_due_date,

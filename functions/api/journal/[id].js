@@ -1,5 +1,5 @@
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { get_journal_entry, has_db, update_journal_entry } from '../../_lib/journal_repository.mjs';
+import { get_journal_entry, has_db, normalize_entry_type, update_journal_entry } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { load_user_settings } from '../../_lib/settings_repository.mjs';
 
@@ -14,6 +14,7 @@ function normalize_updates(body) {
   const updates = {};
   const field_map = {
     kind: 'kind',
+    entry_type: 'entry_type',
     title: 'title',
     name: 'title',
     body: 'body',
@@ -71,8 +72,23 @@ export async function onRequestPatch(context) {
   const updates = normalize_updates(body);
   if (!updates) return error_response('Title cannot be empty.', 400);
   if (updates.kind !== undefined && !['entry', 'note'].includes(updates.kind)) return error_response('Journal kind must be entry or note.', 400);
+  const effective = { ...current, ...updates };
+  if (updates.entry_type !== undefined) {
+    try {
+      updates.entry_type = normalize_entry_type(updates.entry_type, effective);
+      effective.entry_type = updates.entry_type;
+    } catch (error) {
+      return error_response(error.message, 400);
+    }
+  }
+  if (updates.status === 'done' && effective.entry_type !== 'todo') return error_response('Only To-Dos can be completed.', 400);
 
-  const updated = await update_journal_entry(context.env.DB, entry_id, updates, user_id);
+  let updated;
+  try {
+    updated = await update_journal_entry(context.env.DB, entry_id, updates, user_id);
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
   return json_response({ success: true, data: updated, error: null });
 }
 

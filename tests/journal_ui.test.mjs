@@ -35,12 +35,13 @@ test('journal store reads persisted show-completed preference', () => {
 
 test('visible journal items include completed entries only when enabled', () => {
   const items = [
-    { id: 'active', kind: 'entry', status: 'open' },
-    { id: 'done', kind: 'entry', status: 'done' },
+    { id: 'active', kind: 'entry', entry_type: 'todo', status: 'open' },
+    { id: 'done', kind: 'entry', entry_type: 'todo', status: 'done' },
+    { id: 'past-event', kind: 'entry', entry_type: 'event', status: 'done' },
   ];
 
-  assert.deepEqual(visible_journal_items({ items, show_completed: false }).map((entry) => entry.id), ['active']);
-  assert.deepEqual(visible_journal_items({ items, show_completed: true }).map((entry) => entry.id), ['active', 'done']);
+  assert.deepEqual(visible_journal_items({ items, show_completed: false }).map((entry) => entry.id), ['active', 'past-event']);
+  assert.deepEqual(visible_journal_items({ items, show_completed: true }).map((entry) => entry.id), ['active', 'done', 'past-event']);
 });
 
 function minutes_from_now(now, minutes) {
@@ -88,6 +89,7 @@ test('formats date-only and abstraction Journal labels without UTC day shifts', 
 
 test('uses abstraction end time as overdue threshold', () => {
   const lunch_entry = {
+    entry_type: 'todo',
     due_date: '2026-06-15',
     time_abstraction_name: 'lunch',
     due_start_time: '12:00',
@@ -97,4 +99,19 @@ test('uses abstraction end time as overdue threshold', () => {
   assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 11, 45)), '15 minutes');
   assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 12, 30)), 'Due now');
   assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 13, 14)), 'Overdue by 14 minutes');
+});
+
+test('regular events use elapsed labels instead of overdue labels', () => {
+  const now = new Date('2026-06-09T12:00:00.000Z');
+  const past_event = {
+    entry_type: 'event',
+    due_at: minutes_from_now(now, -14),
+  };
+  const future_event = {
+    entry_type: 'event',
+    due_at: minutes_from_now(now, 45),
+  };
+
+  assert.equal(format_journal_time_remaining(past_event, now), '14 minutes ago');
+  assert.equal(format_journal_time_remaining(future_event, now), '45 minutes');
 });

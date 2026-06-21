@@ -1,7 +1,7 @@
 import { get_app_timezone, add_days_to_date_string, to_local_date_string } from '../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { parse_journal_input } from '../../_lib/journal_parser.mjs';
-import { create_journal_entry, has_db, list_journal_entries } from '../../_lib/journal_repository.mjs';
+import { create_journal_entry, has_db, list_journal_entries, normalize_entry_type } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
 
@@ -20,6 +20,7 @@ function map_query_filters(url, context) {
 
   if (params.get('status')) filters.status = params.get('status');
   if (params.get('kind')) filters.kind = params.get('kind');
+  if (params.get('entry_type')) filters.entry_type = params.get('entry_type');
   if (params.get('entry_date')) filters.entry_date = params.get('entry_date');
   if (params.get('today') === '1' || params.get('today') === 'true') filters.entry_date = today;
   if (params.get('tomorrow') === '1' || params.get('tomorrow') === 'true') {
@@ -57,12 +58,14 @@ export async function onRequestPost(context) {
     || body.start_time
     || body.end_time
     || body.duration_minutes
+    || body.entry_type === 'todo'
     || parsed?.kind === 'entry',
   );
   const entry = {
     id: crypto.randomUUID(),
     user_id: current_user_id(context),
     kind: clean_optional_text(body.kind ?? parsed?.kind) || (has_entry_time ? 'entry' : 'note'),
+    entry_type: clean_optional_text(body.entry_type ?? parsed?.entry_type) || 'event',
     title,
     body: clean_optional_text(body.body ?? body.notes ?? body.description ?? parsed?.body ?? parsed?.notes) ?? null,
     status: clean_optional_text(body.status) || 'open',
@@ -87,7 +90,18 @@ export async function onRequestPost(context) {
   };
 
   if (!['entry', 'note'].includes(entry.kind)) return error_response('Journal kind must be entry or note.', 400);
+  try {
+    entry.entry_type = normalize_entry_type(entry.entry_type, entry);
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
+  if (entry.status === 'done' && entry.entry_type !== 'todo') return error_response('Only To-Dos can be completed.', 400);
 
-  const created = await create_journal_entry(context.env.DB, entry);
+  let created;
+  try {
+    created = await create_journal_entry(context.env.DB, entry);
+  } catch (error) {
+    return error_response(error.message, 400);
+  }
   return json_response({ success: true, data: created, error: null }, { status: 201 });
 }

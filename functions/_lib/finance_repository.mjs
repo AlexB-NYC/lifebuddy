@@ -81,6 +81,16 @@ export function parse_money_to_cents(value) {
   return Number(amount);
 }
 
+function parse_signed_money_to_cents(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  const input = String(value ?? '').trim();
+  if (!input) throw new Error('Amount is required.');
+  const sign = input.startsWith('-') ? -1 : 1;
+  const normalized = input.replace(/^[+-]/, '').replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Amount must be a valid currency value.');
+  return sign * parse_money_to_cents(normalized);
+}
+
 function parse_balance_to_cents(value) {
   if (value === undefined || value === null || value === '') return 0;
   const input = String(value).trim();
@@ -280,6 +290,12 @@ async function ensure_non_bank_system_accounts(db, user_id = 'default', now = ne
     {
       id: system_account_id(user_id, 'opening-balances-equity'),
       name: 'Opening Balances Equity',
+      account_type: 'equity',
+      is_system: 1,
+    },
+    {
+      id: system_account_id(user_id, 'reconciliation-adjustments'),
+      name: 'Reconciliation Adjustments',
       account_type: 'equity',
       is_system: 1,
     },
@@ -695,6 +711,70 @@ export async function create_simple_finance_entry(db, {
   }, now);
 }
 
+export async function create_reconciliation_entry(db, {
+  user_id,
+  amount_cents,
+  amount,
+  entry_date,
+  description = 'Reconciliation',
+  bank_account_id,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const parsed_amount = amount_cents !== undefined && amount_cents !== null
+    ? parse_signed_money_to_cents(amount_cents)
+    : parse_signed_money_to_cents(amount);
+  if (parsed_amount === 0) throw new Error('Reconciliation amount cannot be zero.');
+  if (Math.abs(parsed_amount) > MAX_MONEY_CENTS) throw new Error('Amount is out of range.');
+
+  await ensure_finance_system_accounts(db, user_id, now);
+  const bank = bank_account_id
+    ? await get_finance_account(db, user_id, bank_account_id)
+    : await get_default_bank_account(db, user_id);
+  if (!bank || !bank.is_bank_account || bank.is_archived) throw new Error('A valid bank account is required.');
+
+  const timestamp = now_iso(now);
+  const offset = {
+    id: system_account_id(user_id, 'reconciliation-adjustments'),
+    user_id,
+    name: 'Reconciliation Adjustments',
+    account_type: 'equity',
+    currency: bank.currency || 'USD',
+    initial_balance_cents: 0,
+    is_bank_account: 0,
+    is_default_bank_account: 0,
+    is_system: 1,
+    is_archived: 0,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+  await insert_account(db, offset);
+
+  const cents = Math.abs(parsed_amount);
+  const lines = parsed_amount > 0
+    ? [
+      { account_id: bank.id, debit_cents: cents, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: cents },
+    ]
+    : [
+      { account_id: offset.id, debit_cents: cents, credit_cents: 0 },
+      { account_id: bank.id, debit_cents: 0, credit_cents: cents },
+    ];
+
+  return create_journal_entry(db, {
+    user_id,
+    entry_date,
+    description: clean_text(description) || 'Reconciliation',
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines,
+  }, now);
+}
+
 async function list_journal_lines_for_entries(db, entry_ids) {
   if (!entry_ids.length) return new Map();
   const placeholders = entry_ids.map((_, index) => `?${index + 1}`).join(', ');
@@ -734,8 +814,13 @@ function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
   let entry_kind = 'journal';
   let amount_cents = normalized_lines.reduce((sum, line) => sum + line.debit_cents, 0);
   if (bank_line) {
-    entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
-    amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+    if (entry.description === 'Reconciliation') {
+      entry_kind = 'reconciliation';
+      amount_cents = bank_line.debit_cents - bank_line.credit_cents;
+    } else {
+      entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
+      amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+    }
   }
 
   return {

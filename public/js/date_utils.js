@@ -131,9 +131,25 @@ export function format_time_remaining(iso_value, now = new Date()) {
   return _diff_ms < 0 ? `Overdue by ${_duration}` : _duration;
 }
 
+function format_time_until_or_ago(iso_value, now = new Date()) {
+  if (!iso_value) return null;
+  const _date = new Date(iso_value);
+  const _now = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(_date.getTime()) || Number.isNaN(_now.getTime())) return null;
+
+  const _diff_ms = _date.getTime() - _now.getTime();
+  const _abs_ms = Math.abs(_diff_ms);
+  if (_abs_ms < 60000) return 'Due now';
+
+  const _minutes = Math.floor(_abs_ms / 60000);
+  const _duration = format_duration_parts(_minutes);
+  return _diff_ms < 0 ? `${_duration} ago` : _duration;
+}
+
 export function format_journal_time_remaining(entry = {}, now = new Date()) {
+  const is_event = entry.entry_type !== 'todo';
   const window = journal_window(entry);
-  if (!window) return format_time_remaining(entry.due_at, now);
+  if (!window) return is_event ? format_time_until_or_ago(entry.due_at, now) : format_time_remaining(entry.due_at, now);
   const _now = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(_now.getTime())) return null;
 
@@ -144,5 +160,6 @@ export function format_journal_time_remaining(entry = {}, now = new Date()) {
   if (_now.getTime() <= window.end.getTime()) return 'Due now';
 
   const _minutes = Math.max(1, Math.floor((_now.getTime() - window.end.getTime()) / 60000));
-  return `Overdue by ${format_duration_parts(_minutes)}`;
+  const duration = format_duration_parts(_minutes);
+  return is_event ? `${duration} ago` : `Overdue by ${duration}`;
 }

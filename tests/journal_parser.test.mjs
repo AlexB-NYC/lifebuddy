@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parse_journal_input } from '../functions/_lib/journal_parser.mjs';
+import { classify_entry_type, parse_journal_input } from '../functions/_lib/journal_parser.mjs';
 
 const now = new Date('2026-06-07T12:00:00Z');
 const options = { timezone: 'America/Los_Angeles', now };
@@ -11,6 +11,34 @@ test('strips common Journal entry prefixes', () => {
   assert.equal(parse_journal_input('remind me to pay rent Friday', options).title, 'pay rent');
   assert.equal(parse_journal_input('I need to call the dentist', options).title, 'call the dentist');
   assert.equal(parse_journal_input('add entry clean the truck', options).title, 'clean the truck');
+});
+
+test('classifies To-Do intent phrases separately from regular events', () => {
+  const todo_inputs = [
+    'Need to submit taxes by Friday at 5pm',
+    'I need to call mom tomorrow',
+    'Remind me to take out trash tonight',
+    'Reminder to check the oven in 20 minutes',
+    "Don't forget to send the invoice by 9am tomorrow",
+  ];
+  for (const input of todo_inputs) {
+    const parsed = parse_journal_input(input, options);
+    assert.equal(classify_entry_type(input), 'todo', input);
+    assert.equal(parsed.kind, 'entry', input);
+    assert.equal(parsed.entry_type, 'todo', input);
+  }
+
+  const event_inputs = [
+    'Dentist Tuesday at 2pm',
+    'Dinner with Sam Friday at 7pm',
+    'Flight to Denver Saturday 9am',
+  ];
+  for (const input of event_inputs) {
+    const parsed = parse_journal_input(input, options);
+    assert.equal(classify_entry_type(input), 'event', input);
+    assert.equal(parsed.kind, 'entry', input);
+    assert.equal(parsed.entry_type, 'event', input);
+  }
 });
 
 test('extracts tomorrow and time labels', () => {

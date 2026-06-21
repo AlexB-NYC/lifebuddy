@@ -85,10 +85,11 @@ test('creates Journal entry from natural language', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({ db, env, message: api_message('remind me to pay rent Friday'), now });
 
-  assert.equal(response.text, 'Added entry: pay rent (2026-06-12)');
+  assert.equal(response.text, 'Added To-Do: pay rent (2026-06-12)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].title, 'pay rent');
+  assert.equal(entries[0].entry_type, 'todo');
   assert.equal(entries[0].entry_date, '2026-06-12');
 });
 
@@ -112,7 +113,7 @@ test('creates Journal entry with converted explicit timezone time', async () => 
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: call with Ex Machina (2026-06-08 11:00)');
+  assert.equal(response.text, 'Added event: call with Ex Machina (2026-06-08 11:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'call with Ex Machina');
   assert.equal(entries[0].entry_date, '2026-06-08');
@@ -129,7 +130,7 @@ test('creates Journal entry tags from project phrase', async () => {
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: finish deck (2026-06-11 10:00)');
+  assert.equal(response.text, 'Added event: finish deck (2026-06-11 10:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'finish deck');
   assert.equal(entries[0].start_time, '10:00');
@@ -145,7 +146,7 @@ test('creates Journal entry tags from final for phrase without project keyword',
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: GOAT executive team call (2026-06-08 07:00)');
+  assert.equal(response.text, 'Added event: GOAT executive team call (2026-06-08 07:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'GOAT executive team call');
   assert.equal(entries[0].start_time, '07:00');
@@ -161,7 +162,7 @@ test('creates multiple entry tags from comma-separated final for phrase', async 
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Run (2026-06-08 09:30)');
+  assert.equal(response.text, 'Added event: Run (2026-06-08 09:30)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'Run');
   assert.equal(entries[0].start_time, '09:30');
@@ -178,10 +179,11 @@ test('telegram by time tonight creates a timed Journal entry today', async () =>
     now: new Date('2026-06-18T18:00:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
+  assert.equal(response.text, 'Added To-Do: Generate List of Existing S3 Buckets (2026-06-18 21:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].title, 'Generate List of Existing S3 Buckets');
+  assert.equal(entries[0].entry_type, 'todo');
   assert.equal(entries[0].entry_date, '2026-06-18');
   assert.equal(entries[0].start_time, '21:00');
   assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
@@ -210,7 +212,7 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Call with Adam and Jay (2026-06-08 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-08 08:30)');
   assert.equal(db.pending_messages.size, 0);
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'Call with Adam and Jay');
@@ -315,7 +317,7 @@ test('telegram slash routing preserves workouts finance Journal and literal slas
     message: telegram_message('Need to finish report by 9pm tonight', 'slash-routing-entry'),
     now: new Date('2026-06-20T18:00:00.000Z'),
   });
-  assert.equal(entry.text, 'Added entry: finish report (2026-06-20 21:00)');
+  assert.equal(entry.text, 'Added To-Do: finish report (2026-06-20 21:00)');
 
   const literal_slash = await handle_incoming_message({
     db,
@@ -323,7 +325,7 @@ test('telegram slash routing preserves workouts finance Journal and literal slas
     message: telegram_message('Review https://example.com/test by 5pm', 'literal-slash-entry'),
     now,
   });
-  assert.equal(literal_slash.text, 'Added entry: Review https://example.com/test (2026-06-07 17:00)');
+  assert.equal(literal_slash.text, 'Added event: Review https://example.com/test (2026-06-07 17:00)');
 
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.deepEqual(entries.map((item) => item.title).sort(), [
@@ -357,7 +359,7 @@ test('linked telegram users can create, list, and complete Journal entries under
     message: telegram_message('Need to buy milk', 'linked-entry-create', external_user_id),
     now,
   });
-  assert.equal(created.text, 'Added entry: buy milk (2026-06-07 morning)');
+  assert.equal(created.text, 'Added To-Do: buy milk (2026-06-07 morning)');
 
   const entries = await list_journal_entries(db, { user_id: user.id, status: 'open' });
   assert.equal(entries.length, 1);
@@ -727,6 +729,7 @@ test('/list journal supports inclusive date ranges and keeps done numbering scop
     id: 'in-range',
     user_id: 'test-user',
     kind: 'entry',
+    entry_type: 'todo',
     title: 'in range task',
     body: null,
     status: 'open',
@@ -924,7 +927,7 @@ test('telegram natural morning phrase does not trigger AM/PM prompt', async () =
     now: new Date('2026-06-11T17:54:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Call with Adam and Jay (2026-06-13 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
   assert.equal(db.pending_messages.size, 0);
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'Call with Adam and Jay');
@@ -941,7 +944,7 @@ test('telegram semantic morning creates abstraction entry with matching local da
     now: new Date('2026-06-08T08:15:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: respond to Datamoon email (2026-06-09 morning)');
+  assert.equal(response.text, 'Added To-Do: respond to Datamoon email (2026-06-09 morning)');
   assert.equal(db.pending_messages.size, 0);
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'respond to Datamoon email');
@@ -973,7 +976,7 @@ test('telegram reply 1 creates AM entry and clears pending state', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_journal_entry(db, '1');
 
-  assert.equal(response.text, 'Added entry: call Bob (2026-06-11 09:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].start_time, '09:00');
   assert.equal(db.pending_messages.size, 0);
@@ -983,7 +986,7 @@ test('telegram reply 2 creates PM entry and clears pending state', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_journal_entry(db, '2');
 
-  assert.equal(response.text, 'Added entry: call Bob (2026-06-11 21:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].start_time, '21:00');
   assert.equal(db.pending_messages.size, 0);
@@ -993,7 +996,7 @@ test('telegram reply am creates AM by first character', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_journal_entry(db, 'am');
 
-  assert.equal(response.text, 'Added entry: call Bob (2026-06-11 09:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 09:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].start_time, '09:00');
 });
@@ -1002,7 +1005,7 @@ test('telegram reply pm creates PM by first character', async () => {
   const db = new FakeD1();
   const response = await create_pending_ambiguous_journal_entry(db, 'pm');
 
-  assert.equal(response.text, 'Added entry: call Bob (2026-06-11 21:00)');
+  assert.equal(response.text, 'Added event: call Bob (2026-06-11 21:00)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].start_time, '21:00');
 });
@@ -1130,7 +1133,7 @@ test('timezone then AM reply creates converted entry with clean title', async ()
     now: new Date('2026-06-11T17:56:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Call Adam (2026-06-13 05:30)');
+  assert.equal(response.text, 'Added event: Call Adam (2026-06-13 05:30)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].title, 'Call Adam');
@@ -1157,7 +1160,7 @@ test('AZ timezone prompts only for AM/PM and creates clean tagged entry after re
     now: new Date('2026-06-11T17:55:00.000Z'),
   });
 
-  assert.equal(response.text, 'Added entry: Call with Adam and Jay (2026-06-13 08:30)');
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-13 08:30)');
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
   assert.equal(entries[0].title, 'Call with Adam and Jay');
   assert.equal(entries[0].start_time, '08:30');
