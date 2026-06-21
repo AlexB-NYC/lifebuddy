@@ -1,10 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 4;
+export const CACHE_SCHEMA_VERSION = 5;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v4.meta',
-  todos: 'lifebuddy.cache.v4.todos',
-  calendar: 'lifebuddy.cache.v4.calendar',
-  finances: 'lifebuddy.cache.v4.finances',
-  work: 'lifebuddy.cache.v4.work',
+  meta: 'lifebuddy.cache.v5.meta',
+  journal: 'lifebuddy.cache.v5.journal',
+  calendar: 'lifebuddy.cache.v5.calendar',
+  finances: 'lifebuddy.cache.v5.finances',
+  work: 'lifebuddy.cache.v5.work',
 };
 
 function safe_parse(value) {
@@ -49,7 +49,7 @@ function empty_cache(meta = {}) {
       last_sync_at: meta.last_sync_at || null,
       latest_changed_at: meta.latest_changed_at || null,
     },
-    todos: { items: [] },
+    journal: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
     finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
@@ -63,14 +63,14 @@ function valid_range(range) {
 export function read_lifebuddy_cache(storage = globalThis.localStorage) {
   const meta = safe_parse(safe_get(storage, CACHE_KEYS.meta));
   if (!meta || meta.cache_schema_version !== CACHE_SCHEMA_VERSION) return null;
-  const todos = safe_parse(safe_get(storage, CACHE_KEYS.todos));
+  const journal = safe_parse(safe_get(storage, CACHE_KEYS.journal));
   const calendar = safe_parse(safe_get(storage, CACHE_KEYS.calendar));
   const finances = safe_parse(safe_get(storage, CACHE_KEYS.finances));
   const work = safe_parse(safe_get(storage, CACHE_KEYS.work));
-  if (!todos || !calendar || !finances || !work) return null;
+  if (!journal || !calendar || !finances || !work) return null;
   return {
     meta,
-    todos,
+    journal,
     calendar,
     finances,
     work,
@@ -88,14 +88,14 @@ export function write_lifebuddy_cache(cache, storage = globalThis.localStorage) 
       ...(cache.meta || {}),
       cache_schema_version: CACHE_SCHEMA_VERSION,
     },
-    todos: { ...defaults.todos, ...(cache.todos || {}) },
+    journal: { ...defaults.journal, ...(cache.journal || {}) },
     calendar: { ...defaults.calendar, ...(cache.calendar || {}) },
     finances: { ...defaults.finances, ...(cache.finances || {}) },
     work: { ...defaults.work, ...(cache.work || {}) },
   };
   const writes = [
     safe_set(storage, CACHE_KEYS.meta, JSON.stringify(normalized.meta)),
-    safe_set(storage, CACHE_KEYS.todos, JSON.stringify(normalized.todos || { items: [] })),
+    safe_set(storage, CACHE_KEYS.journal, JSON.stringify(normalized.journal || { items: [] })),
     safe_set(storage, CACHE_KEYS.calendar, JSON.stringify(normalized.calendar || empty_cache().calendar)),
     safe_set(storage, CACHE_KEYS.finances, JSON.stringify(normalized.finances || empty_cache().finances)),
     safe_set(storage, CACHE_KEYS.work, JSON.stringify(normalized.work || empty_cache().work)),
@@ -114,7 +114,7 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
     latest_changed_at: data?.latest_changed_at || null,
   });
   const snapshots = data?.snapshots || {};
-  cache.todos.items = snapshots.todos || [];
+  cache.journal.items = snapshots.journal || [];
   cache.calendar.days_by_date = Object.fromEntries((snapshots.calendar?.days || []).map((day) => [day.date, day]));
   cache.calendar.finance_balances_by_date = {};
   cache.calendar.loaded_months = calendar_loaded_months;
@@ -137,9 +137,9 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
   return cache;
 }
 
-export function cache_from_stores({ todo_store, calendar_store, finance_store, work_store, meta = {} }) {
+export function cache_from_stores({ journal_store, calendar_store, finance_store, work_store, meta = {} }) {
   const cache = empty_cache(meta);
-  cache.todos.items = todo_store?.items || [];
+  cache.journal.items = journal_store?.items || [];
   cache.calendar.days_by_date = Object.fromEntries(calendar_store?.day_data_by_date || []);
   cache.calendar.finance_balances_by_date = Object.fromEntries(calendar_store?.finance_balances_by_date || []);
   cache.calendar.loaded_months = [...(calendar_store?.loaded_months || [])];
@@ -194,7 +194,7 @@ function scope_modules(change) {
 
 export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
   const next = cache ? structuredClone(cache) : empty_cache();
-  const dirty = { todos: false, calendar: false, finances: false, work: false, full_resync: false };
+  const dirty = { journal: false, calendar: false, finances: false, work: false, full_resync: false };
   if (sync_meta.requires_full_resync) {
     dirty.full_resync = true;
     return { cache: next, dirty };
@@ -202,16 +202,16 @@ export function apply_sync_changes(cache, changes = [], sync_meta = {}) {
 
   for (const change of changes) {
     const modules = scope_modules(change);
-    if (modules.has('todos')) dirty.todos = true;
+    if (modules.has('journal')) dirty.journal = true;
     if (modules.has('calendar')) dirty.calendar = true;
     if (modules.has('finances')) dirty.finances = true;
     if (modules.has('work')) dirty.work = true;
 
-    if (change.entity_type === 'todo') {
+    if (change.entity_type === 'journal_entry') {
       if (change.operation === 'delete' || change.operation === 'archive') {
-        next.todos.items = remove_by_id(next.todos.items, change.entity_id);
+        next.journal.items = remove_by_id(next.journal.items, change.entity_id);
       } else if (change.record) {
-        next.todos.items = upsert_by_id(next.todos.items, change.record);
+        next.journal.items = upsert_by_id(next.journal.items, change.record);
       }
     } else if (change.entity_type === 'calendar_day' && change.record?.date) {
       next.calendar.days_by_date[change.record.date] = change.record;

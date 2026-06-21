@@ -37,11 +37,11 @@ export const auth_api = {
   telegram_link_code: () => request_json('/api/auth/telegram-link-code', { method: 'POST' }),
 };
 
-export const todo_api = {
-  list: () => request_json('/api/todos'),
-  create: (todo_data) => request_json('/api/todos', { method: 'POST', body: JSON.stringify(todo_data) }),
-  update: (id, updates) => request_json(`/api/todos/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
-  delete: (id) => request_json(`/api/todos/${id}`, { method: 'DELETE' }),
+export const journal_api = {
+  list: () => request_json('/api/journal'),
+  create: (entry_data) => request_json('/api/journal', { method: 'POST', body: JSON.stringify(entry_data) }),
+  update: (id, updates) => request_json(`/api/journal/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  delete: (id) => request_json(`/api/journal/${id}`, { method: 'DELETE' }),
 };
 
 export const calendar_api = {

@@ -7,7 +7,7 @@ import {
   is_valid_entry_kind,
 } from '../../_lib/calendar_validation.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function validate_time_field(body, field) {

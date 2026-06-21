@@ -1,20 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parse_todo_input } from '../functions/_lib/todo_parser.mjs';
+import { parse_journal_input } from '../functions/_lib/journal_parser.mjs';
 
 const now = new Date('2026-06-07T12:00:00Z');
 const options = { timezone: 'America/Los_Angeles', now };
 const alaska_now = new Date('2026-06-08T08:15:00.000Z');
 const alaska_options = { timezone: 'America/Anchorage', now: alaska_now };
 
-test('strips common todo prefixes', () => {
-  assert.equal(parse_todo_input('remind me to pay rent Friday', options).title, 'pay rent');
-  assert.equal(parse_todo_input('I need to call the dentist', options).title, 'call the dentist');
-  assert.equal(parse_todo_input('add todo clean the truck', options).title, 'clean the truck');
+test('strips common Journal entry prefixes', () => {
+  assert.equal(parse_journal_input('remind me to pay rent Friday', options).title, 'pay rent');
+  assert.equal(parse_journal_input('I need to call the dentist', options).title, 'call the dentist');
+  assert.equal(parse_journal_input('add entry clean the truck', options).title, 'clean the truck');
 });
 
 test('extracts tomorrow and time labels', () => {
-  const parsed = parse_todo_input('I need to call the dentist tomorrow morning', options);
+  const parsed = parse_journal_input('I need to call the dentist tomorrow morning', options);
   assert.equal(parsed.title, 'call the dentist');
   assert.equal(parsed.due_date, '2026-06-08');
   assert.equal(parsed.due_time, 'morning');
@@ -26,7 +26,7 @@ test('extracts tomorrow and time labels', () => {
 });
 
 test('parses configured time abstractions without AM/PM clarification', () => {
-  const parsed = parse_todo_input('Need to respond to Datamoon email tomorrow morning for GOAT', alaska_options);
+  const parsed = parse_journal_input('Need to respond to Datamoon email tomorrow morning for GOAT', alaska_options);
   assert.equal(parsed.title, 'respond to Datamoon email');
   assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time, 'morning');
@@ -36,7 +36,7 @@ test('parses configured time abstractions without AM/PM clarification', () => {
   assert.equal(parsed.needs_meridiem, false);
   assert.deepEqual(parsed.tags, ['GOAT']);
 
-  const lunch = parse_todo_input('Need to pack lunch tomorrow lunchtime', alaska_options);
+  const lunch = parse_journal_input('Need to pack lunch tomorrow lunchtime', alaska_options);
   assert.equal(lunch.title, 'pack lunch');
   assert.equal(lunch.due_date, '2026-06-09');
   assert.equal(lunch.due_time, 'lunch');
@@ -46,7 +46,7 @@ test('parses configured time abstractions without AM/PM clarification', () => {
 });
 
 test('custom time abstraction aliases are recognized for future parsing', () => {
-  const parsed = parse_todo_input('Review notes tomorrow travel time', {
+  const parsed = parse_journal_input('Review notes tomorrow travel time', {
     ...alaska_options,
     time_abstractions: [
       {
@@ -70,20 +70,20 @@ test('custom time abstraction aliases are recognized for future parsing', () => 
 });
 
 test('extracts upcoming weekday without awkward connector leftovers', () => {
-  const parsed = parse_todo_input('finish Iron Rooster changes by Monday', options);
+  const parsed = parse_journal_input('finish Iron Rooster changes by Monday', options);
   assert.equal(parsed.title, 'finish Iron Rooster changes');
   assert.equal(parsed.due_date, '2026-06-08');
 });
 
 test('extracts next weekday and afternoon label', () => {
-  const parsed = parse_todo_input("don't forget to text Sam next Tuesday afternoon", options);
+  const parsed = parse_journal_input("don't forget to text Sam next Tuesday afternoon", options);
   assert.equal(parsed.title, 'text Sam');
   assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time_label, 'afternoon');
 });
 
-test('handles no-date todos', () => {
-  const parsed = parse_todo_input('buy duct tape', options);
+test('handles no-date notes', () => {
+  const parsed = parse_journal_input('buy duct tape', options);
   assert.equal(parsed.title, 'buy duct tape');
   assert.equal(parsed.due_date, '2026-06-07');
   assert.equal(parsed.due_time_label, null);
@@ -98,7 +98,7 @@ test('parses tomorrow abbreviations and removes consumed tokens from titles', ()
   ];
 
   for (const [input, expected_title] of cases) {
-    const parsed = parse_todo_input(input, options);
+    const parsed = parse_journal_input(input, options);
     assert.equal(parsed.title, expected_title, input);
     assert.equal(parsed.due_date, '2026-06-08', input);
     assert.equal(parsed.due_time, null, input);
@@ -106,37 +106,37 @@ test('parses tomorrow abbreviations and removes consumed tokens from titles', ()
 });
 
 test('parses explicit dates without requiring explicit times', () => {
-  const month = parse_todo_input('buy trail snacks July 15', options);
+  const month = parse_journal_input('buy trail snacks July 15', options);
   assert.equal(month.title, 'buy trail snacks');
   assert.equal(month.due_date, '2026-07-15');
   assert.equal(month.due_time, null);
 
-  const numeric = parse_todo_input('renew tabs 7/15', options);
+  const numeric = parse_journal_input('renew tabs 7/15', options);
   assert.equal(numeric.title, 'renew tabs');
   assert.equal(numeric.due_date, '2026-07-15');
   assert.equal(numeric.due_time, null);
 });
 
 test('parses weekday abbreviations and keeps bare today weekday on today', () => {
-  const today = parse_todo_input('call Adam Sunday', options);
+  const today = parse_journal_input('call Adam Sunday', options);
   assert.equal(today.title, 'call Adam');
   assert.equal(today.due_date, '2026-06-07');
 
-  const abbreviation = parse_todo_input('buy groceries Tues', options);
+  const abbreviation = parse_journal_input('buy groceries Tues', options);
   assert.equal(abbreviation.title, 'buy groceries');
   assert.equal(abbreviation.due_date, '2026-06-09');
 
-  const alternate = parse_todo_input('wash truck Thurs', options);
+  const alternate = parse_journal_input('wash truck Thurs', options);
   assert.equal(alternate.title, 'wash truck');
   assert.equal(alternate.due_date, '2026-06-11');
 });
 
 test('parses next weekday strictly after today', () => {
-  const sunday_now = parse_todo_input('call Adam next Monday', options);
+  const sunday_now = parse_journal_input('call Adam next Monday', options);
   assert.equal(sunday_now.title, 'call Adam');
   assert.equal(sunday_now.due_date, '2026-06-08');
 
-  const monday_now = parse_todo_input('call Adam next Monday', {
+  const monday_now = parse_journal_input('call Adam next Monday', {
     timezone: 'America/Los_Angeles',
     now: new Date('2026-06-08T12:00:00Z'),
   });
@@ -145,7 +145,7 @@ test('parses next weekday strictly after today', () => {
 });
 
 test('extracts explicit local time and assumes today when still future', () => {
-  const parsed = parse_todo_input('Call ex machina at 11am', alaska_options);
+  const parsed = parse_journal_input('Call ex machina at 11am', alaska_options);
   assert.equal(parsed.title, 'Call ex machina');
   assert.equal(parsed.due_date, '2026-06-08');
   assert.equal(parsed.due_time, '11:00');
@@ -153,7 +153,7 @@ test('extracts explicit local time and assumes today when still future', () => {
 });
 
 test('extracts explicit tomorrow local time and cleans broad time label', () => {
-  const parsed = parse_todo_input('Call GOAT at 7am tomorrow morning', alaska_options);
+  const parsed = parse_journal_input('Call GOAT at 7am tomorrow morning', alaska_options);
   assert.equal(parsed.title, 'Call GOAT');
   assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time, '07:00');
@@ -161,7 +161,7 @@ test('extracts explicit tomorrow local time and cleans broad time label', () => 
 });
 
 test('cleans scheduling sentence and Alaska timezone phrase', () => {
-  const parsed = parse_todo_input('I have a call tomorrow with GOAT at 7am, Alaska time', alaska_options);
+  const parsed = parse_journal_input('I have a call tomorrow with GOAT at 7am, Alaska time', alaska_options);
   assert.equal(parsed.title, 'call with GOAT');
   assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time, '07:00');
@@ -169,7 +169,7 @@ test('cleans scheduling sentence and Alaska timezone phrase', () => {
 });
 
 test('converts NY time to app timezone', () => {
-  const parsed = parse_todo_input('I have a call with Ex Machina at 3pm NY time', alaska_options);
+  const parsed = parse_journal_input('I have a call with Ex Machina at 3pm NY time', alaska_options);
   assert.equal(parsed.title, 'call with Ex Machina');
   assert.equal(parsed.due_date, '2026-06-08');
   assert.equal(parsed.due_time, '11:00');
@@ -178,7 +178,7 @@ test('converts NY time to app timezone', () => {
 });
 
 test('deduplicates equivalent multiple time mentions without conflict warning', () => {
-  const parsed = parse_todo_input('I have a call with Ex Machina at 3pm NY time, 11am Alaska time', alaska_options);
+  const parsed = parse_journal_input('I have a call with Ex Machina at 3pm NY time, 11am Alaska time', alaska_options);
   assert.equal(parsed.title, 'call with Ex Machina');
   assert.equal(parsed.due_date, '2026-06-08');
   assert.equal(parsed.due_time, '11:00');
@@ -187,22 +187,22 @@ test('deduplicates equivalent multiple time mentions without conflict warning', 
 });
 
 test('interprets voice typo do at as due at', () => {
-  const parsed = parse_todo_input('Call ex machina do at 11am', alaska_options);
+  const parsed = parse_journal_input('Call ex machina do at 11am', alaska_options);
   assert.equal(parsed.title, 'Call ex machina');
   assert.equal(parsed.due_date, '2026-06-08');
   assert.equal(parsed.due_time, '11:00');
   assert.match(parsed.parser_warnings.join(' '), /do at/i);
 });
 
-test('preserves existing weekday todo behavior with explicit time', () => {
-  const parsed = parse_todo_input('remind me to pay rent Friday at 5pm', alaska_options);
+test('preserves weekday Journal entry behavior with explicit time', () => {
+  const parsed = parse_journal_input('remind me to pay rent Friday at 5pm', alaska_options);
   assert.equal(parsed.title, 'pay rent');
   assert.equal(parsed.due_date, '2026-06-12');
   assert.equal(parsed.due_time, '17:00');
 });
 
 test('assumes tomorrow when no-date time has passed today', () => {
-  const parsed = parse_todo_input('call Bob at 11am', {
+  const parsed = parse_journal_input('call Bob at 11am', {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-08T22:00:00.000Z'),
   });
@@ -212,14 +212,14 @@ test('assumes tomorrow when no-date time has passed today', () => {
 });
 
 test('extracts 24-hour time', () => {
-  const parsed = parse_todo_input('submit report tomorrow at 15:30', alaska_options);
+  const parsed = parse_journal_input('submit report tomorrow at 15:30', alaska_options);
   assert.equal(parsed.title, 'submit report');
   assert.equal(parsed.due_date, '2026-06-09');
   assert.equal(parsed.due_time, '15:30');
 });
 
 test('ambiguous time with implied today resolves to next occurrence in source timezone', () => {
-  const parsed = parse_todo_input('Call with Will at 4:30 New York time for ex machina', {
+  const parsed = parse_journal_input('Call with Will at 4:30 New York time for ex machina', {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-10T17:54:00.000Z'),
   });
@@ -233,7 +233,7 @@ test('ambiguous time with implied today resolves to next occurrence in source ti
 });
 
 test('ambiguous time with explicit today resolves to next occurrence', () => {
-  const parsed = parse_todo_input('call Bob today at 9', {
+  const parsed = parse_journal_input('call Bob today at 9', {
     timezone: 'America/Los_Angeles',
     now: new Date('2026-06-10T17:00:00.000Z'),
   });
@@ -245,7 +245,7 @@ test('ambiguous time with explicit today resolves to next occurrence', () => {
 });
 
 test('ambiguous time for a non-today date requests meridiem clarification', () => {
-  const parsed = parse_todo_input('call Bob tomorrow at 9', {
+  const parsed = parse_journal_input('call Bob tomorrow at 9', {
     timezone: 'America/Los_Angeles',
     now: new Date('2026-06-10T17:00:00.000Z'),
   });
@@ -259,14 +259,14 @@ test('ambiguous time for a non-today date requests meridiem clarification', () =
 });
 
 test('explicit meridiem and 24-hour times do not request clarification', () => {
-  const explicit = parse_todo_input('call Bob tomorrow at 4:30pm', {
+  const explicit = parse_journal_input('call Bob tomorrow at 4:30pm', {
     timezone: 'America/Los_Angeles',
     now: new Date('2026-06-10T17:00:00.000Z'),
   });
   assert.equal(explicit.due_time, '16:30');
   assert.equal(explicit.needs_meridiem, false);
 
-  const military = parse_todo_input('call Bob tomorrow at 16:30', {
+  const military = parse_journal_input('call Bob tomorrow at 16:30', {
     timezone: 'America/Los_Angeles',
     now: new Date('2026-06-10T17:00:00.000Z'),
   });
@@ -299,7 +299,7 @@ test('parses compact and spaced AM/PM marker variants', () => {
   ];
 
   for (const [input_time, expected_time] of cases) {
-    const parsed = parse_todo_input(`call Bob tomorrow at ${input_time}`, alaska_options);
+    const parsed = parse_journal_input(`call Bob tomorrow at ${input_time}`, alaska_options);
     assert.equal(parsed.title, 'call Bob', input_time);
     assert.equal(parsed.due_date, '2026-06-09', input_time);
     assert.equal(parsed.due_time, expected_time, input_time);
@@ -322,7 +322,7 @@ test('natural meridiem phrases resolve ambiguous 12-hour times', () => {
   ];
 
   for (const [input_time, expected_time] of cases) {
-    const parsed = parse_todo_input(`call Bob tomorrow at ${input_time}`, alaska_options);
+    const parsed = parse_journal_input(`call Bob tomorrow at ${input_time}`, alaska_options);
     assert.equal(parsed.title, 'call Bob', input_time);
     assert.equal(parsed.due_date, '2026-06-09', input_time);
     assert.equal(parsed.due_time, expected_time, input_time);
@@ -331,51 +331,51 @@ test('natural meridiem phrases resolve ambiguous 12-hour times', () => {
 });
 
 test('natural meridiem phrases are removed from titles', () => {
-  const morning = parse_todo_input('Call Adam at 9:30 in the morning on Saturday', alaska_options);
+  const morning = parse_journal_input('Call Adam at 9:30 in the morning on Saturday', alaska_options);
   assert.equal(morning.title, 'Call Adam');
   assert.equal(morning.due_date, '2026-06-13');
   assert.equal(morning.due_time, '09:30');
   assert.equal(morning.needs_meridiem, false);
 
-  const night = parse_todo_input('Call Adam at 9:30 at night for GOAT', alaska_options);
+  const night = parse_journal_input('Call Adam at 9:30 at night for GOAT', alaska_options);
   assert.equal(night.title, 'Call Adam');
   assert.equal(night.due_time, '21:30');
   assert.deepEqual(night.tags, ['GOAT']);
 });
 
 test('extracts noon and midnight', () => {
-  const lunch = parse_todo_input('lunch with Sam tomorrow at noon', alaska_options);
+  const lunch = parse_journal_input('lunch with Sam tomorrow at noon', alaska_options);
   assert.equal(lunch.title, 'lunch with Sam');
   assert.equal(lunch.due_date, '2026-06-09');
   assert.equal(lunch.due_time, '12:00');
 
-  const maintenance = parse_todo_input('server maintenance Friday at midnight', alaska_options);
+  const maintenance = parse_journal_input('server maintenance Friday at midnight', alaska_options);
   assert.equal(maintenance.title, 'server maintenance');
   assert.equal(maintenance.due_date, '2026-06-12');
   assert.equal(maintenance.due_time, '00:00');
 });
 
 test('extracts explicit month date', () => {
-  const parsed = parse_todo_input('file taxes June 12 at 5pm', alaska_options);
+  const parsed = parse_journal_input('file taxes June 12 at 5pm', alaska_options);
   assert.equal(parsed.title, 'file taxes');
   assert.equal(parsed.due_date, '2026-06-12');
   assert.equal(parsed.due_time, '17:00');
 });
 
 test('extracts numeric and ISO dates', () => {
-  const numeric = parse_todo_input('renew tabs 6/12 at 9am', alaska_options);
+  const numeric = parse_journal_input('renew tabs 6/12 at 9am', alaska_options);
   assert.equal(numeric.title, 'renew tabs');
   assert.equal(numeric.due_date, '2026-06-12');
   assert.equal(numeric.due_time, '09:00');
 
-  const iso = parse_todo_input('renew insurance 2026-06-12 at 15:00', alaska_options);
+  const iso = parse_journal_input('renew insurance 2026-06-12 at 15:00', alaska_options);
   assert.equal(iso.title, 'renew insurance');
   assert.equal(iso.due_date, '2026-06-12');
   assert.equal(iso.due_time, '15:00');
 });
 
 test('handles UTC conversion date rollover into app timezone', () => {
-  const parsed = parse_todo_input('standup Friday at 1am UTC', alaska_options);
+  const parsed = parse_journal_input('standup Friday at 1am UTC', alaska_options);
   assert.equal(parsed.title, 'standup');
   assert.equal(parsed.due_date, '2026-06-11');
   assert.equal(parsed.due_time, '17:00');
@@ -383,7 +383,7 @@ test('handles UTC conversion date rollover into app timezone', () => {
 });
 
 test('recognizes Arizona timezone phrases and cleans titles', () => {
-  const parsed = parse_todo_input('Call with Adam and Jay at 9:30 AZ time ON Saturday', {
+  const parsed = parse_journal_input('Call with Adam and Jay at 9:30 AZ time ON Saturday', {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-11T17:54:00.000Z'),
   });
@@ -394,42 +394,42 @@ test('recognizes Arizona timezone phrases and cleans titles', () => {
   assert.equal(parsed.needs_meridiem, true);
   assert.equal(parsed.needs_timezone, false);
 
-  const arizona = parse_todo_input('call Adam Saturday at 9:30am Arizona time', alaska_options);
+  const arizona = parse_journal_input('call Adam Saturday at 9:30am Arizona time', alaska_options);
   assert.equal(arizona.source_timezone, 'America/Phoenix');
   assert.equal(arizona.title, 'call Adam');
 
-  const phoenix = parse_todo_input('call Adam Saturday at 9:30am Phoenix time', alaska_options);
+  const phoenix = parse_journal_input('call Adam Saturday at 9:30am Phoenix time', alaska_options);
   assert.equal(phoenix.source_timezone, 'America/Phoenix');
   assert.equal(phoenix.title, 'call Adam');
 });
 
 test('compact AM/PM markers work with timezone suffixes and tags', () => {
-  const compact = parse_todo_input('Call with Adam and Jay at 9:30a Arizona time for GOAT', alaska_options);
+  const compact = parse_journal_input('Call with Adam and Jay at 9:30a Arizona time for GOAT', alaska_options);
   assert.equal(compact.title, 'Call with Adam and Jay');
   assert.equal(compact.due_time, '08:30');
   assert.equal(compact.source_timezone, 'America/Phoenix');
   assert.equal(compact.needs_meridiem, false);
   assert.deepEqual(compact.tags, ['GOAT']);
 
-  const spaced = parse_todo_input('Call with Adam and Jay at 9:30 a Arizona time for GOAT', alaska_options);
+  const spaced = parse_journal_input('Call with Adam and Jay at 9:30 a Arizona time for GOAT', alaska_options);
   assert.equal(spaced.title, 'Call with Adam and Jay');
   assert.equal(spaced.due_time, '08:30');
   assert.equal(spaced.source_timezone, 'America/Phoenix');
   assert.deepEqual(spaced.tags, ['GOAT']);
 
-  const standard = parse_todo_input('Call with Adam and Jay at 9:30 AM Arizona time for GOAT', alaska_options);
+  const standard = parse_journal_input('Call with Adam and Jay at 9:30 AM Arizona time for GOAT', alaska_options);
   assert.equal(standard.title, 'Call with Adam and Jay');
   assert.equal(standard.due_time, '08:30');
   assert.equal(standard.source_timezone, 'America/Phoenix');
   assert.deepEqual(standard.tags, ['GOAT']);
 
-  const natural = parse_todo_input('Call with Adam and Jay at 9:30 in the morning Arizona time for GOAT', alaska_options);
+  const natural = parse_journal_input('Call with Adam and Jay at 9:30 in the morning Arizona time for GOAT', alaska_options);
   assert.equal(natural.title, 'Call with Adam and Jay');
   assert.equal(natural.due_time, '08:30');
   assert.equal(natural.source_timezone, 'America/Phoenix');
   assert.deepEqual(natural.tags, ['GOAT']);
 
-  const pm = parse_todo_input('Call with Adam and Jay on Saturday at 9:30p AZ time for GOAT', alaska_options);
+  const pm = parse_journal_input('Call with Adam and Jay on Saturday at 9:30p AZ time for GOAT', alaska_options);
   assert.equal(pm.title, 'Call with Adam and Jay');
   assert.equal(pm.due_date, '2026-06-13');
   assert.equal(pm.due_time, '20:30');
@@ -442,7 +442,7 @@ test('preserves explicit time when tonight follows AM/PM due phrases', () => {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-18T18:00:00.000Z'),
   };
-  const tagged = parse_todo_input('Need to Generate List of Existing S3 Buckets for GOAT by 9pm tonight', tonight_options);
+  const tagged = parse_journal_input('Need to Generate List of Existing S3 Buckets for GOAT by 9pm tonight', tonight_options);
   assert.equal(tagged.title, 'Generate List of Existing S3 Buckets');
   assert.equal(tagged.due_date, '2026-06-18');
   assert.equal(tagged.due_time, '21:00');
@@ -458,7 +458,7 @@ test('preserves explicit time when tonight follows AM/PM due phrases', () => {
     ['Finish report by 9pm tomorrow', '21:00', '2026-06-19'],
   ];
   for (const [input, due_time, due_date] of cases) {
-    const parsed = parse_todo_input(input, tonight_options);
+    const parsed = parse_journal_input(input, tonight_options);
     assert.equal(parsed.title, 'Finish report', input);
     assert.equal(parsed.due_date, due_date, input);
     assert.equal(parsed.due_time, due_time, input);
@@ -467,43 +467,43 @@ test('preserves explicit time when tonight follows AM/PM due phrases', () => {
 });
 
 test('recognizes expanded city and country timezone phrases', () => {
-  const london = parse_todo_input('Meeting with client at 3pm London time tomorrow', alaska_options);
+  const london = parse_journal_input('Meeting with client at 3pm London time tomorrow', alaska_options);
   assert.equal(london.title, 'Meeting with client');
   assert.equal(london.source_timezone, 'Europe/London');
   assert.equal(london.due_time, '06:00');
 
-  const dubai = parse_todo_input('Call team tomorrow at 10am Dubai time', alaska_options);
+  const dubai = parse_journal_input('Call team tomorrow at 10am Dubai time', alaska_options);
   assert.equal(dubai.title, 'Call team');
   assert.equal(dubai.source_timezone, 'Asia/Dubai');
 
-  const tokyo = parse_todo_input('call Tokyo office tomorrow at 9am Tokyo time', alaska_options);
+  const tokyo = parse_journal_input('call Tokyo office tomorrow at 9am Tokyo time', alaska_options);
   assert.equal(tokyo.title, 'call Tokyo office');
   assert.equal(tokyo.source_timezone, 'Asia/Tokyo');
 
-  const uk = parse_todo_input('review launch at 2pm UK time tomorrow', alaska_options);
+  const uk = parse_journal_input('review launch at 2pm UK time tomorrow', alaska_options);
   assert.equal(uk.source_timezone, 'Europe/London');
   assert.equal(uk.title, 'review launch');
 });
 
 test('ambiguous region timezone phrases request timezone clarification', () => {
-  const us = parse_todo_input('Call Adam at 9:30 US time on Saturday', alaska_options);
+  const us = parse_journal_input('Call Adam at 9:30 US time on Saturday', alaska_options);
   assert.equal(us.title, 'Call Adam');
   assert.equal(us.needs_timezone, true);
   assert.equal(us.needs_meridiem, false);
   assert.equal(us.ambiguous_timezone.label, 'United States');
   assert.ok(us.ambiguous_timezone.options.some((option) => option.label === 'Eastern'));
 
-  const canada = parse_todo_input('call Adam at 9:30 Canada time', alaska_options);
+  const canada = parse_journal_input('call Adam at 9:30 Canada time', alaska_options);
   assert.equal(canada.needs_timezone, true);
   assert.equal(canada.ambiguous_timezone.label, 'Canada');
 
-  const australia = parse_todo_input('call Adam at 9:30 Australia time', alaska_options);
+  const australia = parse_journal_input('call Adam at 9:30 Australia time', alaska_options);
   assert.equal(australia.needs_timezone, true);
   assert.equal(australia.ambiguous_timezone.label, 'Australia');
 });
 
 test('timezone lookup supports date before comma-separated timezone suffix', () => {
-  const parsed = parse_todo_input('Call Adam 9:30 Saturday, AZ time', {
+  const parsed = parse_journal_input('Call Adam 9:30 Saturday, AZ time', {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-11T17:54:00.000Z'),
   });
@@ -514,7 +514,7 @@ test('timezone lookup supports date before comma-separated timezone suffix', () 
 });
 
 test('relative date is interpreted in explicit source timezone', () => {
-  const parsed = parse_todo_input('call Tokyo office today at 9am Tokyo time', {
+  const parsed = parse_journal_input('call Tokyo office today at 9am Tokyo time', {
     timezone: 'America/Anchorage',
     now: new Date('2026-06-12T16:00:00.000Z'),
   });
@@ -526,7 +526,7 @@ test('relative date is interpreted in explicit source timezone', () => {
 });
 
 test('extracts final for phrase as tag and preserves exact time parsing', () => {
-  const parsed = parse_todo_input('finish deck by 10 a.m. on Thursday for the ACME project', alaska_options);
+  const parsed = parse_journal_input('finish deck by 10 a.m. on Thursday for the ACME project', alaska_options);
   assert.equal(parsed.title, 'finish deck');
   assert.equal(parsed.due_date, '2026-06-11');
   assert.equal(parsed.due_time, '10:00');
@@ -534,67 +534,67 @@ test('extracts final for phrase as tag and preserves exact time parsing', () => 
 });
 
 test('extracts simple final for tag phrases', () => {
-  const workout = parse_todo_input('finish workout plan for personal fitness', alaska_options);
+  const workout = parse_journal_input('finish workout plan for personal fitness', alaska_options);
   assert.equal(workout.title, 'finish workout plan');
   assert.deepEqual(workout.tags, ['personal fitness']);
 
-  const mountaineering = parse_todo_input('prep gear list for mountaineering project', alaska_options);
+  const mountaineering = parse_journal_input('prep gear list for mountaineering project', alaska_options);
   assert.equal(mountaineering.title, 'prep gear list');
   assert.deepEqual(mountaineering.tags, ['mountaineering']);
 
-  const planning = parse_todo_input('draft notes for project planning', alaska_options);
+  const planning = parse_journal_input('draft notes for project planning', alaska_options);
   assert.equal(planning.title, 'draft notes');
   assert.deepEqual(planning.tags, ['project planning']);
 });
 
 test('extracts non-project final for phrases as tags', () => {
-  const parsed = parse_todo_input('call Bob for advice', alaska_options);
+  const parsed = parse_journal_input('call Bob for advice', alaska_options);
   assert.equal(parsed.title, 'call Bob');
   assert.deepEqual(parsed.tags, ['advice']);
 });
 
 test('uses final standalone for as tag delimiter', () => {
-  const parsed = parse_todo_input('GOAT executive team call at 7am for GOAT', alaska_options);
+  const parsed = parse_journal_input('GOAT executive team call at 7am for GOAT', alaska_options);
   assert.equal(parsed.title, 'GOAT executive team call');
   assert.equal(parsed.due_time, '07:00');
   assert.deepEqual(parsed.tags, ['GOAT']);
 });
 
 test('splits comma-separated final for tags', () => {
-  const spaced = parse_todo_input('Run at 9:30am for conditioning, running', alaska_options);
+  const spaced = parse_journal_input('Run at 9:30am for conditioning, running', alaska_options);
   assert.equal(spaced.title, 'Run');
   assert.equal(spaced.due_time, '09:30');
   assert.deepEqual(spaced.tags, ['conditioning', 'running']);
 
-  const compact = parse_todo_input('Run at 9:30am for conditioning,running', alaska_options);
+  const compact = parse_journal_input('Run at 9:30am for conditioning,running', alaska_options);
   assert.deepEqual(compact.tags, ['conditioning', 'running']);
 
-  const extra_spaces = parse_todo_input('Run at 9:30am for conditioning,   running', alaska_options);
+  const extra_spaces = parse_journal_input('Run at 9:30am for conditioning,   running', alaska_options);
   assert.deepEqual(extra_spaces.tags, ['conditioning', 'running']);
 
-  const trailing = parse_todo_input('Run at 9:30am for conditioning, running,', alaska_options);
+  const trailing = parse_journal_input('Run at 9:30am for conditioning, running,', alaska_options);
   assert.deepEqual(trailing.tags, ['conditioning', 'running']);
 });
 
 test('keeps single final for tag behavior', () => {
-  const parsed = parse_todo_input('Calisthenics at 10:30am for conditioning', alaska_options);
+  const parsed = parse_journal_input('Calisthenics at 10:30am for conditioning', alaska_options);
   assert.equal(parsed.title, 'Calisthenics');
   assert.equal(parsed.due_time, '10:30');
   assert.deepEqual(parsed.tags, ['conditioning']);
 });
 
 test('strips trailing project from each parsed tag', () => {
-  const parsed = parse_todo_input('prep gear for mountaineering project, conditioning', alaska_options);
+  const parsed = parse_journal_input('prep gear for mountaineering project, conditioning', alaska_options);
   assert.equal(parsed.title, 'prep gear');
   assert.deepEqual(parsed.tags, ['mountaineering', 'conditioning']);
 });
 
 test('does not match for inside other words', () => {
-  const forecast = parse_todo_input('forecast review tomorrow', alaska_options);
+  const forecast = parse_journal_input('forecast review tomorrow', alaska_options);
   assert.equal(forecast.title, 'forecast review');
   assert.deepEqual(forecast.tags, []);
 
-  const before = parse_todo_input('check notes before lunch', alaska_options);
+  const before = parse_journal_input('check notes before lunch', alaska_options);
   assert.equal(before.title, 'check notes before lunch');
   assert.deepEqual(before.tags, []);
 });

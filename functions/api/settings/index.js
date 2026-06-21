@@ -1,6 +1,6 @@
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { load_user_settings, save_user_settings } from '../../_lib/settings_repository.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 export async function onRequestGet(context) {

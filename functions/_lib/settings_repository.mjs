@@ -4,7 +4,11 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
     display_location: false,
+    display_notes: false,
     location_colors: Object.freeze([]),
+  }),
+  journal: Object.freeze({
+    notes_immutable: false,
   }),
 });
 
@@ -13,7 +17,9 @@ const SETTINGS_KEYS = Object.freeze({
   normal_day_color: 'calendar.normal_day_color',
   work_shift_color: 'calendar.work_shift_color',
   display_location: 'calendar.display_location',
+  display_notes: 'calendar.display_notes',
   location_colors: 'calendar.location_colors',
+  notes_immutable: 'journal.notes_immutable',
 });
 
 function now_iso(now = new Date()) {
@@ -27,7 +33,11 @@ function clone_default_settings() {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
       display_location: DEFAULT_USER_SETTINGS.calendar.display_location,
+      display_notes: DEFAULT_USER_SETTINGS.calendar.display_notes,
       location_colors: [],
+    },
+    journal: {
+      notes_immutable: DEFAULT_USER_SETTINGS.journal.notes_immutable,
     },
   };
 }
@@ -96,7 +106,17 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
         base.calendar?.display_location ?? DEFAULT_USER_SETTINGS.calendar.display_location,
         'Display location',
       ),
+      display_notes: normalize_boolean(
+        base.calendar?.display_notes ?? DEFAULT_USER_SETTINGS.calendar.display_notes,
+        'Display notes on calendar',
+      ),
       location_colors: normalize_location_color_rules(base.calendar?.location_colors || []),
+    },
+    journal: {
+      notes_immutable: normalize_boolean(
+        base.journal?.notes_immutable ?? DEFAULT_USER_SETTINGS.journal.notes_immutable,
+        'Make notes immutable',
+      ),
     },
   };
 
@@ -116,8 +136,16 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
   if (Object.prototype.hasOwnProperty.call(calendar, 'display_location')) {
     normalized.calendar.display_location = normalize_boolean(calendar.display_location, 'Display location');
   }
+  if (Object.prototype.hasOwnProperty.call(calendar, 'display_notes')) {
+    normalized.calendar.display_notes = normalize_boolean(calendar.display_notes, 'Display notes on calendar');
+  }
   if (Object.prototype.hasOwnProperty.call(calendar, 'location_colors')) {
     normalized.calendar.location_colors = normalize_location_color_rules(calendar.location_colors);
+  }
+
+  const journal = input.journal || {};
+  if (Object.prototype.hasOwnProperty.call(journal, 'notes_immutable')) {
+    normalized.journal.notes_immutable = normalize_boolean(journal.notes_immutable, 'Make notes immutable');
   }
 
   return normalized;
@@ -138,8 +166,14 @@ function rows_to_settings(rows = []) {
     if (row.setting_key === SETTINGS_KEYS.display_location) {
       settings.calendar.display_location = row.setting_value === 'true';
     }
+    if (row.setting_key === SETTINGS_KEYS.display_notes) {
+      settings.calendar.display_notes = row.setting_value === 'true';
+    }
     if (row.setting_key === SETTINGS_KEYS.location_colors) {
       settings.calendar.location_colors = parse_location_colors(row.setting_value);
+    }
+    if (row.setting_key === SETTINGS_KEYS.notes_immutable) {
+      settings.journal.notes_immutable = row.setting_value === 'true';
     }
   }
   return normalize_user_settings(settings, clone_default_settings());
@@ -151,7 +185,9 @@ function settings_rows(settings) {
     [SETTINGS_KEYS.normal_day_color, settings.calendar.normal_day_color],
     [SETTINGS_KEYS.work_shift_color, settings.calendar.work_shift_color],
     [SETTINGS_KEYS.display_location, String(settings.calendar.display_location)],
+    [SETTINGS_KEYS.display_notes, String(settings.calendar.display_notes)],
     [SETTINGS_KEYS.location_colors, JSON.stringify(settings.calendar.location_colors)],
+    [SETTINGS_KEYS.notes_immutable, String(settings.journal.notes_immutable)],
   ];
 }
 

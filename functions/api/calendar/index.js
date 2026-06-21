@@ -1,8 +1,9 @@
 import { compare_date_strings } from '../../_lib/date_utils.mjs';
 import { error_response, json_response } from '../../_lib/http.mjs';
 import { list_calendar_range } from '../../_lib/calendar_repository.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
+import { load_user_settings } from '../../_lib/settings_repository.mjs';
 
 function is_date_string(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
@@ -28,10 +29,13 @@ export async function onRequestGet(context) {
   if (compare_date_strings(start, end) > 0) return error_response('start must be before or equal to end.', 400);
   if (range_days(start, end) > 370) return error_response('Calendar range is too large.', 400);
 
+  const user_id = current_user_id(context);
+  const settings = await load_user_settings(context.env.DB, user_id);
   const days = await list_calendar_range(context.env.DB, {
-    user_id: current_user_id(context),
+    user_id,
     start_date: start,
     end_date: end,
+    include_notes_on_grid: Boolean(settings.calendar?.display_notes),
   });
 
   return json_response({

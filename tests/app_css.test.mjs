@@ -14,12 +14,12 @@ test('hidden UI elements cannot be overridden by component display rules', async
   assert.match(css, /\.finance-panel\s*\{\s*display:\s*grid;/);
 });
 
-test('calendar todo snippets do not use a visible todo prefix badge', async () => {
+test('calendar Journal snippets do not use a visible prefix badge', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
 
-  assert.doesNotMatch(css, /calendar-line--todo::before/);
-  assert.doesNotMatch(css, /calendar-detail-list__item--todo::before/);
-  assert.doesNotMatch(css, /content:\s*["']Todo["']/i);
+  assert.doesNotMatch(css, /calendar-line--journal::before/);
+  assert.doesNotMatch(css, /calendar-detail-list__item--journal::before/);
+  assert.doesNotMatch(css, /content:\s*["']Journal["']/i);
 });
 
 test('desktop calendar width and balance label stay readable', async () => {

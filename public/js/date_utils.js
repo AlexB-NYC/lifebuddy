@@ -55,32 +55,32 @@ function add_minutes(date, minutes) {
   return new Date(date.getTime() + (Number(minutes || 0) * 60000));
 }
 
-function todo_window(todo = {}) {
-  const time = parse_hhmm(todo.due_start_time);
-  const date = parse_date_only(todo.due_date);
-  const duration = Number(todo.due_duration_minutes || 0);
+function journal_window(entry = {}) {
+  const time = parse_hhmm(entry.due_start_time);
+  const date = parse_date_only(entry.due_date);
+  const duration = Number(entry.due_duration_minutes || 0);
   if (!time || !date || !Number.isFinite(duration) || duration < 1) return null;
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.hour, time.minute, 0, 0);
   return { start, end: add_minutes(start, duration) };
 }
 
-export function format_todo_due_label(todo = {}) {
-  if (todo.time_abstraction_name && todo.due_date) {
-    const date = format_date_only(todo.due_date) || todo.due_date;
-    const start = format_hhmm(todo.due_start_time);
-    const window = todo_window(todo);
+export function format_journal_entry_date_label(entry = {}) {
+  if (entry.time_abstraction_name && entry.due_date) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    const start = format_hhmm(entry.due_start_time);
+    const window = journal_window(entry);
     const end = window ? new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(window.end) : null;
     const window_label = start && end ? ` (${start}-${end})` : '';
-    return `${date}, ${todo.time_abstraction_name}${window_label}`;
+    return `${date}, ${entry.time_abstraction_name}${window_label}`;
   }
 
-  if (todo.due_at) return format_datetime(todo.due_at);
-  if (todo.due_date && todo.due_time) {
-    const date = format_date_only(todo.due_date) || todo.due_date;
-    const time = format_hhmm(todo.due_time) || todo.due_time;
+  if (entry.due_at) return format_datetime(entry.due_at);
+  if (entry.due_date && entry.due_time) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    const time = format_hhmm(entry.due_time) || entry.due_time;
     return `${date}, ${time}`;
   }
-  if (todo.due_date) return format_date_only(todo.due_date) || todo.due_date;
+  if (entry.due_date) return format_date_only(entry.due_date) || entry.due_date;
   return null;
 }
 
@@ -131,9 +131,9 @@ export function format_time_remaining(iso_value, now = new Date()) {
   return _diff_ms < 0 ? `Overdue by ${_duration}` : _duration;
 }
 
-export function format_todo_time_remaining(todo = {}, now = new Date()) {
-  const window = todo_window(todo);
-  if (!window) return format_time_remaining(todo.due_at, now);
+export function format_journal_time_remaining(entry = {}, now = new Date()) {
+  const window = journal_window(entry);
+  if (!window) return format_time_remaining(entry.due_at, now);
   const _now = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(_now.getTime())) return null;
 

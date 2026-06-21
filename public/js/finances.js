@@ -361,7 +361,7 @@ function render_recurring(store) {
     } else {
       occurrences.forEach((occurrence) => {
         const label = document.createElement('label');
-        label.className = 'finance-occurrence todo-toggle';
+        label.className = 'finance-occurrence app-toggle';
         label.innerHTML = `
           <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-finance-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
           <span>${escape_html(occurrence.date)}</span>

@@ -9,23 +9,23 @@ import {
   create_simple_finance_entry,
   format_cents_usd,
   list_finance_entries,
-  list_journal_entries,
+  list_journal_entries as list_finance_journal_entries,
   projected_balances,
 } from './finance_repository.mjs';
 import { schedule_fitness_workout } from './fitness_repository.mjs';
-import { apply_meridiem_to_parsed_todo, parse_todo_input } from './todo_parser.mjs';
+import { apply_meridiem_to_parsed_journal, parse_journal_input } from './journal_parser.mjs';
 import {
-  create_todo,
+  create_journal_entry,
   delete_pending_message,
-  get_todo,
+  get_journal_entry,
   get_pending_message,
   has_processed_message,
-  list_todos,
+  list_journal_entries,
   mark_processed_message,
   upsert_pending_message,
-  update_todo,
+  update_journal_entry,
   upsert_user_identity,
-} from './todo_repository.mjs';
+} from './journal_repository.mjs';
 import {
   format_time_zone_clarification,
   select_time_zone_option_reply,
@@ -43,11 +43,11 @@ import {
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
-const LIST_CHOICE_PROMPT = 'What would you like to list?\n1 - Todos\n2 - Expenses';
+const LIST_CHOICE_PROMPT = 'What would you like to list?\n1 - Journal\n2 - Expenses';
 const PENDING_AMBIGUOUS_MERIDIEM_KIND = 'ambiguous_meridiem';
 const PENDING_AMBIGUOUS_TIMEZONE_KIND = 'ambiguous_timezone';
 const PENDING_LIST_CHOICE_KIND = 'list_choice';
-const PENDING_LAST_TODO_LIST_KIND = 'last_todo_list';
+const PENDING_LAST_JOURNAL_LIST_KIND = 'last_journal_list';
 const PENDING_WORKOUT_LIST_KIND = 'workout_schedule_list';
 const PENDING_WORKOUT_TIME_KIND = 'workout_schedule_time';
 const PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND = 'workout_schedule_ambiguous_meridiem';
@@ -74,12 +74,15 @@ export function is_authorized_message(message, env = {}) {
 
 function help_text() {
   return [
-    'Lifebuddy turns your messages into todos.',
+    'Lifebuddy turns your messages into Journal entries and notes.',
     '',
     'Examples:',
-    '- remind me to pay rent Friday',
-    '- call the dentist tomorrow morning',
-    '- /list todos',
+    '- Need to call Mom',
+    '- Saw an eagle near the trailhead',
+    '- Meeting Friday from 2pm to 3pm for work',
+    '- Run for 90 minutes for fitness',
+    '- /list journal',
+    '- /list notes',
     '- /list expenses for 6/14 through 6/21',
     '- /finances',
     '- /workouts',
@@ -91,9 +94,10 @@ function help_text() {
   ].join('\n');
 }
 
-function format_due(todo) {
-  if (!todo.due_date && !todo.due_time) return '';
-  return ` (${[todo.due_date, todo.due_time].filter(Boolean).join(' ')})`;
+function format_entry_when(entry) {
+  const time = entry.time_abstraction_name || entry.start_time;
+  if (!entry.entry_date && !time) return '';
+  return ` (${[entry.entry_date, time].filter(Boolean).join(' ')})`;
 }
 
 function pad2(value) {
@@ -173,19 +177,19 @@ function parse_meridiem_reply(text) {
   return null;
 }
 
-function format_todo_list(todos, empty_text = 'No open todos.') {
-  if (!todos.length) return empty_text;
-  return todos.map((todo, index) => `${index + 1}. ${todo.title}${format_due(todo)}`).join('\n');
+function format_journal_list(entries, empty_text = 'No open Journal entries.') {
+  if (!entries.length) return empty_text;
+  return entries.map((entry, index) => `${index + 1}. ${entry.title}${format_entry_when(entry)}`).join('\n');
 }
 
-function todo_date_values(todo = {}) {
-  return [todo.due_date, todo.due_at && String(todo.due_at).slice(0, 10), todo.do_at && String(todo.do_at).slice(0, 10)]
+function journal_date_values(entry = {}) {
+  return [entry.entry_date, entry.start_at && String(entry.start_at).slice(0, 10), entry.end_at && String(entry.end_at).slice(0, 10)]
     .filter(Boolean);
 }
 
-function todo_matches_range(todo, range) {
+function journal_matches_range(entry, range) {
   if (!range) return true;
-  return todo_date_values(todo).some((date) => date >= range.start_date && date <= range.end_date);
+  return journal_date_values(entry).some((date) => date >= range.start_date && date <= range.end_date);
 }
 
 function parse_number_arg(text) {
@@ -221,7 +225,7 @@ function is_bare_list_command(text) {
 
 function parse_list_choice_reply(text) {
   const normalized = String(text || '').trim().toLowerCase().replace(/^\//, '');
-  if (['1', 't', 'todo', 'todos'].includes(normalized)) return 'todos';
+  if (['1', 'j', 'journal', 'entry', 'entries'].includes(normalized)) return 'journal';
   if (['2', 'e', 'expense', 'expenses', 'finance', 'finances'].includes(normalized)) return 'expenses';
   return null;
 }
@@ -232,8 +236,11 @@ function parse_list_command(text, { timezone, now }) {
   const type = match[1].toLowerCase();
   const suffix = String(match[2] || '').trim();
   if (type === 'today' || type === 'tomorrow') return null;
-  if (['todo', 'todos'].includes(type)) {
-    return { kind: 'list_todos', range: parse_telegram_date_range(suffix, { timezone, now }) };
+  if (['journal', 'entry', 'entries'].includes(type)) {
+    return { kind: 'list_journal_entries', range: parse_telegram_date_range(suffix, { timezone, now }) };
+  }
+  if (type === 'notes') {
+    return { kind: 'list_journal_notes', range: parse_telegram_date_range(suffix, { timezone, now }) };
   }
   if (['expense', 'expenses', 'finance', 'finances'].includes(type)) {
     return { kind: 'list_expenses', range: parse_telegram_date_range(suffix, { timezone, now }) };
@@ -260,96 +267,109 @@ async function resolve_message_user_id(db, env, message) {
   return null;
 }
 
-async function remember_last_todo_list(db, user_id, message, todos, now) {
+async function remember_last_journal_list(db, user_id, message, entries, now) {
   if (message.channel !== 'telegram') return;
   await upsert_pending_message(db, {
     id: crypto.randomUUID(),
     user_id,
     provider: message.channel,
     external_user_id: String(message.external_user_id),
-    kind: PENDING_LAST_TODO_LIST_KIND,
-    payload: JSON.stringify({ todo_ids: todos.map((todo) => todo.id) }),
+    kind: PENDING_LAST_JOURNAL_LIST_KIND,
+    payload: JSON.stringify({ entry_ids: entries.map((entry) => entry.id) }),
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
   });
 }
 
 async function run_list_command(db, user_id, filter, timezone, now, message = null) {
-  const filters = { user_id, status: 'open' };
+  const filters = { user_id, status: 'open', kind: 'entry' };
   const today = to_local_date_string(now, timezone);
-  if (filter === 'today') filters.due_date = today;
-  if (filter === 'tomorrow') filters.due_date = add_days_to_date_string(today, 1);
-  const todos = await list_todos(db, filters);
-  if (message) await remember_last_todo_list(db, user_id, message, todos, now);
-  if (filter === 'today') return { text: format_todo_list(todos, 'No open todos due today.') };
-  if (filter === 'tomorrow') return { text: format_todo_list(todos, 'No open todos due tomorrow.') };
-  return { text: format_todo_list(todos) };
+  if (filter === 'today') filters.entry_date = today;
+  if (filter === 'tomorrow') filters.entry_date = add_days_to_date_string(today, 1);
+  const entries = await list_journal_entries(db, filters);
+  if (message) await remember_last_journal_list(db, user_id, message, entries, now);
+  if (filter === 'today') return { text: format_journal_list(entries, 'No open Journal entries today.') };
+  if (filter === 'tomorrow') return { text: format_journal_list(entries, 'No open Journal entries tomorrow.') };
+  return { text: format_journal_list(entries) };
 }
 
-async function run_todo_list_command(db, user_id, range, timezone, now, message = null) {
-  const todos = (await list_todos(db, { user_id, status: 'open' })).filter((todo) => todo_matches_range(todo, range));
-  if (message) await remember_last_todo_list(db, user_id, message, todos, now);
-  const title = range ? `Todos ${format_range_label(range)}` : null;
-  const body = format_todo_list(todos, range ? 'No open todos in that range.' : 'No open todos.');
+async function run_journal_list_command(db, user_id, range, timezone, now, message = null, { kind = 'entry' } = {}) {
+  const entries = (await list_journal_entries(db, { user_id, status: 'open', kind })).filter((entry) => journal_matches_range(entry, range));
+  if (message && kind === 'entry') await remember_last_journal_list(db, user_id, message, entries, now);
+  const noun = kind === 'note' ? 'Notes' : 'Journal';
+  const title = range ? `${noun} ${format_range_label(range)}` : null;
+  const empty = kind === 'note'
+    ? (range ? 'No notes in that range.' : 'No notes.')
+    : (range ? 'No open Journal entries in that range.' : 'No open Journal entries.');
+  const body = format_journal_list(entries, empty);
   return { text: title ? `${title}\n${body}` : body };
 }
 
-async function todos_from_last_list(db, user_id, message) {
+async function journal_entries_from_last_list(db, user_id, message) {
   if (message?.channel !== 'telegram') return [];
-  const pending = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LAST_TODO_LIST_KIND));
+  const pending = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LAST_JOURNAL_LIST_KIND));
   if (!pending) return [];
   const payload = JSON.parse(pending.payload || '{}');
-  const todo_ids = Array.isArray(payload.todo_ids) ? payload.todo_ids : [];
-  const todos = [];
-  for (const todo_id of todo_ids) {
-    const todo = await get_todo(db, todo_id, user_id);
-    if (todo?.status === 'open') todos.push(todo);
+  const entry_ids = Array.isArray(payload.entry_ids) ? payload.entry_ids : [];
+  const entries = [];
+  for (const entry_id of entry_ids) {
+    const entry = await get_journal_entry(db, entry_id, user_id);
+    if (entry?.status === 'open' && entry.kind !== 'note') entries.push(entry);
   }
-  return todos;
+  return entries;
 }
 
 async function run_numbered_update(db, user_id, text, status, message = null) {
   const index = parse_number_arg(text);
-  if (!index) return { text: status === 'done' ? 'Use done 1 to complete a todo.' : 'Use delete 1 to cancel a todo.' };
-  const last_list = await todos_from_last_list(db, user_id, message);
-  const todos = last_list.length ? last_list : await list_todos(db, { user_id, status: 'open' });
-  const todo = todos[index - 1];
-  if (!todo) return { text: `Todo ${index} was not found in the open list.` };
+  if (!index) return { text: status === 'done' ? 'Use done 1 to complete a Journal entry.' : 'Use delete 1 to cancel a Journal entry.' };
+  const last_list = await journal_entries_from_last_list(db, user_id, message);
+  const entries = last_list.length ? last_list : await list_journal_entries(db, { user_id, status: 'open', kind: 'entry' });
+  const entry = entries[index - 1];
+  if (!entry) return { text: `Journal entry ${index} was not found in the open list.` };
 
-  const updated = await update_todo(db, todo.id, {
+  const updated = await update_journal_entry(db, entry.id, {
     status,
     updated_at: new Date().toISOString(),
-    completed_at: status === 'done' ? new Date().toISOString() : todo.completed_at,
+    completed_at: status === 'done' ? new Date().toISOString() : entry.completed_at,
   }, user_id);
 
   if (status === 'done') return { text: `Done: ${updated.title}` };
   return { text: `Cancelled: ${updated.title}` };
 }
 
-async function create_todo_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
+async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
   const created_at = now.toISOString();
-  return create_todo(db, {
+  return create_journal_entry(db, {
     id: crypto.randomUUID(),
     user_id,
+    kind: parsed.kind || 'entry',
     title: parsed.title,
-    notes: parsed.notes,
+    body: parsed.body ?? parsed.notes ?? null,
     status: 'open',
-    priority: parsed.priority,
-    due_date: parsed.due_date,
-    due_time: parsed.due_time || parsed.due_time_label,
+    priority: parsed.priority || 'normal',
+    entry_date: parsed.entry_date || parsed.due_date || to_local_date_string(now, timezone),
+    start_time: parsed.start_time || parsed.due_start_time || parsed.due_time || parsed.due_time_label || null,
+    end_time: parsed.end_time || null,
+    duration_minutes: parsed.duration_minutes ?? parsed.due_duration_minutes ?? null,
     timezone,
     source,
     raw_input,
+    source_timezone: parsed.source_timezone || null,
+    source_time_text: parsed.source_time_text || parsed.source_due_time || null,
+    start_at: parsed.start_at || parsed.due_at || null,
+    end_at: parsed.end_at || null,
     created_at,
     updated_at: created_at,
     completed_at: null,
-    due_at: parsed.due_at,
     time_abstraction_id: parsed.time_abstraction_id || null,
     time_abstraction_name: parsed.time_abstraction_name || null,
-    due_start_time: parsed.due_start_time || null,
-    due_duration_minutes: parsed.due_duration_minutes || null,
     tags: parsed.tags,
   });
+}
+
+function format_journal_created(entry) {
+  if (entry.kind === 'note') return `Added note: ${entry.title}`;
+  return `Added entry: ${entry.title}${format_entry_when(entry)}`;
 }
 
 async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
@@ -404,8 +424,8 @@ async function handle_pending_meridiem_reply(db, user_id, pending, message, text
   if (!meridiem) return { text: AM_PM_PROMPT };
 
   const payload = JSON.parse(pending.payload);
-  const parsed = apply_meridiem_to_parsed_todo(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
-  const todo = await create_todo_from_parsed(db, user_id, parsed, {
+  const parsed = apply_meridiem_to_parsed_journal(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
+  const entry = await create_journal_entry_from_parsed(db, user_id, parsed, {
     timezone: payload.timezone || timezone,
     source: payload.source || message.channel,
     raw_input: payload.raw_input,
@@ -413,7 +433,7 @@ async function handle_pending_meridiem_reply(db, user_id, pending, message, text
   });
 
   await delete_pending_message(db, pending_lookup_for_message(message));
-  return { text: `Added: ${todo.title}${format_due(todo)}` };
+  return { text: format_journal_created(entry) };
 }
 
 async function handle_pending_timezone_reply(db, user_id, pending, message, text, timezone, now) {
@@ -425,14 +445,14 @@ async function handle_pending_timezone_reply(db, user_id, pending, message, text
   await delete_pending_message(db, pending_lookup_for_message(message, PENDING_AMBIGUOUS_TIMEZONE_KIND));
 
   const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
-  const parsed = parse_todo_input(payload.raw_input, {
+  const parsed = parse_journal_input(payload.raw_input, {
     timezone: payload.timezone || timezone,
     now: payload.now ? new Date(payload.now) : now,
     resolved_time_zone: selected.timezone,
     time_abstractions,
   });
 
-  if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
+  if (!parsed.title) return { text: 'I could not find a Journal title. Try: remind me to pay rent Friday' };
 
   if (parsed.needs_timezone) {
     return prompt_for_timezone(db, user_id, message, parsed, {
@@ -450,14 +470,14 @@ async function handle_pending_timezone_reply(db, user_id, pending, message, text
     });
   }
 
-  const todo = await create_todo_from_parsed(db, user_id, parsed, {
+  const entry = await create_journal_entry_from_parsed(db, user_id, parsed, {
     timezone: payload.timezone || timezone,
     source: payload.source || message.channel,
     raw_input: payload.raw_input,
     now,
   });
 
-  return { text: `Added: ${todo.title}${format_due(todo)}` };
+  return { text: format_journal_created(entry) };
 }
 
 async function prompt_for_list_choice(db, user_id, message, now) {
@@ -478,7 +498,7 @@ async function handle_pending_list_choice_reply(db, user_id, pending, message, t
   const choice = parse_list_choice_reply(text);
   if (!choice) return { text: LIST_CHOICE_PROMPT };
   await delete_pending_message(db, pending_lookup_for_message(message, PENDING_LIST_CHOICE_KIND));
-  if (choice === 'todos') return run_todo_list_command(db, user_id, null, timezone, now, message);
+  if (choice === 'journal') return run_journal_list_command(db, user_id, null, timezone, now, message);
   return run_expense_list_command(db, user_id, null, timezone, now);
 }
 
@@ -506,7 +526,7 @@ async function run_expense_list_command(db, user_id, range, timezone, now) {
     total_available = expenses.length;
   } else {
     const today = to_local_date_string(now, timezone);
-    expenses = (await list_journal_entries(db, {
+    expenses = (await list_finance_journal_entries(db, {
       user_id,
       start_date: '0000-01-01',
       end_date: today,
@@ -608,7 +628,7 @@ async function prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw
 
 async function workout_schedule_parse(db, user_id, date_time_text, { timezone, now, resolved_time_zone = null }) {
   const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
-  return parse_todo_input(date_time_text, {
+  return parse_journal_input(date_time_text, {
     timezone,
     now,
     time_abstractions,
@@ -617,7 +637,7 @@ async function workout_schedule_parse(db, user_id, date_time_text, { timezone, n
 }
 
 function workout_start_time_from_parsed(parsed = {}) {
-  return parsed.due_time || parsed.due_start_time || null;
+  return parsed.start_time || parsed.due_time || parsed.due_start_time || null;
 }
 
 async function schedule_workout_from_parsed(db, user_id, workout, parsed, now) {
@@ -625,7 +645,7 @@ async function schedule_workout_from_parsed(db, user_id, workout, parsed, now) {
   if (!start_time) return null;
   return schedule_fitness_workout(db, user_id, {
     workout_id: workout.id,
-    scheduled_date: parsed.due_date,
+    scheduled_date: parsed.entry_date || parsed.due_date,
     start_time,
     duration_minutes: 60,
   }, now);
@@ -816,7 +836,7 @@ async function handle_pending_workout_meridiem_reply(db, user_id, pending, messa
   if (!meridiem) return { text: AM_PM_PROMPT };
 
   const payload = JSON.parse(pending.payload || '{}');
-  const parsed = apply_meridiem_to_parsed_todo(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
+  const parsed = apply_meridiem_to_parsed_journal(payload.parsed, meridiem, { timezone: payload.timezone || timezone });
   const workout = { id: payload.workout_id, name: payload.workout_name || 'Workout' };
   let scheduled;
   try {
@@ -899,14 +919,17 @@ async function handle_known_command(db, user_id, message, text, timezone, now) {
 
   const list_command = parse_list_command(text, { timezone, now });
   const finance_command = parse_finances_command(text, { timezone, now });
-  if (list_command?.kind === 'list_todos') {
-    return run_todo_list_command(db, user_id, list_command.range, timezone, now, message);
+  if (list_command?.kind === 'list_journal_entries') {
+    return run_journal_list_command(db, user_id, list_command.range, timezone, now, message);
+  }
+  if (list_command?.kind === 'list_journal_notes') {
+    return run_journal_list_command(db, user_id, list_command.range, timezone, now, message, { kind: 'note' });
   }
   if (list_command?.kind === 'list_expenses') {
     return run_expense_list_command(db, user_id, list_command.range, timezone, now);
   }
   if (list_command?.kind === 'invalid_list_type') {
-    return { text: 'Supported list types: /list todos or /list expenses.' };
+    return { text: 'Supported list types: /list journal, /list notes, or /list expenses.' };
   }
   if (finance_command?.kind === 'finances') {
     return run_finances_command(db, user_id, finance_command.range, timezone, now);
@@ -915,11 +938,11 @@ async function handle_known_command(db, user_id, message, text, timezone, now) {
 }
 
 export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
-  if (!db) return { text: 'Todo storage is not configured.' };
+  if (!db) return { text: 'Journal storage is not configured.' };
 
   const text = String(message?.text || '').trim();
-  if (!text) return { text: 'Send a todo or /help for examples.' };
-  if (text.length > MAX_MESSAGE_LENGTH) return { text: 'Message is too long. Please keep todos under 2000 characters.' };
+  if (!text) return { text: 'Send a Journal entry, note, or /help for examples.' };
+  if (text.length > MAX_MESSAGE_LENGTH) return { text: 'Message is too long. Please keep Journal messages under 2000 characters.' };
   if (!is_authorized_message(message, env)) return { text: 'Not authorized.' };
 
   if (message.external_message_id && await has_processed_message(db, message.channel, message.external_message_id)) {
@@ -934,7 +957,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
     }, now);
     await mark_processed_message(db, message);
     return linked
-      ? { text: 'Telegram linked. You can now send todos, finance entries, list, done 1, or delete 1.' }
+      ? { text: 'Telegram linked. You can now send Journal entries, notes, finance entries, list, done 1, or delete 1.' }
       : { text: 'That link code is invalid or expired. Sign in to LifeBuddy and generate a fresh Telegram link code.' };
   }
 
@@ -1049,8 +1072,8 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
     } else if (!outgoing) {
       const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
-      const parsed = parse_todo_input(text, { timezone, now, time_abstractions });
-      if (!parsed.title) return { text: 'I could not find a todo title. Try: remind me to pay rent Friday' };
+      const parsed = parse_journal_input(text, { timezone, now, time_abstractions });
+      if (!parsed.title) return { text: 'I could not find a Journal title. Try: remind me to pay rent Friday' };
 
       if (parsed.needs_timezone && message.channel === 'telegram') {
         outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
@@ -1061,14 +1084,14 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       } else if (parsed.needs_meridiem) {
         outgoing = { text: AM_PM_PROMPT };
       } else {
-        const todo = await create_todo_from_parsed(db, user_id, parsed, {
+        const entry = await create_journal_entry_from_parsed(db, user_id, parsed, {
           timezone,
           source: message.channel,
           raw_input: text,
           now,
         });
 
-        outgoing = { text: `Added: ${todo.title}${format_due(todo)}` };
+        outgoing = { text: format_journal_created(entry) };
       }
     }
   }

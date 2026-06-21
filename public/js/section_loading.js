@@ -43,7 +43,7 @@ export function show_section_loading(section_or_id, { text = DEFAULT_SECTION_LOA
   let loader = section.querySelector('.section-loading');
   if (!loader) {
     loader = create_section_loading_element(text);
-    const status = section.querySelector('.todo-states');
+    const status = section.querySelector('.app-states');
     if (status?.parentNode === section) status.insertAdjacentElement('afterend', loader);
     else section.prepend(loader);
   }

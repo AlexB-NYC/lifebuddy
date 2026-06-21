@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { format_time_remaining, format_todo_due_label, format_todo_time_remaining } from '../public/js/date_utils.js';
-import { create_todo_store, visible_todo_items } from '../public/js/todos.js';
+import { format_journal_entry_date_label, format_journal_time_remaining, format_time_remaining } from '../public/js/date_utils.js';
+import { create_journal_store, visible_journal_items } from '../public/js/journal.js';
 
 function with_local_storage(storage, callback) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -19,28 +19,28 @@ function with_local_storage(storage, callback) {
   }
 }
 
-test('todo store hides completed items by default', () => {
+test('journal store hides completed entries by default', () => {
   with_local_storage({ getItem: () => null }, () => {
-    const store = create_todo_store();
+    const store = create_journal_store();
     assert.equal(store.show_completed, false);
   });
 });
 
-test('todo store reads persisted show-completed preference', () => {
+test('journal store reads persisted show-completed preference', () => {
   with_local_storage({ getItem: () => 'true' }, () => {
-    const store = create_todo_store();
+    const store = create_journal_store();
     assert.equal(store.show_completed, true);
   });
 });
 
-test('visible todo items include completed items only when enabled', () => {
+test('visible journal items include completed entries only when enabled', () => {
   const items = [
-    { id: 'active', completed: 0 },
-    { id: 'done', completed: 1 },
+    { id: 'active', kind: 'entry', status: 'open' },
+    { id: 'done', kind: 'entry', status: 'done' },
   ];
 
-  assert.deepEqual(visible_todo_items({ items, show_completed: false }).map((todo) => todo.id), ['active']);
-  assert.deepEqual(visible_todo_items({ items, show_completed: true }).map((todo) => todo.id), ['active', 'done']);
+  assert.deepEqual(visible_journal_items({ items, show_completed: false }).map((entry) => entry.id), ['active']);
+  assert.deepEqual(visible_journal_items({ items, show_completed: true }).map((entry) => entry.id), ['active', 'done']);
 });
 
 function minutes_from_now(now, minutes) {
@@ -72,8 +72,8 @@ test('omits countdowns for missing or invalid due dates', () => {
   assert.equal(format_time_remaining('not-a-date', now), null);
 });
 
-test('formats date-only and abstraction todo due labels without UTC day shifts', () => {
-  const label = format_todo_due_label({
+test('formats date-only and abstraction Journal labels without UTC day shifts', () => {
+  const label = format_journal_entry_date_label({
     due_date: '2026-06-15',
     due_time: 'morning',
     time_abstraction_name: 'morning',
@@ -87,14 +87,14 @@ test('formats date-only and abstraction todo due labels without UTC day shifts',
 });
 
 test('uses abstraction end time as overdue threshold', () => {
-  const lunch_todo = {
+  const lunch_entry = {
     due_date: '2026-06-15',
     time_abstraction_name: 'lunch',
     due_start_time: '12:00',
     due_duration_minutes: 60,
   };
 
-  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 11, 45)), '15 minutes');
-  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 12, 30)), 'Due now');
-  assert.equal(format_todo_time_remaining(lunch_todo, new Date(2026, 5, 15, 13, 14)), 'Overdue by 14 minutes');
+  assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 11, 45)), '15 minutes');
+  assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 12, 30)), 'Due now');
+  assert.equal(format_journal_time_remaining(lunch_entry, new Date(2026, 5, 15, 13, 14)), 'Overdue by 14 minutes');
 });

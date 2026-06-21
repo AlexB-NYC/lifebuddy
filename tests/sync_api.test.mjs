@@ -6,7 +6,7 @@ import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet } from '../functions/api/sync/index.js';
 import { create_finance_account, create_simple_finance_entry } from '../functions/_lib/finance_repository.mjs';
 import { record_sync_change } from '../functions/_lib/sync_repository.mjs';
-import { create_todo } from '../functions/_lib/todo_repository.mjs';
+import { create_journal_entry } from '../functions/_lib/journal_repository.mjs';
 import { create_work_employer, create_work_shift_template } from '../functions/_lib/work_repository.mjs';
 
 function env(db) {
@@ -35,21 +35,21 @@ test('sync endpoint returns changes after since_id without loading module tables
   const db = new FakeD1();
   await record_sync_change(db, {
     user_id: 'test-user',
-    entity_type: 'todo',
-    entity_id: 'todo-1',
+    entity_type: 'journal_entry',
+    entity_id: 'journal-1',
     operation: 'create',
     changed_at: '2026-06-12T10:00:00.000Z',
-    record_json: { id: 'todo-1', title: 'First' },
-    scope_json: { modules: ['todos'] },
+    record_json: { id: 'journal-1', title: 'First' },
+    scope_json: { modules: ['journal'] },
   });
   await record_sync_change(db, {
     user_id: 'test-user',
-    entity_type: 'todo',
-    entity_id: 'todo-2',
+    entity_type: 'journal_entry',
+    entity_id: 'journal-2',
     operation: 'update',
     changed_at: '2026-06-12T11:00:00.000Z',
-    record_json: { id: 'todo-2', title: 'Second' },
-    scope_json: { modules: ['todos', 'calendar'] },
+    record_json: { id: 'journal-2', title: 'Second' },
+    scope_json: { modules: ['journal', 'calendar'] },
   });
   db.prepared_sql = [];
 
@@ -64,9 +64,9 @@ test('sync endpoint returns changes after since_id without loading module tables
   assert.equal(body.data.requires_full_resync, false);
   assert.equal(body.data.latest_change_id, 2);
   assert.deepEqual(body.data.changes.map((change) => [change.id, change.entity_id, change.record.title]), [
-    [2, 'todo-2', 'Second'],
+    [2, 'journal-2', 'Second'],
   ]);
-  assert.equal(db.prepared_sql.some((sql) => /FROM todos/i.test(sql)), false);
+  assert.equal(db.prepared_sql.some((sql) => /FROM journal_entries/i.test(sql)), false);
   assert.equal(db.prepared_sql.some((sql) => /FROM calendar_days/i.test(sql)), false);
   assert.equal(db.prepared_sql.some((sql) => /FROM finance_accounts/i.test(sql)), false);
 });
@@ -76,12 +76,12 @@ test('sync endpoint requests full resync when changelog page is too large', asyn
   for (let index = 0; index < 501; index += 1) {
     await record_sync_change(db, {
       user_id: 'test-user',
-      entity_type: 'todo',
-      entity_id: `todo-${index}`,
+      entity_type: 'journal_entry',
+      entity_id: `journal-${index}`,
       operation: 'update',
       changed_at: `2026-06-12T00:${String(index % 60).padStart(2, '0')}:00.000Z`,
-      record_json: { id: `todo-${index}` },
-      scope_json: { modules: ['todos'] },
+      record_json: { id: `journal-${index}` },
+      scope_json: { modules: ['journal'] },
     });
   }
 
@@ -99,15 +99,16 @@ test('sync endpoint requests full resync when changelog page is too large', asyn
 
 test('sync bootstrap returns bounded module snapshots and cursor metadata', async () => {
   const db = new FakeD1();
-  await create_todo(db, {
-    id: 'todo-1',
+  await create_journal_entry(db, {
+    id: 'journal-1',
     user_id: 'test-user',
     title: 'Pack gear',
-    notes: null,
+    body: null,
+    kind: 'entry',
     status: 'open',
     priority: 'normal',
-    due_date: '2026-06-12',
-    due_time: '08:30',
+    entry_date: '2026-06-12',
+    start_time: '08:30',
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
@@ -152,11 +153,11 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
 
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.data.cache_schema_version, 3);
+  assert.equal(body.data.cache_schema_version, 5);
   assert.equal(body.data.latest_change_id > 0, true);
-  assert.deepEqual(body.data.snapshots.todos.map((todo) => todo.title), ['Pack gear']);
+  assert.deepEqual(body.data.snapshots.journal.map((entry) => entry.title), ['Pack gear']);
   assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
-  assert.equal(body.data.snapshots.calendar.days.some((day) => day.date === '2026-06-12' && day.todos[0].title === 'Pack gear'), true);
+  assert.equal(body.data.snapshots.calendar.days.some((day) => day.date === '2026-06-12' && day.journal_entries[0].title === 'Pack gear'), true);
   assert.equal(body.data.snapshots.finances.accounts.some((account) => account.id === 'checking'), true);
   assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
   assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
