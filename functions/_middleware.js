@@ -1,6 +1,6 @@
 import { authenticate_request } from './_lib/auth_repository.mjs';
 import { error_response } from './_lib/http.mjs';
-import { has_db } from './_lib/todo_repository.mjs';
+import { has_db } from './_lib/journal_repository.mjs';
 
 const PUBLIC_PREFIXES = [
   '/api/telegram/webhook',

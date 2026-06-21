@@ -26,7 +26,7 @@
       </div>
       <nav class="nav" aria-label="Main modules">
         <button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar</button>
-        <button class="nav__item" type="button" data-view-target="todos-view">To-Dos</button>
+        <button class="nav__item" type="button" data-view-target="journal-view">Journal</button>
         <button class="nav__item" type="button" data-view-target="work-view">Work</button>
         <button class="nav__item" type="button" data-view-target="health-view">Health</button>
         <button class="nav__item" type="button" data-view-target="my-files-view">My Files</button>
@@ -45,23 +45,23 @@
     </aside>
 
     <main class="main" id="app-root">
-      <section class="todo-panel card app-view" id="todos-view" aria-labelledby="todo-panel-title" hidden>
-        <div class="todo-panel__head">
-          <h3 id="todo-panel-title">To-Do Planner</h3>
-          <div class="todo-panel__controls">
-            <label class="todo-toggle">
+      <section class="journal-panel card app-view" id="journal-view" aria-labelledby="journal-panel-title" hidden>
+        <div class="journal-panel__head">
+          <h3 id="journal-panel-title">Journal</h3>
+          <div class="journal-panel__controls">
+            <label class="app-toggle">
               <input type="checkbox" id="show-completed-toggle">
-              Show completed
+              Show completed entries
             </label>
-            <button class="btn-primary todo-add-task-button" type="button" id="open-task-modal">
+            <button class="btn-primary journal-add-entry-button" type="button" id="open-task-modal">
               <span aria-hidden="true">+</span>
-              Add Task
+              Add Journal Item
             </button>
           </div>
         </div>
 
-        <div class="todo-states" id="todo-status" aria-live="polite"></div>
-        <ul id="todo-list" class="todo-list" aria-label="To-Do items"></ul>
+        <div class="app-states" id="journal-status" aria-live="polite"></div>
+        <ul id="journal-list" class="journal-list" aria-label="Journal items"></ul>
       </section>
 
       <section class="calendar-panel card app-view" id="calendar-view" aria-labelledby="calendar-panel-title">
@@ -80,7 +80,7 @@
             <span class="calendar-weekday">Sat</span>
           </div>
         </div>
-        <div id="calendar-status" class="todo-states" aria-live="polite"></div>
+        <div id="calendar-status" class="app-states" aria-live="polite"></div>
         <div id="calendar-container" class="calendar-container" aria-label="Calendar"></div>
       </section>
 
@@ -103,7 +103,7 @@
           </div>
         </div>
 
-        <div class="todo-states" id="work-status" aria-live="polite"></div>
+        <div class="app-states" id="work-status" aria-live="polite"></div>
 
         <div class="work-grid">
           <section class="work-card work-card--wide" aria-labelledby="work-shifts-title">
@@ -123,7 +123,7 @@
                 <strong id="work-employer-form-title">Add Employer</strong>
                 <button class="btn-subtle" type="button" id="work-employer-cancel" hidden>Cancel edit</button>
               </div>
-              <div class="todo-form__row">
+              <div class="app-form__row">
                 <label>Name <input name="name" required maxlength="160" placeholder="ACME"></label>
                 <label>Job title <input name="job_title" maxlength="160" placeholder="Server"></label>
                 <label>Location <input name="location" maxlength="160" placeholder="Optional"></label>
@@ -148,7 +148,7 @@
           <button class="health-tab" type="button" role="tab" aria-selected="false" aria-controls="health-nutrition-panel" id="health-tab-nutrition" data-health-tab="nutrition" tabindex="-1">Nutrition</button>
         </div>
 
-        <div class="todo-states" id="health-status" aria-live="polite"></div>
+        <div class="app-states" id="health-status" aria-live="polite"></div>
 
         <div class="health-tab-panel" id="health-fitness-panel" role="tabpanel" aria-labelledby="health-tab-fitness" data-health-panel="fitness">
           <div class="health-grid">
@@ -158,7 +158,7 @@
               </div>
               <form id="fitness-workout-form" class="fitness-form" novalidate>
                 <p class="fitness-edit-notice" id="fitness-edit-notice" hidden></p>
-                <div class="todo-form__row">
+                <div class="app-form__row">
                   <label>Workout name <input id="fitness-workout-name" name="name" required maxlength="160" placeholder="Conditioning Circuit"></label>
                   <label>Notes <input name="notes" maxlength="1000" placeholder="Optional"></label>
                 </div>
@@ -181,7 +181,7 @@
               </div>
               <form id="fitness-schedule-form" class="fitness-form" novalidate>
                 <label>Workout <select id="fitness-schedule-workout" name="workout_id" required></select></label>
-                <div class="todo-form__row">
+                <div class="app-form__row">
                   <label>Date <input id="fitness-schedule-date" name="scheduled_date" type="date" required></label>
                   <label>Start <input id="fitness-schedule-time" name="start_time" type="time" required></label>
                 </div>
@@ -222,7 +222,7 @@
           </div>
         </div>
 
-        <div class="todo-states" id="my-files-status" aria-live="polite"></div>
+        <div class="app-states" id="my-files-status" aria-live="polite"></div>
         <p class="my-files-meta" id="my-files-last-refreshed" aria-live="polite"></p>
 
         <div class="my-files-grid">
@@ -286,7 +286,7 @@
           </div>
         </div>
 
-        <div class="todo-states" id="finance-status" aria-live="polite"></div>
+        <div class="app-states" id="finance-status" aria-live="polite"></div>
 
         <div class="finance-grid">
           <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
@@ -312,13 +312,13 @@
             <details class="finance-add-account" id="finance-add-account-details">
               <summary>Add bank account</summary>
               <form id="finance-account-form" class="finance-form" novalidate>
-                <div class="todo-form__row">
+                <div class="app-form__row">
                   <label>Name <input name="name" required maxlength="120" placeholder="Checking"></label>
                   <label>Initial balance <input name="initial_balance" inputmode="decimal" placeholder="$0.00"></label>
                 </div>
-                <div class="todo-form__row">
+                <div class="app-form__row">
                   <label>Currency <input name="currency" maxlength="3" value="USD"></label>
-                  <label class="todo-toggle finance-checkbox"><input type="checkbox" name="is_default"> Default account</label>
+                  <label class="app-toggle finance-checkbox"><input type="checkbox" name="is_default"> Default account</label>
                 </div>
                 <button class="btn-primary" type="submit">Add Account</button>
               </form>
@@ -336,16 +336,16 @@
           <form id="fitness-exercise-form" class="fitness-form fitness-form--modal" novalidate>
             <label>Exercise name <input id="fitness-exercise-name" name="name" required maxlength="120" placeholder="Road Run"></label>
             <div class="fitness-config-grid" role="group" aria-label="Exercise target fields">
-              <label class="todo-toggle"><input type="checkbox" name="show_reps"> Reps</label>
-              <label class="todo-toggle"><input type="checkbox" name="show_duration"> Duration</label>
-              <label class="todo-toggle"><input type="checkbox" name="show_distance"> Distance</label>
-              <label class="todo-toggle"><input type="checkbox" name="show_sets"> Sets</label>
-              <label class="todo-toggle"><input type="checkbox" name="show_delta"> Delta</label>
+              <label class="app-toggle"><input type="checkbox" name="show_reps"> Reps</label>
+              <label class="app-toggle"><input type="checkbox" name="show_duration"> Duration</label>
+              <label class="app-toggle"><input type="checkbox" name="show_distance"> Distance</label>
+              <label class="app-toggle"><input type="checkbox" name="show_sets"> Sets</label>
+              <label class="app-toggle"><input type="checkbox" name="show_delta"> Delta</label>
             </div>
             <div class="fitness-config-defaults">
               <label data-exercise-default="reps" hidden>Default reps <input name="default_reps" type="number" min="1" step="1" placeholder="8"></label>
               <label data-exercise-default="duration" hidden>Default duration <input name="default_duration_text" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="9:00, 9m, 90s"></label>
-              <div class="todo-form__row" data-exercise-default="distance" hidden>
+              <div class="app-form__row" data-exercise-default="distance" hidden>
                 <label>Default distance <input name="default_distance_value" type="number" min="0" step="any" placeholder="8"></label>
                 <label>Default unit
                   <select name="default_distance_unit">
@@ -413,6 +413,7 @@
           <div class="settings-tabs" role="tablist" aria-label="Settings sections">
             <button class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" id="settings-tab-appearance" data-settings-tab="appearance">Appearance</button>
             <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-calendar" id="settings-tab-calendar" data-settings-tab="calendar" tabindex="-1">Calendar Config</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-journal" id="settings-tab-journal" data-settings-tab="journal" tabindex="-1">Journal</button>
             <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" id="settings-tab-account" data-settings-tab="account" tabindex="-1">Account</button>
           </div>
           <div class="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
@@ -447,9 +448,13 @@
           </div>
           <div class="settings-tab-panel" id="settings-panel-calendar" role="tabpanel" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden>
             <form id="calendar-settings-form" class="settings-form" novalidate>
-              <label class="todo-toggle settings-checkbox">
+              <label class="app-toggle settings-checkbox">
                 <input id="settings-display-location" name="display_location" type="checkbox">
                 Display location
+              </label>
+              <label class="app-toggle settings-checkbox">
+                <input id="settings-display-notes" name="display_notes" type="checkbox">
+                Display notes on calendar grid
               </label>
               <button class="btn-subtle" type="submit">Save calendar settings</button>
             </form>
@@ -466,6 +471,15 @@
                 <button class="btn-subtle" type="submit">Add</button>
               </form>
             </section>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-journal" role="tabpanel" aria-labelledby="settings-tab-journal" data-settings-panel="journal" hidden>
+            <form id="journal-settings-form" class="settings-form" novalidate>
+              <label class="app-toggle settings-checkbox">
+                <input id="settings-notes-immutable" name="notes_immutable" type="checkbox">
+                Make notes immutable
+              </label>
+              <button class="btn-subtle" type="submit">Save journal settings</button>
+            </form>
           </div>
           <div class="settings-tab-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
             <section class="settings-account">
@@ -489,25 +503,29 @@
       </div>
 
       <div class="modal-backdrop" id="task-modal" hidden>
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="journal-modal-title">
           <div class="modal-card__head">
-            <h3 id="task-modal-title">Add Task</h3>
-            <button class="modal-close" type="button" id="close-task-modal" aria-label="Close add task dialog">x</button>
+            <h3 id="journal-modal-title">Add Journal Item</h3>
+            <button class="modal-close" type="button" id="close-task-modal" aria-label="Close add journal dialog">x</button>
           </div>
 
-          <form id="todo-form" class="todo-form todo-form--modal" novalidate>
-            <label>Name <input type="text" name="name" required maxlength="200" placeholder="e.g. Plan Friday goals"></label>
-            <label>Description <textarea name="description" rows="2" maxlength="1000" placeholder="Optional notes"></textarea></label>
-            <div class="todo-form__row">
-              <label>Do on <input type="datetime-local" name="do_at"></label>
-              <label>Due by <input type="datetime-local" name="due_at"></label>
+          <form id="journal-form" class="app-form app-form--modal" novalidate>
+            <label>Title <input type="text" name="title" required maxlength="200" placeholder="e.g. Saw an eagle near the trailhead"></label>
+            <label>Body <textarea name="body" rows="2" maxlength="1000" placeholder="Optional details"></textarea></label>
+            <div class="app-form__row">
+              <label>Date <input type="date" name="entry_date"></label>
+              <label>Start <input type="time" name="start_time"></label>
             </div>
-            <label>Project <input type="text" name="project" maxlength="120" placeholder="Optional project"></label>
+            <div class="app-form__row">
+              <label>End <input type="time" name="end_time"></label>
+              <label>Duration minutes <input type="number" name="duration_minutes" min="1" step="1"></label>
+            </div>
+            <label>Tags <input type="text" name="tags" maxlength="240" placeholder="Optional comma-separated tags"></label>
             <div class="modal-actions">
               <button class="btn-subtle" type="button" id="cancel-task-modal">Cancel</button>
-              <button class="btn-primary" type="submit">Add Task</button>
+              <button class="btn-primary" type="submit">Add Journal Item</button>
             </div>
-            <p class="form-message" id="todo-form-message" aria-live="polite"></p>
+            <p class="form-message" id="journal-form-message" aria-live="polite"></p>
           </form>
         </div>
       </div>
@@ -520,7 +538,7 @@
           </div>
 
           <form id="finance-entry-form" class="finance-form finance-form--modal" novalidate>
-            <div class="todo-form__row">
+            <div class="app-form__row">
               <label>Kind
                 <select name="entry_kind">
                   <option value="expense">Expense</option>
@@ -531,13 +549,13 @@
             </div>
             <label>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
             <label>Tags <input name="tags" maxlength="180" placeholder="Finances, subscriptions"></label>
-            <div class="todo-form__row">
+            <div class="app-form__row">
               <label>Date <input type="date" name="entry_date" required></label>
               <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
             </div>
-            <label class="todo-toggle finance-checkbox"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
+            <label class="app-toggle finance-checkbox"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
             <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>
-              <div class="todo-form__row">
+              <div class="app-form__row">
                 <label>Beginning <input type="date" name="start_date"></label>
                 <label>Ending <input type="date" name="end_date"></label>
               </div>
@@ -575,15 +593,15 @@
           </div>
 
           <form id="work-shift-form" class="work-form work-form--modal" novalidate>
-            <div class="todo-form__row">
+            <div class="app-form__row">
               <label>Employer <select name="employer_id" id="work-shift-employer" required></select></label>
               <label>Job title <input name="job_title" maxlength="160" placeholder="Uses employer default"></label>
             </div>
-            <div class="todo-form__row">
+            <div class="app-form__row">
               <label>Start date <input type="date" name="start_date" required></label>
               <label>End date <input type="date" name="end_date"></label>
             </div>
-            <div class="todo-form__row">
+            <div class="app-form__row">
               <label>Start time <input type="time" name="start_time" required></label>
               <label>End time <input type="time" name="end_time" required></label>
             </div>

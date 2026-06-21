@@ -19,7 +19,7 @@ function set_status(message, type = '') {
   const status = document.getElementById('my-files-status');
   if (!status) return;
   status.textContent = message || '';
-  status.className = `todo-states${type ? ` my-files-status--${type}` : ''}`;
+  status.className = `app-states${type ? ` my-files-status--${type}` : ''}`;
 }
 
 function set_text_status(message, type = '') {

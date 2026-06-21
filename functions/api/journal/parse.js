@@ -1,7 +1,7 @@
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { get_app_timezone } from '../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { parse_todo_input } from '../../_lib/todo_parser.mjs';
+import { parse_journal_input } from '../../_lib/journal_parser.mjs';
 import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
 
 export async function onRequestPost(context) {
@@ -16,7 +16,7 @@ export async function onRequestPost(context) {
   const time_abstractions = context.env.DB
     ? await list_time_abstractions(context.env.DB, current_user_id(context), { include_disabled: false })
     : undefined;
-  const parsed = parse_todo_input(text, {
+  const parsed = parse_journal_input(text, {
     timezone: get_app_timezone(context.env),
     time_abstractions,
     now,

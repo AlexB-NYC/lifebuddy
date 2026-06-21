@@ -1,6 +1,6 @@
 import { auth_payload, authenticate_request } from '../../_lib/auth_repository.mjs';
 import { error_response, json_response } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Authentication storage is not configured.', 503);

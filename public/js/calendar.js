@@ -1,4 +1,4 @@
-import { calendar_api, finance_api, fitness_api, todo_api } from './api.js';
+import { calendar_api, finance_api, fitness_api, journal_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 
@@ -50,15 +50,15 @@ function replace_leading_date(value, target_date) {
   return /^\d{4}-\d{2}-\d{2}/.test(text) ? `${target_date}${text.slice(10)}` : text;
 }
 
-export function calendar_todo_move_updates(todo = {}, target_date) {
-  const updates = { due_date: target_date };
-  ['due_at', 'do_at'].forEach((field) => {
-    if (Object.prototype.hasOwnProperty.call(todo, field)) {
-      updates[field] = replace_leading_date(todo[field], target_date);
+export function calendar_journal_move_updates(entry = {}, target_date) {
+  const updates = { entry_date: target_date };
+  ['start_at', 'end_at'].forEach((field) => {
+    if (Object.prototype.hasOwnProperty.call(entry, field)) {
+      updates[field] = replace_leading_date(entry[field], target_date);
     }
   });
-  ['due_time', 'due_start_time', 'due_duration_minutes', 'time_abstraction_id', 'time_abstraction_name'].forEach((field) => {
-    if (Object.prototype.hasOwnProperty.call(todo, field)) updates[field] = todo[field] ?? null;
+  ['start_time', 'end_time', 'duration_minutes', 'time_abstraction_id', 'time_abstraction_name'].forEach((field) => {
+    if (Object.prototype.hasOwnProperty.call(entry, field)) updates[field] = entry[field] ?? null;
   });
   return updates;
 }
@@ -288,7 +288,7 @@ export function calendar_item_time(item = {}) {
   if (item.kind === 'activity' || item.kind === 'transport' || item.kind === 'lodging') {
     return normalize_calendar_time(item.start_time);
   }
-  return normalize_calendar_time(item.due_time) || datetime_time(item.due_at) || datetime_time(item.do_at);
+  return normalize_calendar_time(item.start_time) || datetime_time(item.start_at);
 }
 
 export function calendar_item_time_range(item = {}) {
@@ -355,16 +355,16 @@ export function whats_going_on_items(day = {}) {
     completed: !!workout.completed_at,
     order: activities.length + work_shifts.length + index,
   }));
-  const todos = (day.todos || []).map((todo, index) => ({
-    type: 'todo',
-    time: todo_sort_time(todo),
-    label: todo_snippet(todo),
-    completed: !!(todo.completed || todo.status === 'done'),
+  const journal_items = [...(day.journal_entries || []), ...(day.journal_notes || [])].map((entry, index) => ({
+    type: entry.kind === 'note' ? 'note' : 'journal',
+    time: journal_sort_time(entry),
+    label: journal_snippet(entry),
+    completed: entry.status === 'done',
     order: activities.length + work_shifts.length + workouts.length + index,
   }));
-  const type_order = { activity: 0, work: 1, workout: 2, todo: 3 };
+  const type_order = { activity: 0, work: 1, workout: 2, journal: 3, note: 4 };
 
-  return [...activities, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
+  return [...activities, ...work_shifts, ...workouts, ...journal_items].sort((left, right) => {
     if (left.time && right.time) return left.time.localeCompare(right.time);
     if (left.time) return -1;
     if (right.time) return 1;
@@ -375,10 +375,14 @@ export function whats_going_on_items(day = {}) {
 
 export function day_detail_sections(day = {}) {
   const travel_items = [...entries_by_kind(day, 'transport'), ...lodging_items_for_day(day)];
+  const note_items = [
+    ...(day.notes ? [day.notes] : []),
+    ...(day.journal_notes || []).map((note) => note.title || note.body || 'Note'),
+  ];
   return [
     { id: 'whats-going-on', title: "What's going on?", items: whats_going_on_items(day), empty_text: 'Nothing yet' },
     { id: 'travel', title: 'Travel', items: travel_items, empty_text: 'No travel yet', collapsed: true },
-    { id: 'notes', title: 'Notes', items: day.notes ? [day.notes] : [], empty_text: 'No notes yet' },
+    { id: 'notes', title: 'Notes', items: note_items, empty_text: 'No notes yet' },
     { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
   ];
 }
@@ -411,31 +415,31 @@ function entry_snippet(entry) {
   return with_time_prefix(calendar_item_time(entry), entry.title);
 }
 
-function todo_snippet(todo) {
-  return with_time_prefix(todo_display_time(todo), todo.title || todo.name || 'Todo');
+function journal_snippet(entry) {
+  return with_time_prefix(journal_display_time(entry), entry.title || (entry.kind === 'note' ? 'Note' : 'Journal entry'));
 }
 
-function todo_display_time(todo = {}) {
-  return todo.time_abstraction_name || calendar_item_time(todo);
+function journal_display_time(entry = {}) {
+  return entry.time_abstraction_name || calendar_item_time(entry);
 }
 
-function todo_card_display_time(todo = {}) {
-  if (todo.time_abstraction_name || calendar_time_abstraction_start_time(todo.due_time)) return null;
-  return calendar_item_time(todo);
+function journal_card_display_time(entry = {}) {
+  if (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time)) return null;
+  return calendar_item_time(entry);
 }
 
-function todo_card_placement_time(todo = {}) {
-  if (todo.time_abstraction_name || calendar_time_abstraction_start_time(todo.due_time)) {
-    return calendar_time_abstraction_start_time(todo.time_abstraction_name || todo.due_time)
-      || normalize_calendar_time(todo.due_start_time);
+function journal_card_placement_time(entry = {}) {
+  if (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time)) {
+    return calendar_time_abstraction_start_time(entry.time_abstraction_name || entry.start_time)
+      || normalize_calendar_time(entry.start_time);
   }
-  return normalize_calendar_time(todo.due_start_time)
-    || calendar_item_time(todo)
-    || (todo.due_date ? '06:00' : null);
+  return normalize_calendar_time(entry.start_time)
+    || calendar_item_time(entry)
+    || (entry.entry_date ? '06:00' : null);
 }
 
-function todo_sort_time(todo = {}) {
-  return todo_card_placement_time(todo);
+function journal_sort_time(entry = {}) {
+  return journal_card_placement_time(entry);
 }
 
 function work_shift_label(shift) {
@@ -649,24 +653,26 @@ export function calendar_card_snippets(day = {}) {
     drag_id: workout.id,
     drag_source_date: workout.scheduled_date || day.date,
   }));
-  const todos = (day.todos || []).map((todo, index) => {
-    const display_time = todo_card_display_time(todo);
-    const placement_time = todo_card_placement_time(todo);
+  const journal_items = [...(day.journal_entries || []), ...(day.journal_notes || [])].map((entry, index) => {
+    const display_time = journal_card_display_time(entry);
+    const placement_time = journal_card_placement_time(entry);
+    const is_note = entry.kind === 'note';
+    const hide_semantic_time = display_time === null && (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time));
     return calendar_card_snippet({
-      type: 'todo',
-      item: todo,
-      label: todo.title || todo.name || 'Todo',
-      completed: !!(todo.completed || todo.status === 'done'),
+      type: is_note ? 'note' : 'journal',
+      item: hide_semantic_time ? { ...entry, start_time: null } : entry,
+      label: entry.title || (is_note ? 'Note' : 'Journal entry'),
+      completed: entry.status === 'done',
       order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,
-      drag_type: 'todo',
-      drag_id: todo.id,
-      drag_source_date: todo.calendar_date || todo.due_date || day.date,
+      drag_type: is_note ? null : 'journal',
+      drag_id: is_note ? null : entry.id,
+      drag_source_date: is_note ? null : (entry.calendar_date || entry.entry_date || day.date),
     });
   });
-  const type_order = { activity: 0, work: 1, workout: 2, todo: 3, transport: 4, lodging: 5 };
-  return [...entries, ...work_shifts, ...workouts, ...todos].sort((left, right) => {
+  const type_order = { activity: 0, work: 1, workout: 2, journal: 3, note: 4, transport: 5, lodging: 6 };
+  return [...entries, ...work_shifts, ...workouts, ...journal_items].sort((left, right) => {
     const left_time = left.sort_time || left.start_time;
     const right_time = right.sort_time || right.start_time;
     if (left_time && right_time && left_time !== right_time) return left_time.localeCompare(right_time);
@@ -775,7 +781,8 @@ function has_day_content(day) {
     || day?.entries?.length
     || day?.work_shifts?.length
     || day?.workouts?.length
-    || day?.todos?.length
+    || day?.journal_entries?.length
+    || day?.journal_notes?.length
     || calendar_daily_finance_badges(day).length
   );
 }
@@ -1306,13 +1313,13 @@ function action_form(action, day) {
     `,
     activity: `
       <label>Title <input name="title" required maxlength="160" placeholder="Activity"></label>
-      <div class="todo-form__row"><label>Start <input name="start_time" placeholder="09:00"></label><label>End <input name="end_time" placeholder="10:30"></label></div>
+      <div class="app-form__row"><label>Start <input name="start_time" placeholder="09:00"></label><label>End <input name="end_time" placeholder="10:30"></label></div>
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add activity</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
     `,
     transport: `
       <label>Mode <input name="mode" maxlength="80" placeholder="flight, train, bus"></label>
-      <div class="todo-form__row"><label>Origin <input name="origin" maxlength="120"></label><label>Destination <input name="destination" maxlength="120"></label></div>
-      <div class="todo-form__row"><label>Departure <input name="start_time" placeholder="09:00"></label><label>Arrival <input name="end_time" placeholder="11:30"></label></div>
+      <div class="app-form__row"><label>Origin <input name="origin" maxlength="120"></label><label>Destination <input name="destination" maxlength="120"></label></div>
+      <div class="app-form__row"><label>Departure <input name="start_time" placeholder="09:00"></label><label>Arrival <input name="end_time" placeholder="11:30"></label></div>
       <label>Title <input name="title" maxlength="160" placeholder="Optional"></label>
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add travel</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
     `,
@@ -1390,14 +1397,14 @@ async function submit_day_form(store, form) {
 
 function calendar_drag_item_from_store(store, type, id, source_date) {
   const day = store?.day_data_by_date?.get(source_date);
-  const items = type === 'todo' ? day?.todos : type === 'workout' ? day?.workouts : [];
+  const items = type === 'journal' ? day?.journal_entries : type === 'workout' ? day?.workouts : [];
   return (items || []).find((item) => String(item.id) === String(id)) || null;
 }
 
 async function move_calendar_drag_item(store, drag_state, target_date) {
   const item = calendar_drag_item_from_store(store, drag_state.type, drag_state.id, drag_state.source_date);
-  if (drag_state.type === 'todo') {
-    await todo_api.update(drag_state.id, calendar_todo_move_updates(item || {}, target_date));
+  if (drag_state.type === 'journal') {
+    await journal_api.update(drag_state.id, calendar_journal_move_updates(item || {}, target_date));
     return;
   }
   if (drag_state.type === 'workout') {

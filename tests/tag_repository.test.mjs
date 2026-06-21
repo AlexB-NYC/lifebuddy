@@ -33,13 +33,13 @@ test('ensures tags with stable first-created casing', async () => {
 test('sets and replaces entity tags', async () => {
   const db = new FakeD1();
 
-  await set_entity_tags(db, 'user-1', 'todo', 'todo-1', ['ACME', 'errands']);
-  let tags = await get_tags_for_entities(db, 'user-1', 'todo', ['todo-1']);
-  assert.deepEqual(tags['todo-1'].map((tag) => tag.name), ['ACME', 'errands']);
+  await set_entity_tags(db, 'user-1', 'journal_entry', 'journal-1', ['ACME', 'errands']);
+  let tags = await get_tags_for_entities(db, 'user-1', 'journal_entry', ['journal-1']);
+  assert.deepEqual(tags['journal-1'].map((tag) => tag.name), ['ACME', 'errands']);
 
-  await set_entity_tags(db, 'user-1', 'todo', 'todo-1', ['home']);
-  tags = await get_tags_for_entities(db, 'user-1', 'todo', ['todo-1']);
-  assert.deepEqual(tags['todo-1'].map((tag) => tag.name), ['home']);
+  await set_entity_tags(db, 'user-1', 'journal_entry', 'journal-1', ['home']);
+  tags = await get_tags_for_entities(db, 'user-1', 'journal_entry', ['journal-1']);
+  assert.deepEqual(tags['journal-1'].map((tag) => tag.name), ['home']);
 
   const all_tags = await list_tags(db, 'user-1');
   assert.deepEqual(all_tags.map((tag) => tag.slug), ['acme', 'errands', 'home']);

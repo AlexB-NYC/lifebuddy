@@ -7,7 +7,11 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
     display_location: false,
+    display_notes: false,
     location_colors: Object.freeze([]),
+  }),
+  journal: Object.freeze({
+    notes_immutable: false,
   }),
 });
 
@@ -46,7 +50,11 @@ export function normalize_user_settings(settings = {}) {
       normal_day_color: normalize_hex_color(calendar.normal_day_color, DEFAULT_USER_SETTINGS.calendar.normal_day_color),
       work_shift_color: normalize_hex_color(calendar.work_shift_color, DEFAULT_USER_SETTINGS.calendar.work_shift_color),
       display_location: calendar.display_location === true,
+      display_notes: calendar.display_notes === true,
       location_colors: normalize_location_color_rules(calendar.location_colors || []),
+    },
+    journal: {
+      notes_immutable: settings.journal?.notes_immutable === true,
     },
   };
 }
@@ -136,6 +144,10 @@ async function save_settings(store, updates) {
       ...store.settings.calendar,
       ...(updates.calendar || {}),
     },
+    journal: {
+      ...store.settings.journal,
+      ...(updates.journal || {}),
+    },
   });
   store.settings = normalize_user_settings(await settings_api.update(next));
   return store.settings;
@@ -148,10 +160,13 @@ function settings_elements() {
     close_button: document.getElementById('close-settings-modal'),
     form: document.getElementById('user-settings-form'),
     calendar_form: document.getElementById('calendar-settings-form'),
+    journal_form: document.getElementById('journal-settings-form'),
     appearance: document.getElementById('settings-appearance'),
     normal_color: document.getElementById('settings-normal-day-color'),
     work_color: document.getElementById('settings-work-shift-color'),
     display_location: document.getElementById('settings-display-location'),
+    display_notes: document.getElementById('settings-display-notes'),
+    notes_immutable: document.getElementById('settings-notes-immutable'),
     time_abstraction_list: document.getElementById('settings-time-abstractions'),
     time_abstraction_form: document.getElementById('settings-time-abstraction-form'),
     location_form: document.getElementById('settings-location-form'),
@@ -199,36 +214,43 @@ function set_status(message, is_error = false) {
 }
 
 function settings_payload_from_form(store) {
-  const { appearance, normal_color, work_color, display_location } = settings_elements();
+  const { appearance, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
   return normalize_user_settings({
     appearance: appearance?.value || store.settings.appearance,
     calendar: {
       normal_day_color: normal_color?.value || store.settings.calendar.normal_day_color,
       work_shift_color: work_color?.value || store.settings.calendar.work_shift_color,
       display_location: display_location?.checked ?? store.settings.calendar.display_location,
+      display_notes: display_notes?.checked ?? store.settings.calendar.display_notes,
       location_colors: store.settings.calendar.location_colors,
+    },
+    journal: {
+      notes_immutable: notes_immutable?.checked ?? store.settings.journal.notes_immutable,
     },
   });
 }
 
 function calendar_payload_from_form(store) {
-  const { display_location } = settings_elements();
+  const { display_location, display_notes } = settings_elements();
   return normalize_user_settings({
     ...store.settings,
     calendar: {
       ...store.settings.calendar,
       display_location: display_location?.checked ?? false,
+      display_notes: display_notes?.checked ?? false,
     },
   });
 }
 
 export function render_settings(store) {
   const settings = normalize_user_settings(store.settings);
-  const { appearance, normal_color, work_color, display_location, location_rules, time_abstraction_list } = settings_elements();
+  const { appearance, normal_color, work_color, display_location, display_notes, notes_immutable, location_rules, time_abstraction_list } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
   if (display_location) display_location.checked = settings.calendar.display_location;
+  if (display_notes) display_notes.checked = settings.calendar.display_notes;
+  if (notes_immutable) notes_immutable.checked = settings.journal.notes_immutable;
 
   if (location_rules) {
     location_rules.innerHTML = '';
@@ -324,8 +346,11 @@ export function wire_settings_controls(store, on_change = () => {}) {
     close_button,
     form,
     calendar_form,
+    journal_form,
     appearance,
     display_location,
+    display_notes,
+    notes_immutable,
     location_form,
     location_rules,
     time_abstraction_list,
@@ -372,6 +397,20 @@ export function wire_settings_controls(store, on_change = () => {}) {
     await on_change(store.settings);
   }
 
+  async function save_journal_settings() {
+    const next = normalize_user_settings({
+      ...store.settings,
+      journal: {
+        ...store.settings.journal,
+        notes_immutable: notes_immutable?.checked ?? false,
+      },
+    });
+    store.settings = await save_settings(store, next);
+    apply_user_settings(store.settings);
+    render_settings(store);
+    await on_change(store.settings);
+  }
+
   calendar_form?.addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
@@ -386,6 +425,36 @@ export function wire_settings_controls(store, on_change = () => {}) {
     try {
       await save_calendar_settings();
       set_status('Calendar settings saved.');
+    } catch (error) {
+      set_status(error.message, true);
+      render_settings(store);
+    }
+  });
+
+  display_notes?.addEventListener('change', async () => {
+    try {
+      await save_calendar_settings();
+      set_status('Calendar settings saved.');
+    } catch (error) {
+      set_status(error.message, true);
+      render_settings(store);
+    }
+  });
+
+  journal_form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await save_journal_settings();
+      set_status('Journal settings saved.');
+    } catch (error) {
+      set_status(error.message, true);
+    }
+  });
+
+  notes_immutable?.addEventListener('change', async () => {
+    try {
+      await save_journal_settings();
+      set_status('Journal settings saved.');
     } catch (error) {
       set_status(error.message, true);
       render_settings(store);

@@ -7,7 +7,7 @@ import {
   user_file_usage,
 } from '../../_lib/files_repository.mjs';
 import { error_response, json_response } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 
 function has_bucket(env = {}) {
   return !!env.FILE_BUCKET;

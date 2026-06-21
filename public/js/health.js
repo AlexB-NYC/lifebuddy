@@ -815,7 +815,7 @@ function render_repeat_group(store, block, block_index) {
   if (!block.items?.length) block.items = [default_item()];
   return `
     <div class="fitness-block-fields">
-      <div class="todo-form__row">
+      <div class="app-form__row">
         <label>Group name <input data-fitness-block-field="name" maxlength="160" value="${escape_html(block.name)}" placeholder="Heavy Bag Circuit"></label>
         <label>Rounds <input data-fitness-block-field="repeat_count" type="number" min="1" step="1" value="${escape_html(block.repeat_count || DEFAULT_GROUP_ROUNDS)}"></label>
       </div>
@@ -831,7 +831,7 @@ function render_rounds_group(store, block, block_index) {
   ensure_rounds(block);
   return `
     <div class="fitness-block-fields">
-      <div class="todo-form__row">
+      <div class="app-form__row">
         <label>Group name <input data-fitness-block-field="name" maxlength="160" value="${escape_html(block.name)}" placeholder="Jump Rope Ladder"></label>
         <label>Rounds <input data-fitness-block-field="repeat_count" type="number" min="1" step="1" value="${escape_html(block.repeat_count || DEFAULT_GROUP_ROUNDS)}"></label>
       </div>
@@ -852,7 +852,7 @@ function render_rounds_group(store, block, block_index) {
 
 function render_group_block(store, block, block_index) {
   return `
-    <div class="todo-form__row">
+    <div class="app-form__row">
       <label>Mode
         <select data-fitness-block-field="variation_mode">
           <option value="repeat" ${block.variation_mode === 'repeat' ? 'selected' : ''}>Repeat same sequence</option>

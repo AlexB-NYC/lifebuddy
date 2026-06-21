@@ -1,5 +1,5 @@
 import { error_response, json_response, read_json } from '../../../../_lib/http.mjs';
-import { has_db } from '../../../../_lib/todo_repository.mjs';
+import { has_db } from '../../../../_lib/journal_repository.mjs';
 import { set_recurring_skip } from '../../../../_lib/finance_repository.mjs';
 import { current_user_id } from '../../../../_lib/auth_repository.mjs';
 

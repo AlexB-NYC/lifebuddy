@@ -82,7 +82,7 @@ function with_fake_document(callback) {
   const section = new FakeElement('section');
   section.id = 'calendar-view';
   const status = new FakeElement('div');
-  status.className = 'todo-states';
+  status.className = 'app-states';
   section.append(status);
 
   globalThis.document = {

@@ -1,6 +1,6 @@
 import { auth_payload, create_session, create_telegram_link_code, create_user_with_password, session_cookie_header, telegram_setup_payload } from '../../_lib/auth_repository.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 
 function validate_password_confirmation(body = {}) {
   if (!Object.hasOwn(body, 'password_confirm')) throw new Error('Password confirmation is required.');

@@ -6,7 +6,7 @@ import {
   validate_fitness_date,
 } from '../../../_lib/fitness_repository.mjs';
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
-import { has_db } from '../../../_lib/todo_repository.mjs';
+import { has_db } from '../../../_lib/journal_repository.mjs';
 
 function range_from_url(url) {
   const start_date = validate_fitness_date(url.searchParams.get('start_date'), 'start_date');
