@@ -84,6 +84,20 @@ function sort_journal_entries(entries) {
   });
 }
 
+function platform_log_from_binds(values, id) {
+  return {
+    id,
+    created_at: new Date().toISOString(),
+    request_id: values[0],
+    level: values[1],
+    source: values[2],
+    operation: values[3],
+    message: values[4],
+    user_id: values[5],
+    details_json: values[6],
+  };
+}
+
 function time_abstraction_from_binds(values, is_builtin = false) {
   return {
     id: values[0],
@@ -426,6 +440,11 @@ class FakeStatement {
     }
     if (normalized.startsWith('insert into journal_entries')) {
       this.db.journal_entries.set(this.values[0], journal_entry_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into platform_operation_logs')) {
+      const id = this.db.next_platform_log_id++;
+      this.db.platform_operation_logs.set(id, platform_log_from_binds(this.values, id));
       return { success: true };
     }
     if (normalized.startsWith('insert into calendar_time_abstractions')) {
@@ -1628,6 +1647,40 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from platform_operation_logs')) {
+      let index = 0;
+      let rows = [...this.db.platform_operation_logs.values()];
+      if (normalized.includes('id > ?')) {
+        const after_id = Number(this.values[index++]);
+        rows = rows.filter((row) => Number(row.id) > after_id);
+      }
+      if (normalized.includes('source = ?')) {
+        const source = this.values[index++];
+        rows = rows.filter((row) => row.source === source);
+      }
+      if (normalized.includes('level = ?')) {
+        const level = this.values[index++];
+        rows = rows.filter((row) => row.level === level);
+      }
+      if (normalized.includes('request_id = ?')) {
+        const request_id = this.values[index++];
+        rows = rows.filter((row) => row.request_id === request_id);
+      }
+      if (normalized.includes('message like ?')) {
+        const query = String(this.values[index++] || '').replace(/^%|%$/g, '').toLowerCase();
+        index += 2;
+        rows = rows.filter((row) => [
+          row.message,
+          row.operation,
+          row.details_json,
+        ].some((value) => String(value || '').toLowerCase().includes(query)));
+      }
+      const limit = Number(this.values[this.values.length - 1] || 200);
+      rows.sort((left, right) => Number(left.id) - Number(right.id));
+      if (normalized.includes('order by id desc')) rows.reverse();
+      return { results: rows.slice(0, limit) };
+    }
+
     if (normalized.includes('from journal_entries')) {
       if (normalized.includes("status != 'cancelled'")) {
         const [user_id, start_date, end_date] = this.values;
@@ -1734,9 +1787,11 @@ export class FakeD1 {
     this.user_identities = new Map();
     this.processed_messages = new Map();
     this.pending_messages = new Map();
+    this.platform_operation_logs = new Map();
     this.sync_changes = new Map();
     this.user_settings = new Map();
     this.user_files = new Map();
+    this.next_platform_log_id = 1;
     this.next_sync_change_id = 1;
     this.next_fitness_exercise_id = 1;
     this.next_fitness_workout_id = 1;

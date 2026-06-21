@@ -55,6 +55,32 @@ const PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND = 'workout_schedule_ambiguous_time
 const MAX_TELEGRAM_LIST_ITEMS = 25;
 const UNKNOWN_COMMAND_TEXT = 'Unknown command. Type /help for more info.';
 
+async function log_service_event(logger, event = {}) {
+  if (typeof logger !== 'function') return;
+  try {
+    await logger(event);
+  } catch {
+    // Platform logging must never affect the user-facing operation.
+  }
+}
+
+function parsed_journal_log_details(parsed = {}) {
+  if (!parsed) return {};
+  return {
+    kind: parsed.kind,
+    entry_type: parsed.entry_type,
+    title: parsed.title,
+    entry_date: parsed.entry_date || parsed.due_date || null,
+    start_time: parsed.start_time || parsed.due_time || parsed.due_start_time || null,
+    end_time: parsed.end_time || null,
+    duration_minutes: parsed.duration_minutes || parsed.due_duration_minutes || null,
+    time_abstraction_name: parsed.time_abstraction_name || null,
+    needs_meridiem: Boolean(parsed.needs_meridiem),
+    needs_timezone: Boolean(parsed.needs_timezone),
+    tags: parsed.tags || [],
+  };
+}
+
 function default_user_id(env = {}) {
   return env.DEFAULT_USER_ID || 'default';
 }
@@ -345,9 +371,9 @@ async function run_numbered_update(db, user_id, text, status, message = null) {
   return { text: `Cancelled: ${updated.title}` };
 }
 
-async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
+async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now, logger = null }) {
   const created_at = now.toISOString();
-  return create_journal_entry(db, {
+  const entry_input = {
     id: crypto.randomUUID(),
     user_id,
     kind: parsed.kind || 'entry',
@@ -373,7 +399,54 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
     time_abstraction_id: parsed.time_abstraction_id || null,
     time_abstraction_name: parsed.time_abstraction_name || null,
     tags: parsed.tags,
+  };
+
+  await log_service_event(logger, {
+    source: 'journal',
+    operation: 'telegram.journal.create.start',
+    message: 'Creating Journal entry from Telegram parse result.',
+    user_id,
+    details: {
+      id: entry_input.id,
+      title: entry_input.title,
+      kind: entry_input.kind,
+      entry_type: entry_input.entry_type,
+      entry_date: entry_input.entry_date,
+      start_time: entry_input.start_time,
+      end_time: entry_input.end_time,
+      duration_minutes: entry_input.duration_minutes,
+      tags: entry_input.tags || [],
+    },
   });
+
+  try {
+    const entry = await create_journal_entry(db, entry_input);
+    await log_service_event(logger, {
+      source: 'journal',
+      operation: 'telegram.journal.create.success',
+      message: 'Created Journal entry.',
+      user_id,
+      details: {
+        id: entry.id,
+        title: entry.title,
+        kind: entry.kind,
+        entry_type: entry.entry_type,
+        entry_date: entry.entry_date,
+        start_time: entry.start_time,
+      },
+    });
+    return entry;
+  } catch (error) {
+    await log_service_event(logger, {
+      level: 'error',
+      source: 'journal',
+      operation: 'telegram.journal.create.error',
+      message: 'Journal entry creation failed.',
+      user_id,
+      details: { error: error?.message || String(error), title: entry_input.title },
+    });
+    throw error;
+  }
 }
 
 function format_journal_created(entry) {
@@ -382,18 +455,45 @@ function format_journal_created(entry) {
   return `Added ${label}: ${entry.title}${format_entry_when(entry)}`;
 }
 
-async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now }) {
+async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now, logger = null }) {
   const entry_date = to_local_date_string(now, timezone);
-  const entry = await create_simple_finance_entry(db, {
+  await log_service_event(logger, {
+    source: 'finance',
+    operation: 'telegram.finance.create.start',
+    message: 'Creating finance entry from Telegram parse result.',
     user_id,
-    entry_kind: parsed.entry_kind,
-    amount_cents: parsed.amount_cents,
-    entry_date,
-    description: parsed.description,
-    source,
-    raw_input,
-    tags: parsed.tags,
-  }, now);
+    details: {
+      entry_kind: parsed.entry_kind,
+      amount_cents: parsed.amount_cents,
+      entry_date,
+      description: parsed.description,
+      tags: parsed.tags || [],
+    },
+  });
+
+  let entry;
+  try {
+    entry = await create_simple_finance_entry(db, {
+      user_id,
+      entry_kind: parsed.entry_kind,
+      amount_cents: parsed.amount_cents,
+      entry_date,
+      description: parsed.description,
+      source,
+      raw_input,
+      tags: parsed.tags,
+    }, now);
+  } catch (error) {
+    await log_service_event(logger, {
+      level: 'error',
+      source: 'finance',
+      operation: 'telegram.finance.create.error',
+      message: 'Finance entry creation failed.',
+      user_id,
+      details: { error: error?.message || String(error), description: parsed.description },
+    });
+    throw error;
+  }
   let balances = null;
   try {
     balances = await projected_balances(db, {
@@ -408,6 +508,20 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
   const bank_line = (entry.lines || []).find((line) => line.account?.is_bank_account);
   const account_name = bank_line?.account?.name || balances.account?.name || 'Account';
   const kind_label = entry.entry_kind === 'income' ? 'income' : 'expense';
+  await log_service_event(logger, {
+    source: 'finance',
+    operation: 'telegram.finance.create.success',
+    message: 'Created finance entry.',
+    user_id,
+    details: {
+      id: entry.id,
+      entry_kind: entry.entry_kind,
+      amount_cents: entry.amount_cents,
+      entry_date: entry.entry_date,
+      description: entry.description,
+      account_name,
+    },
+  });
   return {
     entry,
     text: [
@@ -429,7 +543,7 @@ function pending_lookup_for_message(message, kind = PENDING_AMBIGUOUS_MERIDIEM_K
   };
 }
 
-async function handle_pending_meridiem_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_meridiem_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   const meridiem = parse_meridiem_reply(text);
   if (!meridiem) return { text: AM_PM_PROMPT };
 
@@ -440,13 +554,14 @@ async function handle_pending_meridiem_reply(db, user_id, pending, message, text
     source: payload.source || message.channel,
     raw_input: payload.raw_input,
     now,
+    logger,
   });
 
   await delete_pending_message(db, pending_lookup_for_message(message));
   return { text: format_journal_created(entry) };
 }
 
-async function handle_pending_timezone_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_timezone_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   const payload = JSON.parse(pending.payload);
   const selected = select_time_zone_option_reply(text, payload.options || []);
   const prompt = format_time_zone_clarification(payload.options || []);
@@ -485,6 +600,7 @@ async function handle_pending_timezone_reply(db, user_id, pending, message, text
     source: payload.source || message.channel,
     raw_input: payload.raw_input,
     now,
+    logger,
   });
 
   return { text: format_journal_created(entry) };
@@ -650,15 +766,54 @@ function workout_start_time_from_parsed(parsed = {}) {
   return parsed.start_time || parsed.due_time || parsed.due_start_time || null;
 }
 
-async function schedule_workout_from_parsed(db, user_id, workout, parsed, now) {
+async function schedule_workout_from_parsed(db, user_id, workout, parsed, now, logger = null) {
   const start_time = workout_start_time_from_parsed(parsed);
   if (!start_time) return null;
-  return schedule_fitness_workout(db, user_id, {
+  const input = {
     workout_id: workout.id,
     scheduled_date: parsed.entry_date || parsed.due_date,
     start_time,
     duration_minutes: 60,
-  }, now);
+  };
+  await log_service_event(logger, {
+    source: 'workout',
+    operation: 'telegram.workout.schedule.start',
+    message: 'Scheduling workout from Telegram parse result.',
+    user_id,
+    details: {
+      workout_id: workout.id,
+      workout_name: workout.name,
+      scheduled_date: input.scheduled_date,
+      start_time,
+    },
+  });
+  try {
+    const scheduled = await schedule_fitness_workout(db, user_id, input, now);
+    await log_service_event(logger, {
+      source: 'workout',
+      operation: 'telegram.workout.schedule.success',
+      message: 'Scheduled workout.',
+      user_id,
+      details: {
+        id: scheduled.id,
+        workout_id: scheduled.workout_id,
+        workout_name: scheduled.workout_name || workout.name,
+        scheduled_date: scheduled.scheduled_date,
+        start_time: scheduled.start_time,
+      },
+    });
+    return scheduled;
+  } catch (error) {
+    await log_service_event(logger, {
+      level: 'error',
+      source: 'workout',
+      operation: 'telegram.workout.schedule.error',
+      message: 'Workout scheduling failed.',
+      user_id,
+      details: { error: error?.message || String(error), workout_id: workout.id, workout_name: workout.name },
+    });
+    throw error;
+  }
 }
 
 async function prompt_for_workout_list(db, user_id, message, now) {
@@ -740,11 +895,29 @@ async function prompt_for_workout_timezone(db, user_id, message, workout, parsed
   return { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
 }
 
-async function schedule_workout_from_text(db, user_id, message, workout, date_time_text, { timezone, now, raw_input }) {
+async function schedule_workout_from_text(db, user_id, message, workout, date_time_text, { timezone, now, raw_input, logger = null }) {
   const text = String(date_time_text || '').trim();
   if (!text) return prompt_for_workout_time(db, user_id, message, workout, { timezone, raw_input, now });
 
+  await log_service_event(logger, {
+    source: 'workout',
+    operation: 'telegram.workout.parse.start',
+    message: 'Parsing workout schedule date and time.',
+    user_id,
+    details: { workout_id: workout.id, workout_name: workout.name, date_time_text: text },
+  });
   const parsed = await workout_schedule_parse(db, user_id, text, { timezone, now });
+  await log_service_event(logger, {
+    source: 'workout',
+    operation: 'telegram.workout.parse.result',
+    message: 'Parsed workout schedule date and time.',
+    user_id,
+    details: {
+      workout_id: workout.id,
+      workout_name: workout.name,
+      ...parsed_journal_log_details(parsed),
+    },
+  });
   if (parsed.needs_timezone && message.channel === 'telegram') {
     return prompt_for_workout_timezone(db, user_id, message, workout, parsed, { timezone, raw_input: text, now });
   }
@@ -754,7 +927,7 @@ async function schedule_workout_from_text(db, user_id, message, workout, date_ti
 
   let scheduled;
   try {
-    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now, logger);
   } catch {
     return { text: 'I could not understand when to schedule that. Try something like: Workout 3 Saturday at 3pm' };
   }
@@ -764,9 +937,23 @@ async function schedule_workout_from_text(db, user_id, message, workout, date_ti
   return { text: scheduled_workout_confirmation(scheduled) };
 }
 
-async function handle_workout_schedule_match(db, user_id, message, match, { timezone, now, direct = false }) {
+async function handle_workout_schedule_match(db, user_id, message, match, { timezone, now, direct = false, logger = null }) {
   const workouts = await get_numbered_saved_workouts(db, user_id);
   const workout = workout_by_number(workouts, match.workout_number);
+  await log_service_event(logger, {
+    source: 'workout',
+    operation: 'telegram.workout.lookup',
+    message: workout ? 'Matched Telegram workout number.' : 'Telegram workout number was not found.',
+    user_id,
+    level: workout ? 'info' : 'warn',
+    details: {
+      workout_number: match.workout_number,
+      workout_id: workout?.id || null,
+      workout_name: workout?.name || null,
+      available_count: workouts.length,
+      direct,
+    },
+  });
   if (!workout) {
     if (direct) return { text: `I couldn't find workout #${match.workout_number}. Send /workouts to see saved workouts.` };
     return {
@@ -781,10 +968,11 @@ async function handle_workout_schedule_match(db, user_id, message, match, { time
     timezone,
     now,
     raw_input: message.text,
+    logger,
   });
 }
 
-async function handle_pending_workout_list_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_workout_list_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   if (is_workout_schedule_cancel(text)) {
     await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
     return { text: 'Workout scheduling cancelled.' };
@@ -816,10 +1004,11 @@ async function handle_pending_workout_list_reply(db, user_id, pending, message, 
     timezone,
     now,
     raw_input: text,
+    logger,
   });
 }
 
-async function handle_pending_workout_time_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_workout_time_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   if (is_workout_schedule_cancel(text)) {
     await delete_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_TIME_KIND));
     return { text: 'Workout scheduling cancelled.' };
@@ -831,6 +1020,7 @@ async function handle_pending_workout_time_reply(db, user_id, pending, message, 
     timezone: payload.timezone || timezone,
     now,
     raw_input: text,
+    logger,
   });
   if (
     !response.text.startsWith('When should I schedule ')
@@ -841,7 +1031,7 @@ async function handle_pending_workout_time_reply(db, user_id, pending, message, 
   return response;
 }
 
-async function handle_pending_workout_meridiem_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_workout_meridiem_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   const meridiem = parse_meridiem_reply(text);
   if (!meridiem) return { text: AM_PM_PROMPT };
 
@@ -850,7 +1040,7 @@ async function handle_pending_workout_meridiem_reply(db, user_id, pending, messa
   const workout = { id: payload.workout_id, name: payload.workout_name || 'Workout' };
   let scheduled;
   try {
-    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now, logger);
   } catch {
     scheduled = null;
   }
@@ -860,7 +1050,7 @@ async function handle_pending_workout_meridiem_reply(db, user_id, pending, messa
   return { text: scheduled_workout_confirmation(scheduled) };
 }
 
-async function handle_pending_workout_timezone_reply(db, user_id, pending, message, text, timezone, now) {
+async function handle_pending_workout_timezone_reply(db, user_id, pending, message, text, timezone, now, logger = null) {
   const payload = JSON.parse(pending.payload || '{}');
   const selected = select_time_zone_option_reply(text, payload.options || []);
   const prompt = format_time_zone_clarification(payload.options || []);
@@ -892,7 +1082,7 @@ async function handle_pending_workout_timezone_reply(db, user_id, pending, messa
 
   let scheduled;
   try {
-    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now);
+    scheduled = await schedule_workout_from_parsed(db, user_id, workout, parsed, now, logger);
   } catch {
     scheduled = null;
   }
@@ -947,20 +1137,53 @@ async function handle_known_command(db, user_id, message, text, timezone, now) {
   return null;
 }
 
-export async function handle_incoming_message({ db, env = {}, message, now = new Date() }) {
+export async function handle_incoming_message({ db, env = {}, message, now = new Date(), request_id = null, logger = null }) {
   if (!db) return { text: 'Journal storage is not configured.' };
 
   const text = String(message?.text || '').trim();
+  await log_service_event(logger, {
+    source: message?.channel === 'telegram' ? 'telegram' : 'journal',
+    operation: 'telegram.parser.start',
+    message: 'Started incoming message routing.',
+    details: {
+      request_id,
+      channel: message?.channel,
+      external_user_id: message?.external_user_id,
+      external_message_id: message?.external_message_id,
+      message_text: text,
+    },
+  });
   if (!text) return { text: 'Send a Journal entry, note, or /help for examples.' };
   if (text.length > MAX_MESSAGE_LENGTH) return { text: 'Message is too long. Please keep Journal messages under 2000 characters.' };
-  if (!is_authorized_message(message, env)) return { text: 'Not authorized.' };
+  if (!is_authorized_message(message, env)) {
+    await log_service_event(logger, {
+      level: 'warn',
+      source: 'telegram',
+      operation: 'telegram.auth.rejected',
+      message: 'Rejected unauthorized Telegram message.',
+      details: { external_user_id: message.external_user_id },
+    });
+    return { text: 'Not authorized.' };
+  }
 
   if (message.external_message_id && await has_processed_message(db, message.channel, message.external_message_id)) {
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.message.duplicate',
+      message: 'Ignored duplicate Telegram message.',
+      details: { external_message_id: message.external_message_id },
+    });
     return { text: 'OK.' };
   }
 
   const link_code = message.channel === 'telegram' ? telegram_link_code(text) : null;
   if (link_code) {
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.command.detected',
+      message: 'Detected Telegram link command.',
+      details: { command: '/link' },
+    });
     const linked = await use_telegram_link_code(db, link_code, {
       external_user_id: message.external_user_id,
       display_name: message.display_name || null,
@@ -973,6 +1196,13 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
 
   const user_id = await resolve_message_user_id(db, env, message);
   if (!user_id) {
+    await log_service_event(logger, {
+      level: 'warn',
+      source: 'telegram',
+      operation: 'telegram.auth.unlinked',
+      message: 'Telegram user is not linked.',
+      details: { external_user_id: message.external_user_id },
+    });
     await mark_processed_message(db, message);
     return { text: 'Telegram is not linked yet. Sign in to LifeBuddy, open Settings, generate a Telegram link code, then send /link CODE here.' };
   }
@@ -993,6 +1223,13 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
 
   const slash_command = message.channel === 'telegram' ? telegram_slash_command(text) : null;
   if (slash_command) {
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.command.detected',
+      message: 'Detected Telegram slash command.',
+      user_id,
+      details: { normalized_text: slash_command.normalized_text },
+    });
     let command_outgoing;
     try {
       command_outgoing = await handle_known_command(db, user_id, message, slash_command.normalized_text, timezone, now);
@@ -1000,54 +1237,114 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       command_outgoing = { text: error.message };
     }
     await mark_processed_message(db, message);
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: command_outgoing ? 'telegram.command.handled' : 'telegram.command.unknown',
+      message: command_outgoing ? 'Handled Telegram slash command.' : 'Unknown Telegram slash command.',
+      level: command_outgoing ? 'info' : 'warn',
+      user_id,
+      details: {
+        normalized_text: slash_command.normalized_text,
+        response_text: command_outgoing?.text || UNKNOWN_COMMAND_TEXT,
+      },
+    });
     return command_outgoing || { text: UNKNOWN_COMMAND_TEXT };
   }
 
   if (message.channel === 'telegram') {
     const pending_timezone = await get_pending_message(db, pending_lookup_for_message(message, PENDING_AMBIGUOUS_TIMEZONE_KIND));
     if (pending_timezone) {
-      const pending_outgoing = await handle_pending_timezone_reply(db, user_id, pending_timezone, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending timezone reply.',
+        user_id,
+        details: { pending_kind: PENDING_AMBIGUOUS_TIMEZONE_KIND },
+      });
+      const pending_outgoing = await handle_pending_timezone_reply(db, user_id, pending_timezone, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_meridiem = await get_pending_message(db, pending_lookup_for_message(message));
     if (pending_meridiem) {
-      const pending_outgoing = await handle_pending_meridiem_reply(db, user_id, pending_meridiem, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending AM/PM reply.',
+        user_id,
+        details: { pending_kind: PENDING_AMBIGUOUS_MERIDIEM_KIND },
+      });
+      const pending_outgoing = await handle_pending_meridiem_reply(db, user_id, pending_meridiem, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_workout_timezone = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND));
     if (pending_workout_timezone) {
-      const pending_outgoing = await handle_pending_workout_timezone_reply(db, user_id, pending_workout_timezone, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending workout timezone reply.',
+        user_id,
+        details: { pending_kind: PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND },
+      });
+      const pending_outgoing = await handle_pending_workout_timezone_reply(db, user_id, pending_workout_timezone, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_workout_meridiem = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND));
     if (pending_workout_meridiem) {
-      const pending_outgoing = await handle_pending_workout_meridiem_reply(db, user_id, pending_workout_meridiem, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending workout AM/PM reply.',
+        user_id,
+        details: { pending_kind: PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND },
+      });
+      const pending_outgoing = await handle_pending_workout_meridiem_reply(db, user_id, pending_workout_meridiem, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_workout_list = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_LIST_KIND));
     if (pending_workout_list) {
-      const pending_outgoing = await handle_pending_workout_list_reply(db, user_id, pending_workout_list, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending workout list reply.',
+        user_id,
+        details: { pending_kind: PENDING_WORKOUT_LIST_KIND },
+      });
+      const pending_outgoing = await handle_pending_workout_list_reply(db, user_id, pending_workout_list, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_workout_time = await get_pending_message(db, pending_lookup_for_message(message, PENDING_WORKOUT_TIME_KIND));
     if (pending_workout_time) {
-      const pending_outgoing = await handle_pending_workout_time_reply(db, user_id, pending_workout_time, message, text, timezone, now);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending workout time reply.',
+        user_id,
+        details: { pending_kind: PENDING_WORKOUT_TIME_KIND },
+      });
+      const pending_outgoing = await handle_pending_workout_time_reply(db, user_id, pending_workout_time, message, text, timezone, now, logger);
       await mark_processed_message(db, message);
       return pending_outgoing;
     }
 
     const pending_list_choice = await get_pending_message(db, pending_lookup_for_message(message, PENDING_LIST_CHOICE_KIND));
     if (pending_list_choice) {
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.pending.matched',
+        message: 'Handling pending list choice reply.',
+        user_id,
+        details: { pending_kind: PENDING_LIST_CHOICE_KIND },
+      });
       const pending_outgoing = await handle_pending_list_choice_reply(db, user_id, pending_list_choice, message, text, timezone, now);
       await mark_processed_message(db, message);
       return pending_outgoing;
@@ -1066,23 +1363,72 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       ? parse_workout_schedule_message(text, { allow_bare_number: false })
       : null;
     if (!outgoing && workout_match?.matched) {
-      outgoing = await handle_workout_schedule_match(db, user_id, message, workout_match, { timezone, now, direct: true });
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.workout.matched',
+        message: 'Telegram message matched workout scheduling route.',
+        user_id,
+        details: {
+          workout_number: workout_match.workout_number,
+          date_time_text: workout_match.date_time_text,
+          direct: true,
+        },
+      });
+      outgoing = await handle_workout_schedule_match(db, user_id, message, workout_match, { timezone, now, direct: true, logger });
     }
 
     const finance = !outgoing && looks_like_finance_message(text) ? parse_finance_message(text) : null;
     if (!outgoing && finance) {
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.finance.matched',
+        message: 'Telegram message matched finance parser.',
+        user_id,
+        details: {
+          entry_kind: finance.entry_kind,
+          amount_cents: finance.amount_cents,
+          description: finance.description,
+          tags: finance.tags || [],
+        },
+      });
       const created = await create_finance_from_parsed(db, user_id, finance, {
         timezone,
         source: message.channel,
         raw_input: text,
         now,
+        logger,
       });
       outgoing = { text: created.text };
     } else if (!outgoing && looks_like_finance_message(text)) {
+      await log_service_event(logger, {
+        level: 'warn',
+        source: 'telegram',
+        operation: 'telegram.finance.parse_failed',
+        message: 'Telegram message looked like finance but did not parse.',
+        user_id,
+        details: { message_text: text },
+      });
       outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
     } else if (!outgoing) {
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.parser.route',
+        message: 'Routing Telegram message to Journal parser.',
+        user_id,
+        details: { route: 'journal' },
+      });
       const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
       const parsed = parse_journal_input(text, { timezone, now, time_abstractions });
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.parser.result',
+        message: `Parsed Telegram message as ${parsed.kind === 'note' ? 'note' : parsed.entry_type || 'event'}.`,
+        user_id,
+        details: {
+          message_text: text,
+          ...parsed_journal_log_details(parsed),
+        },
+      });
       if (!parsed.title) return { text: 'I could not find a Journal title. Try: remind me to pay rent Friday' };
 
       if (parsed.needs_timezone && message.channel === 'telegram') {
@@ -1099,6 +1445,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
           source: message.channel,
           raw_input: text,
           now,
+          logger,
         });
 
         outgoing = { text: format_journal_created(entry) };
