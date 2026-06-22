@@ -6,7 +6,7 @@ import { onRequestPatch as updateExercise } from '../functions/api/fitness/exerc
 import { onRequestGet as listScheduled, onRequestPost as scheduleWorkout } from '../functions/api/fitness/scheduled-workouts/index.js';
 import { onRequestPatch as updateScheduledWorkout } from '../functions/api/fitness/scheduled-workouts/[id].js';
 import { onRequestGet as listWorkouts, onRequestPost as createWorkout } from '../functions/api/fitness/workouts/index.js';
-import { onRequestDelete as deleteWorkout } from '../functions/api/fitness/workouts/[id].js';
+import { onRequestDelete as deleteWorkout, onRequestPatch as updateWorkout } from '../functions/api/fitness/workouts/[id].js';
 import { onRequestPost as confirmDeleteWorkout } from '../functions/api/fitness/workouts/[id]/delete.js';
 import { FakeD1 } from './fake_d1.mjs';
 
@@ -163,6 +163,8 @@ test('fitness API creates block workouts and schedules them by date range', asyn
   assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.workout_name, item.summary_lines[0]]), [
     ['2026-06-20', '07:00', '08:00', 'Conditioning Strength', '3 rounds of Heavy Bag Circuit'],
   ]);
+  assert.equal(scheduled_body.data[0].workout.name, 'Conditioning Strength');
+  assert.equal(scheduled_body.data[0].workout.blocks.length, 2);
 });
 
 test('fitness scheduled API moves a scheduled workout date without changing timing metadata', async () => {
@@ -259,10 +261,10 @@ test('fitness API creates, lists, and schedules composite workout references', a
     ['workout_ref', 'Isometrics'],
   ]);
   assert.deepEqual(composite.summary_lines, [
-    'Include: Calisthenics',
+    'Calisthenics',
     '  Exercises',
     '  Push-Up — 25 reps',
-    'Include: Isometrics',
+    'Isometrics',
     '  Exercises',
     '  Plank — 3 reps × 0:30',
   ]);
@@ -286,6 +288,55 @@ test('fitness API creates, lists, and schedules composite workout references', a
     env: env(db),
   })).json();
   assert.deepEqual(scheduled_body.data.map((item) => item.workout_name), ['Bodyweight Maintenance']);
+});
+
+test('fitness API updates saved workout templates in place', async () => {
+  const db = new FakeD1();
+  const push_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Push-Up', show_reps: true }), env: env(db) });
+  const squat_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Bodyweight Squat', show_reps: true }), env: env(db) });
+  const push = (await push_response.json()).data;
+  const squat = (await squat_response.json()).data;
+
+  const created_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Draft',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: push.id, reps: 20 }] }],
+    }),
+    env: env(db),
+  });
+  const created = (await created_response.json()).data;
+
+  const update_response = await updateWorkout({
+    request: request(`/api/fitness/workouts/${created.id}`, {
+      name: 'Calisthenics',
+      notes: 'Updated in place',
+      blocks: [{
+        block_type: 'group',
+        name: null,
+        variation_mode: 'repeat',
+        repeat_count: 3,
+        items: [
+          { exercise_id: squat.id, reps: 40 },
+          { exercise_id: push.id, reps: 25 },
+        ],
+      }],
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: String(created.id) },
+  });
+  const updated = (await update_response.json()).data;
+  assert.equal(update_response.status, 200);
+  assert.equal(updated.id, created.id);
+  assert.equal(updated.name, 'Calisthenics');
+  assert.equal(updated.notes, 'Updated in place');
+  assert.deepEqual(updated.summary_lines, [
+    'Exercises · 3 sets',
+    'Bodyweight Squat — 40 reps',
+    'Push-Up — 25 reps',
+  ]);
+
+  const workouts_body = await (await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) })).json();
+  assert.deepEqual(workouts_body.data.map((workout) => workout.name), ['Calisthenics']);
 });
 
 test('fitness API returns referenced delete blockers and confirms delete actions', async () => {

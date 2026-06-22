@@ -9,7 +9,7 @@ import {
   calendar_card_location,
   calendar_cell_location,
   calendar_card_snippets,
-  calendar_todo_move_updates,
+  calendar_journal_move_updates,
   calendar_item_time_range,
   calendar_item_time,
   day_has_work_shifts,
@@ -264,7 +264,7 @@ test('calendar section refresh loading can keep existing content mounted', () =>
   const section = new FakeElement('section');
   section.id = 'calendar-view';
   const status = new FakeElement('div');
-  status.className = 'todo-states';
+  status.className = 'journal-states';
   section.append(status);
   const container = new FakeElement('div');
   container.id = 'calendar-container';
@@ -336,7 +336,7 @@ test('calendar_card_location respects display location setting without affecting
   assert.equal(calendar_day_colors(day, hidden_settings).background, 'rgba(127, 29, 29, 0.48)');
 });
 
-test('day_detail_sections combines activities and todos and collapses transport and lodging into travel', () => {
+test('day_detail_sections combines activities and Journal entries and collapses transport and lodging into travel', () => {
   const sections = day_detail_sections({
     date: '2026-06-10',
     location: null,
@@ -346,7 +346,7 @@ test('day_detail_sections combines activities and todos and collapses transport 
       { kind: 'transport', title: 'Flight' },
       { kind: 'lodging', title: 'Backup hotel' },
     ],
-    todos: [{ title: 'Pack' }],
+    journal_entries: [{ title: 'Pack' }],
     notes: 'Bring jacket',
   });
 
@@ -411,45 +411,42 @@ test('normalize_calendar_time returns zero-padded 24-hour times for precise valu
   assert.equal(normalize_calendar_time('not a time'), null);
 });
 
-test('calendar_item_time prefers todo due_time then due_at and do_at', () => {
-  assert.equal(calendar_item_time({ title: 'Due time', due_time: '8:30 AM', due_at: '2026-06-10T09:30:00' }), '08:30');
-  assert.equal(calendar_item_time({ title: 'Due at', due_at: '2026-06-10T18:00:00' }), '18:00');
-  assert.equal(calendar_item_time({ title: 'Do at', do_at: '2026-06-10T06:00:00' }), '06:00');
-  assert.equal(calendar_item_time({ title: 'Label only', due_time: 'morning' }), null);
+test('calendar_item_time prefers journal start_time then start_at', () => {
+  assert.equal(calendar_item_time({ title: 'Start time', start_time: '8:30 AM', start_at: '2026-06-10T09:30:00' }), '08:30');
+  assert.equal(calendar_item_time({ title: 'Start at', start_at: '2026-06-10T18:00:00' }), '18:00');
+  assert.equal(calendar_item_time({ title: 'Label only', start_time: 'morning' }), null);
   assert.equal(calendar_item_time({ kind: 'activity', title: 'Training', start_time: '5:45 PM' }), '17:45');
 });
 
-test('calendar_todo_move_updates preserves time metadata while changing calendar dates', () => {
-  const updates = calendar_todo_move_updates({
-    id: 'todo-1',
-    due_date: '2026-06-10',
-    due_time: '08:30',
-    due_at: '2026-06-10T08:30:00.000Z',
-    do_at: '2026-06-10T07:45:00.000Z',
-    due_start_time: '08:00',
-    due_duration_minutes: 180,
+test('calendar_journal_move_updates preserves time metadata while changing calendar dates', () => {
+  const updates = calendar_journal_move_updates({
+    id: 'journal-1',
+    entry_date: '2026-06-10',
+    start_at: '2026-06-10T08:30:00.000Z',
+    start_time: '08:00',
+    end_time: '11:00',
+    duration_minutes: 180,
     time_abstraction_id: 'morning-abstraction',
     time_abstraction_name: 'morning',
   }, '2026-06-12');
 
   assert.deepEqual(updates, {
-    due_date: '2026-06-12',
-    due_at: '2026-06-12T08:30:00.000Z',
-    do_at: '2026-06-12T07:45:00.000Z',
-    due_time: '08:30',
-    due_start_time: '08:00',
-    due_duration_minutes: 180,
+    entry_date: '2026-06-12',
+    start_at: '2026-06-12T08:30:00.000Z',
+    start_time: '08:00',
+    end_time: '11:00',
+    duration_minutes: 180,
     time_abstraction_id: 'morning-abstraction',
     time_abstraction_name: 'morning',
   });
 });
 
-test('calendar_todo_move_updates keeps date-only todos date-only', () => {
-  assert.deepEqual(calendar_todo_move_updates({
-    id: 'todo-2',
-    due_date: '2026-06-10',
+test('calendar_journal_move_updates keeps date-only entries date-only', () => {
+  assert.deepEqual(calendar_journal_move_updates({
+    id: 'journal-2',
+    entry_date: '2026-06-10',
   }, '2026-06-13'), {
-    due_date: '2026-06-13',
+    entry_date: '2026-06-13',
   });
 });
 
@@ -471,10 +468,19 @@ test('calendar item time ranges expose stacked start and end times for range ite
     end_time: '10:15',
   });
   assert.deepEqual(calendar_item_time_range({
-    title: 'Todo',
-    due_time: '8:30 AM',
+    title: 'Journal',
+    start_time: '8:30 AM',
   }), {
     start_time: '08:30',
+    end_time: null,
+  });
+  assert.deepEqual(calendar_item_time_range({
+    kind: 'workout',
+    start_time: '09:00',
+    end_time: '12:00',
+    duration_minutes: 180,
+  }), {
+    start_time: '09:00',
     end_time: null,
   });
 });
@@ -488,20 +494,20 @@ test('calendar card snippets structure timed ranges and single-time items separa
     work_shifts: [
       { employer_name: 'Denali Park Adventures', effective_job_title: 'HQ Manager', start_time: '13:30', end_time: '21:30' },
     ],
-    todos: [
-      { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
+    journal_entries: [
+      { title: 'Call with Adam and Jay', start_time: '8:30 AM' },
     ],
   });
   const labels = snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]);
   assert.deepEqual(labels, [
-    ['todo', '08:30', null, 'Call with Adam and Jay', 'calendar-line calendar-line--todo'],
+    ['journal', '08:30', null, 'Call with Adam and Jay', 'calendar-line calendar-line--journal'],
     ['work', '13:30', '21:30', 'Denali Park Adventures - HQ Manager', 'calendar-line calendar-line--work calendar-line--timed-range'],
     ['transport', '13:30', '21:30', 'Drive Healy -> Anchorage', 'calendar-line calendar-line--transport calendar-line--timed-range'],
     ['activity', '17:45', null, 'Single time training', 'calendar-line calendar-line--activity'],
   ]);
 });
 
-test('calendar snippets include scheduled workouts as timed workout items', () => {
+test('calendar snippets include scheduled workouts as start-time-only workout items', () => {
   const day = {
     entries: [
       { kind: 'activity', title: 'Coffee', start_time: '09:00' },
@@ -512,25 +518,26 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
     workouts: [
       { id: 44, title: 'Workout: Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
     ],
-    todos: [
-      { id: 'todo-pack', title: 'Pack bag', due_date: '2026-06-20', due_time: '8:30 AM' },
+    journal_entries: [
+      { id: 'journal-pack', title: 'Pack bag', entry_date: '2026-06-20', start_time: '8:30 AM' },
     ],
   };
 
   assert.deepEqual(whats_going_on_items(day).map((item) => [item.type, item.label]), [
-    ['workout', '07:00-08:00 Workout: Push Day'],
-    ['todo', '08:30 Pack bag'],
+    ['workout', '07:00 Workout: Push Day'],
+    ['journal', '08:30 Pack bag'],
     ['activity', '09:00 Coffee'],
     ['work', '13:00-17:00 ACME - Server'],
   ]);
 
   const snippets = calendar_card_snippets(day);
   assert.deepEqual(snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]), [
-    ['workout', '07:00', '08:00', 'Workout: Push Day', 'calendar-line calendar-line--workout calendar-line--timed-range'],
-    ['todo', '08:30', null, 'Pack bag', 'calendar-line calendar-line--todo'],
+    ['workout', '07:00', null, 'Workout: Push Day', 'calendar-line calendar-line--workout'],
+    ['journal', '08:30', null, 'Pack bag', 'calendar-line calendar-line--journal'],
     ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
     ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
   ]);
+  assert.equal(snippets[0].text, '07:00 Workout: Push Day');
   assert.deepEqual(snippets.filter((snippet) => snippet.drag_type).map((snippet) => [
     snippet.type,
     snippet.drag_type,
@@ -538,21 +545,20 @@ test('calendar snippets include scheduled workouts as timed workout items', () =
     snippet.drag_source_date,
   ]), [
     ['workout', 'workout', 44, '2026-06-20'],
-    ['todo', 'todo', 'todo-pack', '2026-06-20'],
+    ['journal', 'journal', 'journal-pack', '2026-06-20'],
   ]);
 });
 
 test('calendar card snippets hide semantic time labels while placing by abstraction start time', () => {
   const snippets = calendar_card_snippets({
-    todos: [
+    journal_entries: [
       {
         title: 'Respond to Datamoon email',
-        due_time: 'morning',
         time_abstraction_name: 'morning',
-        due_start_time: '09:00',
-        due_duration_minutes: 180,
+        start_time: '09:00',
+        duration_minutes: 180,
       },
-      { title: 'Pack gear', due_time: '8:30 AM' },
+      { title: 'Pack gear', start_time: '8:30 AM' },
     ],
   });
 
@@ -564,13 +570,13 @@ test('calendar card snippets hide semantic time labels while placing by abstract
 
 test('calendar card snippets place unresolved semantic morning at the 08:00 fallback anchor', () => {
   const snippets = calendar_card_snippets({
-    todos: [
+    journal_entries: [
       {
         title: 'Respond to email',
-        due_time: 'morning',
+        start_time: 'morning',
         time_abstraction_name: 'morning',
       },
-      { title: 'Pack gear', due_time: '8:00 AM' },
+      { title: 'Pack gear', start_time: '8:00 AM' },
     ],
   });
 
@@ -586,10 +592,10 @@ test('calendar card snippets place unresolved semantic morning at the 08:00 fall
 
 test('calendar card snippets hide abstract afternoon evening and night labels', () => {
   const snippets = calendar_card_snippets({
-    todos: [
-      { title: 'Review notes', due_time: 'afternoon' },
-      { title: 'Call home', due_time: 'evening' },
-      { title: 'Pack bag', due_time: 'night' },
+    journal_entries: [
+      { title: 'Review notes', start_time: 'afternoon' },
+      { title: 'Call home', start_time: 'evening' },
+      { title: 'Pack bag', start_time: 'night' },
     ],
   });
   const by_label = new Map(snippets.map((snippet) => [snippet.label, snippet]));
@@ -605,12 +611,12 @@ test('calendar card snippets hide abstract afternoon evening and night labels', 
   assert.equal(by_label.get('Pack bag').sort_time, '21:00');
 });
 
-test('calendar card snippets place date-only todos at 06:00 without displaying a fake time', () => {
+test('calendar card snippets place date-only Journal entries at 06:00 without displaying a fake time', () => {
   const snippets = calendar_card_snippets({
-    todos: [
+    journal_entries: [
       {
         title: 'Buy groceries',
-        due_date: '2026-06-08',
+        entry_date: '2026-06-08',
       },
     ],
   });
@@ -976,17 +982,17 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
     work_shifts: [
       { employer_name: 'ACME', effective_job_title: 'Warehouse', start_time: '9:00 AM', end_time: '5:00 PM' },
     ],
-    todos: [
+    journal_entries: [
       {
         title: 'Respond to Datamoon email',
-        due_time: 'morning',
+        start_time: 'morning',
         time_abstraction_name: 'morning',
-        due_start_time: '09:00',
-        due_duration_minutes: 180,
+        start_time: '09:00',
+        duration_minutes: 180,
       },
-      { title: 'Call with Adam and Jay', due_time: '8:30 AM' },
-      { title: 'White water rafting', due_at: '2026-06-10T18:00:00' },
-      { title: 'Untimed todo' },
+      { title: 'Call with Adam and Jay', start_time: '8:30 AM' },
+      { title: 'White water rafting', start_at: '2026-06-10T18:00:00' },
+      { title: 'Untimed journal' },
     ],
   });
 
@@ -997,7 +1003,7 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
     '17:45 City Kickboxing training',
     '18:00 White water rafting',
     'Untimed training',
-    'Untimed todo',
+    'Untimed journal',
   ]);
   assert.equal(items.some((item) => /\bTODO\b|\[ \]|\[\]/.test(item.label)), false);
 });

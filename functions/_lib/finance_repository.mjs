@@ -1,5 +1,6 @@
 import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 
 const ACCOUNT_FIELDS = `
   id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
@@ -24,6 +25,8 @@ const ENTRY_KINDS = new Set(['expense', 'income']);
 const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
 const MAX_MONEY_CENTS = 999999999999;
 const MAX_OCCURRENCES = 2000;
+const FINANCE_ENTRY_TAG_ENTITY = 'finance_entry';
+const FINANCE_TEMPLATE_TAG_ENTITY = 'finance_recurring_template';
 
 function clean_text(value) {
   const text = String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -76,6 +79,16 @@ export function parse_money_to_cents(value) {
   const amount = (BigInt(dollars) * 100n) + BigInt(cents.padEnd(2, '0'));
   if (amount <= 0n || amount > BigInt(MAX_MONEY_CENTS)) throw new Error('Amount is out of range.');
   return Number(amount);
+}
+
+function parse_signed_money_to_cents(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  const input = String(value ?? '').trim();
+  if (!input) throw new Error('Amount is required.');
+  const sign = input.startsWith('-') ? -1 : 1;
+  const normalized = input.replace(/^[+-]/, '').replace(/^\$/, '').replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Amount must be a valid currency value.');
+  return sign * parse_money_to_cents(normalized);
 }
 
 function parse_balance_to_cents(value) {
@@ -177,7 +190,39 @@ function normalize_template(row) {
     amount_cents: normalize_int(row.amount_cents),
     is_archived: Number(row.is_archived || 0) ? 1 : 0,
     monthly_days: frequency === 'monthly' ? parse_stored_monthly_days(row.monthly_days) : null,
+    tags: row.tags || [],
   };
+}
+
+function tag_input_for(value = {}) {
+  if (Object.prototype.hasOwnProperty.call(value, 'tags')) return value.tags;
+  if (Object.prototype.hasOwnProperty.call(value, 'tag_names')) return value.tag_names;
+  return undefined;
+}
+
+function has_tag_input(value = {}) {
+  return Object.prototype.hasOwnProperty.call(value, 'tags')
+    || Object.prototype.hasOwnProperty.call(value, 'tag_names');
+}
+
+async function attach_tags_to_entries(db, user_id, entries) {
+  const rows = (entries || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_ENTRY_TAG_ENTITY, rows.map((entry) => entry.id));
+  return rows.map((entry) => ({
+    ...entry,
+    tags: tags_by_id[entry.id] || [],
+  }));
+}
+
+async function attach_tags_to_templates(db, user_id, templates) {
+  const rows = (templates || []).filter(Boolean);
+  if (!rows.length) return rows;
+  const tags_by_id = await get_tags_for_entities(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, rows.map((template) => template.id));
+  return rows.map((template) => ({
+    ...template,
+    tags: tags_by_id[template.id] || [],
+  }));
 }
 
 function system_account_id(user_id, key) {
@@ -245,6 +290,12 @@ async function ensure_non_bank_system_accounts(db, user_id = 'default', now = ne
     {
       id: system_account_id(user_id, 'opening-balances-equity'),
       name: 'Opening Balances Equity',
+      account_type: 'equity',
+      is_system: 1,
+    },
+    {
+      id: system_account_id(user_id, 'reconciliation-adjustments'),
+      name: 'Reconciliation Adjustments',
       account_type: 'equity',
       is_system: 1,
     },
@@ -585,6 +636,10 @@ export async function create_journal_entry(db, entry, now = new Date()) {
     ).run();
   }
 
+  if (has_tag_input(entry)) {
+    await set_entity_tags(db, entry.user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, tag_input_for(entry));
+  }
+
   const created = await get_journal_entry(db, entry.user_id, entry_id);
   await record_sync_change(db, {
     user_id: entry.user_id,
@@ -626,6 +681,8 @@ export async function create_simple_finance_entry(db, {
   offset_account_id,
   source = 'web',
   raw_input = null,
+  tags,
+  tag_names,
 }, now = new Date()) {
   if (!ENTRY_KINDS.has(entry_kind)) throw new Error('entry_kind must be expense or income.');
   const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
@@ -648,6 +705,72 @@ export async function create_simple_finance_entry(db, {
     description,
     source,
     raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines,
+  }, now);
+}
+
+export async function create_reconciliation_entry(db, {
+  user_id,
+  amount_cents,
+  amount,
+  entry_date,
+  description = 'Reconciliation',
+  bank_account_id,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const parsed_amount = amount_cents !== undefined && amount_cents !== null
+    ? parse_signed_money_to_cents(amount_cents)
+    : parse_signed_money_to_cents(amount);
+  if (parsed_amount === 0) throw new Error('Reconciliation amount cannot be zero.');
+  if (Math.abs(parsed_amount) > MAX_MONEY_CENTS) throw new Error('Amount is out of range.');
+
+  await ensure_finance_system_accounts(db, user_id, now);
+  const bank = bank_account_id
+    ? await get_finance_account(db, user_id, bank_account_id)
+    : await get_default_bank_account(db, user_id);
+  if (!bank || !bank.is_bank_account || bank.is_archived) throw new Error('A valid bank account is required.');
+
+  const timestamp = now_iso(now);
+  const offset = {
+    id: system_account_id(user_id, 'reconciliation-adjustments'),
+    user_id,
+    name: 'Reconciliation Adjustments',
+    account_type: 'equity',
+    currency: bank.currency || 'USD',
+    initial_balance_cents: 0,
+    is_bank_account: 0,
+    is_default_bank_account: 0,
+    is_system: 1,
+    is_archived: 0,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+  await insert_account(db, offset);
+
+  const cents = Math.abs(parsed_amount);
+  const lines = parsed_amount > 0
+    ? [
+      { account_id: bank.id, debit_cents: cents, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: cents },
+    ]
+    : [
+      { account_id: offset.id, debit_cents: cents, credit_cents: 0 },
+      { account_id: bank.id, debit_cents: 0, credit_cents: cents },
+    ];
+
+  return create_journal_entry(db, {
+    user_id,
+    entry_date,
+    description: clean_text(description) || 'Reconciliation',
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
     lines,
   }, now);
 }
@@ -679,7 +802,10 @@ export async function get_journal_entry(db, user_id, entry_id) {
   if (!entry) return null;
   const lines = await list_journal_lines_for_entries(db, [entry_id]);
   const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
-  return normalize_entry_with_lines(entry, lines.get(entry_id) || [], accounts);
+  const [tagged] = await attach_tags_to_entries(db, user_id, [
+    normalize_entry_with_lines(entry, lines.get(entry_id) || [], accounts),
+  ]);
+  return tagged || null;
 }
 
 function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
@@ -688,8 +814,13 @@ function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
   let entry_kind = 'journal';
   let amount_cents = normalized_lines.reduce((sum, line) => sum + line.debit_cents, 0);
   if (bank_line) {
-    entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
-    amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+    if (entry.description === 'Reconciliation') {
+      entry_kind = 'reconciliation';
+      amount_cents = bank_line.debit_cents - bank_line.credit_cents;
+    } else {
+      entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
+      amount_cents = bank_line.credit_cents || bank_line.debit_cents;
+    }
   }
 
   return {
@@ -714,7 +845,11 @@ export async function list_journal_entries(db, { user_id, start_date, end_date }
   const entries = entry_result.results || [];
   const lines = await list_journal_lines_for_entries(db, entries.map((entry) => entry.id));
   const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
-  return entries.map((entry) => normalize_entry_with_lines(entry, lines.get(entry.id) || [], accounts));
+  return attach_tags_to_entries(
+    db,
+    user_id,
+    entries.map((entry) => normalize_entry_with_lines(entry, lines.get(entry.id) || [], accounts)),
+  );
 }
 
 function last_day_of_month(year, month) {
@@ -831,6 +966,7 @@ function recurring_occurrence_to_entry(template, occurrence_date, account_map = 
     amount: format_cents_usd(template.amount_cents),
     is_recurring: true,
     is_virtual: true,
+    tags: template.tags || [],
     template,
   };
 }
@@ -900,6 +1036,10 @@ export async function create_recurring_template(db, user_id, input, now = new Da
     template.updated_at,
   ).run();
 
+  if (has_tag_input(input)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template.id, tag_input_for(input));
+  }
+
   const created = await get_recurring_template(db, user_id, template.id);
   await record_sync_change(db, {
     user_id,
@@ -914,11 +1054,14 @@ export async function create_recurring_template(db, user_id, input, now = new Da
 }
 
 export async function get_recurring_template(db, user_id, template_id) {
-  return normalize_template(await db.prepare(`
+  const template = normalize_template(await db.prepare(`
     SELECT ${TEMPLATE_FIELDS}
     FROM finance_recurring_templates
     WHERE user_id = ?1 AND id = ?2
   `).bind(user_id, template_id).first());
+  if (!template) return null;
+  const [tagged] = await attach_tags_to_templates(db, user_id, [template]);
+  return tagged || null;
 }
 
 export async function list_recurring_templates(db, user_id, options = {}) {
@@ -930,7 +1073,7 @@ export async function list_recurring_templates(db, user_id, options = {}) {
       AND (?2 = 1 OR is_archived = 0)
     ORDER BY start_date ASC, description ASC
   `).bind(user_id, options.include_archived ? 1 : 0).all();
-  const templates = (result.results || []).map(normalize_template).filter(Boolean);
+  const templates = await attach_tags_to_templates(db, user_id, (result.results || []).map(normalize_template).filter(Boolean));
   if (!templates.length) return templates;
   const skips = await list_recurring_skips(db, templates.map((template) => template.id));
   return templates.map((template) => ({
@@ -975,6 +1118,9 @@ export async function update_recurring_template(db, user_id, template_id, update
     user_id,
     template_id,
   ).run();
+  if (has_tag_input(updates)) {
+    await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template_id, tag_input_for(updates));
+  }
   const updated = await get_recurring_template(db, user_id, template_id);
   const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
   await record_sync_change(db, {
@@ -1094,6 +1240,7 @@ export async function daily_finance_totals(db, { user_id, start_date, end_date, 
   const entries = await list_finance_entries(db, { user_id, start_date, end_date });
   const by_date = new Map();
   for (const entry of entries) {
+    if (entry.entry_kind === 'reconciliation') continue;
     const bank_line = (entry.lines || []).find((line) => line.account_id === account.id);
     if (!bank_line) continue;
     const current = by_date.get(entry.entry_date) || {
@@ -1118,6 +1265,7 @@ export async function delete_journal_entry(db, user_id, entry_id) {
   if (!existing) throw new Error('Entry not found.');
   if (existing.recurring_template_id) throw new Error('Generated recurring entries cannot be deleted.');
 
+  await set_entity_tags(db, user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, []);
   await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
   await db.prepare('DELETE FROM finance_journal_entries WHERE user_id = ?1 AND id = ?2').bind(user_id, entry_id).run();
   await record_sync_change(db, {

@@ -7,7 +7,7 @@ import {
   validate_password,
   verify_password,
 } from './auth_crypto.mjs';
-import { upsert_user_identity } from './todo_repository.mjs';
+import { upsert_user_identity } from './journal_repository.mjs';
 
 export const SESSION_COOKIE_NAME = '__Host-lifebuddy_session';
 export const LOCAL_SESSION_COOKIE_NAME = 'lifebuddy_session';

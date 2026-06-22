@@ -23,7 +23,7 @@ import {
 import { onRequest as authMiddleware } from '../functions/_middleware.js';
 import { onRequestPost as login } from '../functions/api/auth/login.js';
 import { onRequestPost as signup } from '../functions/api/auth/signup.js';
-import { onRequestGet as listTodos, onRequestPost as createTodo } from '../functions/api/todos/index.js';
+import { onRequestGet as listJournalEntries, onRequestPost as createJournalEntry } from '../functions/api/journal/index.js';
 import { FakeD1 } from './fake_d1.mjs';
 
 function json_request(url, body) {
@@ -315,7 +315,7 @@ test('signup endpoint does not leak unexpected crypto or storage errors', async 
 test('protected API requests without a session return JSON 401', async () => {
   const db = new FakeD1();
   const response = await authMiddleware({
-    request: new Request('https://example.com/api/todos'),
+    request: new Request('https://example.com/api/journal'),
     env: env(db),
     data: {},
     next: () => new Response('should not run'),
@@ -419,26 +419,26 @@ test('authenticated users visiting login paths redirect to the app', async () =>
   }
 });
 
-test('todo API scopes list results to the authenticated user', async () => {
+test('journal API scopes list results to the authenticated user', async () => {
   const db = new FakeD1();
-  await createTodo({
-    request: json_request('https://example.com/api/todos', { name: 'alpha todo' }),
+  await createJournalEntry({
+    request: json_request('https://example.com/api/journal', { name: 'alpha journal entry' }),
     env: env(db),
     data: { current_user: { id: 'user-alpha' } },
   });
-  await createTodo({
-    request: json_request('https://example.com/api/todos', { name: 'beta todo' }),
+  await createJournalEntry({
+    request: json_request('https://example.com/api/journal', { name: 'beta journal entry' }),
     env: env(db),
     data: { current_user: { id: 'user-beta' } },
   });
 
-  const response = await listTodos({
-    request: new Request('https://example.com/api/todos'),
+  const response = await listJournalEntries({
+    request: new Request('https://example.com/api/journal'),
     env: env(db),
     data: { current_user: { id: 'user-alpha' } },
   });
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.deepEqual(body.data.map((todo) => todo.title), ['alpha todo']);
+  assert.deepEqual(body.data.map((entry) => entry.title), ['alpha journal entry']);
 });

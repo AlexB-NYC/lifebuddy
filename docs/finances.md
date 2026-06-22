@@ -115,7 +115,7 @@ Income examples:
 - `got 20 from refund`
 - `earned 75 from coaching`
 
-Finance parsing only activates when the message starts with `spent`, `received`, `got`, or `earned` followed by a valid money amount. Other messages continue through the normal todo parser.
+Finance parsing only activates when the message starts with `spent`, `received`, `got`, or `earned` followed by a valid money amount. Other messages continue through workout scheduling and Journal parsing.
 
 ## Web UI
 

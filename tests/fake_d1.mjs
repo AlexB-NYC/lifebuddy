@@ -26,6 +26,7 @@ function todo_from_binds(values) {
     time_abstraction_name: values[21],
     due_start_time: values[22],
     due_duration_minutes: values[23],
+    entry_type: values[24] || 'todo',
   };
 }
 
@@ -39,6 +40,62 @@ function sort_todos(todos) {
     if (time_a !== time_b) return time_a.localeCompare(time_b);
     return String(a.created_at).localeCompare(String(b.created_at));
   });
+}
+
+function journal_entry_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    kind: values[2],
+    title: values[3],
+    body: values[4],
+    status: values[5],
+    priority: values[6],
+    entry_date: values[7],
+    start_time: values[8],
+    end_time: values[9],
+    duration_minutes: values[10],
+    timezone: values[11],
+    source: values[12],
+    raw_input: values[13],
+    source_timezone: values[14],
+    source_time_text: values[15],
+    start_at: values[16],
+    end_at: values[17],
+    time_abstraction_id: values[18],
+    time_abstraction_name: values[19],
+    created_at: values[20],
+    updated_at: values[21],
+    completed_at: values[22],
+    migrated_from_todo_id: values[23],
+    entry_type: values[24] || (values[23] ? 'todo' : 'event'),
+  };
+}
+
+function sort_journal_entries(entries) {
+  return [...entries].sort((a, b) => {
+    const date_a = a.entry_date || '9999-99-99';
+    const date_b = b.entry_date || '9999-99-99';
+    if (date_a !== date_b) return date_a.localeCompare(date_b);
+    const time_a = a.start_time || '';
+    const time_b = b.start_time || '';
+    if (time_a !== time_b) return time_a.localeCompare(time_b);
+    return String(a.created_at).localeCompare(String(b.created_at));
+  });
+}
+
+function platform_log_from_binds(values, id) {
+  return {
+    id,
+    created_at: new Date().toISOString(),
+    request_id: values[0],
+    level: values[1],
+    source: values[2],
+    operation: values[3],
+    message: values[4],
+    user_id: values[5],
+    details_json: values[6],
+  };
 }
 
 function time_abstraction_from_binds(values, is_builtin = false) {
@@ -124,7 +181,7 @@ function work_shift_template_from_binds(values) {
 }
 
 function fitness_exercise_from_binds(values, id) {
-  if (values.length >= 14) {
+  if (values.length >= 18) {
     return {
       id,
       user_id: values[0],
@@ -135,13 +192,17 @@ function fitness_exercise_from_binds(values, id) {
       show_duration: values[4],
       show_distance: values[5],
       show_sets: values[6],
-      default_reps: values[7],
-      default_duration_seconds: values[8],
-      default_distance_value: values[9],
-      default_distance_unit: values[10],
-      default_sets: values[11],
-      created_at: values[12],
-      updated_at: values[13],
+      show_delta: values[7],
+      default_reps: values[8],
+      default_duration_seconds: values[9],
+      default_distance_value: values[10],
+      default_distance_unit: values[11],
+      default_sets: values[12],
+      default_reps_delta: values[13],
+      default_duration_delta_seconds: values[14],
+      default_distance_delta_value: values[15],
+      created_at: values[16],
+      updated_at: values[17],
     };
   }
   return {
@@ -154,11 +215,15 @@ function fitness_exercise_from_binds(values, id) {
     show_duration: 0,
     show_distance: 0,
     show_sets: 0,
+    show_delta: 0,
     default_reps: null,
     default_duration_seconds: null,
     default_distance_value: null,
     default_distance_unit: 'km',
     default_sets: 1,
+    default_reps_delta: null,
+    default_duration_delta_seconds: null,
+    default_distance_delta_value: null,
     created_at: values[4],
     updated_at: values[5],
   };
@@ -179,11 +244,37 @@ const FITNESS_EXERCISE_CONFIG_COLUMN_DEFAULTS = {
   show_duration: 0,
   show_distance: 0,
   show_sets: 0,
+  show_delta: 0,
   default_reps: null,
   default_duration_seconds: null,
   default_distance_value: null,
   default_distance_unit: 'km',
   default_sets: 1,
+  default_reps_delta: null,
+  default_duration_delta_seconds: null,
+  default_distance_delta_value: null,
+};
+
+const FITNESS_WORKOUT_BLOCK_ITEM_BASE_COLUMNS = [
+  'id',
+  'block_id',
+  'round_number',
+  'position',
+  'exercise_id',
+  'reps',
+  'duration_seconds',
+  'distance_value',
+  'distance_unit',
+  'sets',
+  'notes',
+  'created_at',
+  'updated_at',
+];
+
+const FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS = {
+  reps_delta: null,
+  duration_delta_seconds: null,
+  distance_delta_value: null,
 };
 
 function fitness_workout_from_binds(values, id) {
@@ -240,10 +331,13 @@ function fitness_workout_block_item_from_binds(values, id) {
     duration_seconds: values[5],
     distance_value: values[6],
     distance_unit: values[7],
-    sets: values[8],
-    notes: values[9],
-    created_at: values[10],
-    updated_at: values[11],
+    reps_delta: values.length >= 15 ? values[8] : null,
+    duration_delta_seconds: values.length >= 15 ? values[9] : null,
+    distance_delta_value: values.length >= 15 ? values[10] : null,
+    sets: values.length >= 15 ? values[11] : values[8],
+    notes: values.length >= 15 ? values[12] : values[9],
+    created_at: values.length >= 15 ? values[13] : values[10],
+    updated_at: values.length >= 15 ? values[14] : values[11],
   };
 }
 
@@ -319,6 +413,10 @@ function join_scheduled_fitness_workout(db, row) {
   return {
     ...row,
     workout_name: workout?.name || null,
+    workout_notes: workout?.notes || null,
+    workout_archived_at: workout?.archived_at || null,
+    workout_created_at: workout?.created_at || null,
+    workout_updated_at: workout?.updated_at || null,
   };
 }
 
@@ -338,6 +436,15 @@ class FakeStatement {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.startsWith('insert into todos')) {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into journal_entries')) {
+      this.db.journal_entries.set(this.values[0], journal_entry_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into platform_operation_logs')) {
+      const id = this.db.next_platform_log_id++;
+      this.db.platform_operation_logs.set(id, platform_log_from_binds(this.values, id));
       return { success: true };
     }
     if (normalized.startsWith('insert into calendar_time_abstractions')) {
@@ -547,11 +654,15 @@ class FakeStatement {
         show_duration,
         show_distance,
         show_sets,
+        show_delta,
         default_reps,
         default_duration_seconds,
         default_distance_value,
         default_distance_unit,
         default_sets,
+        default_reps_delta,
+        default_duration_delta_seconds,
+        default_distance_delta_value,
         updated_at,
         user_id,
         exercise_id,
@@ -565,11 +676,15 @@ class FakeStatement {
           show_duration,
           show_distance,
           show_sets,
+          show_delta,
           default_reps,
           default_duration_seconds,
           default_distance_value,
           default_distance_unit,
           default_sets,
+          default_reps_delta,
+          default_duration_delta_seconds,
+          default_distance_delta_value,
           updated_at,
         });
       }
@@ -581,11 +696,15 @@ class FakeStatement {
         show_duration,
         show_distance,
         show_sets,
+        show_delta,
         default_reps,
         default_duration_seconds,
         default_distance_value,
         default_distance_unit,
         default_sets,
+        default_reps_delta,
+        default_duration_delta_seconds,
+        default_distance_delta_value,
         updated_at,
         user_id,
         exercise_id,
@@ -598,11 +717,15 @@ class FakeStatement {
           show_duration,
           show_distance,
           show_sets,
+          show_delta,
           default_reps,
           default_duration_seconds,
           default_distance_value,
           default_distance_unit,
           default_sets,
+          default_reps_delta,
+          default_duration_delta_seconds,
+          default_distance_delta_value,
           updated_at,
         });
       }
@@ -621,6 +744,22 @@ class FakeStatement {
         : null;
       for (const exercise of this.db.fitness_exercises.values()) {
         if (exercise[column] === undefined) exercise[column] = fallback;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('alter table fitness_workout_block_items add column')) {
+      const match = normalized.match(/^alter table fitness_workout_block_items add column\s+([a-z_]+)/);
+      const column = match?.[1];
+      if (!column) throw new Error(`Unsupported ALTER SQL: ${this.sql}`);
+      if (this.db.fitness_workout_block_item_columns.has(column)) {
+        throw new Error(`duplicate column name: ${column}`);
+      }
+      this.db.fitness_workout_block_item_columns.add(column);
+      const fallback = Object.prototype.hasOwnProperty.call(FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS, column)
+        ? FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS[column]
+        : null;
+      for (const item of this.db.fitness_workout_block_items.values()) {
+        if (item[column] === undefined) item[column] = fallback;
       }
       return { success: true };
     }
@@ -659,6 +798,16 @@ class FakeStatement {
       if (workout && workout.user_id === user_id && !workout.archived_at) {
         workout.archived_at = archived_at;
         workout.updated_at = archived_at;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update fitness_workouts set name =')) {
+      const [name, notes, updated_at, user_id, workout_id] = this.values;
+      const workout = this.db.fitness_workouts.get(Number(workout_id));
+      if (workout && workout.user_id === user_id && !workout.archived_at) {
+        workout.name = name;
+        workout.notes = notes;
+        workout.updated_at = updated_at;
       }
       return { success: true };
     }
@@ -901,6 +1050,37 @@ class FakeStatement {
         time_abstraction_name: this.values[19],
         due_start_time: this.values[20],
         due_duration_minutes: this.values[21],
+        entry_type: this.values[22] || current.entry_type || 'todo',
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('update journal_entries')) {
+      const current = this.db.journal_entries.get(this.values[0]);
+      assert.ok(current, 'journal entry should exist before update');
+      this.db.journal_entries.set(this.values[0], {
+        ...current,
+        kind: this.values[1],
+        title: this.values[2],
+        body: this.values[3],
+        status: this.values[4],
+        priority: this.values[5],
+        entry_date: this.values[6],
+        start_time: this.values[7],
+        end_time: this.values[8],
+        duration_minutes: this.values[9],
+        timezone: this.values[10],
+        source: this.values[11],
+        raw_input: this.values[12],
+        source_timezone: this.values[13],
+        source_time_text: this.values[14],
+        start_at: this.values[15],
+        end_at: this.values[16],
+        time_abstraction_id: this.values[17],
+        time_abstraction_name: this.values[18],
+        updated_at: this.values[19],
+        completed_at: this.values[20],
+        migrated_from_todo_id: this.values[21],
+        entry_type: this.values[22] || current.entry_type || 'event',
       });
       return { success: true };
     }
@@ -1065,6 +1245,13 @@ class FakeStatement {
     if (normalized.includes('from todos where id = ?1')) {
       return this.db.todos.get(this.values[0]) || null;
     }
+    if (normalized.includes('from journal_entries where id = ?1 and user_id = ?2')) {
+      const entry = this.db.journal_entries.get(this.values[0]);
+      return entry?.user_id === this.values[1] ? entry : null;
+    }
+    if (normalized.includes('from journal_entries where id = ?1')) {
+      return this.db.journal_entries.get(this.values[0]) || null;
+    }
     if (normalized.includes('from calendar_time_abstractions') && normalized.includes('where user_id = ?1 and name = ?2')) {
       const [user_id, name] = this.values;
       return [...this.db.calendar_time_abstractions.values()]
@@ -1177,6 +1364,14 @@ class FakeStatement {
     if (normalized === 'pragma table_info(fitness_exercises)') {
       return {
         results: [...this.db.fitness_exercise_columns].map((name, index) => ({
+          cid: index,
+          name,
+        })),
+      };
+    }
+    if (normalized === 'pragma table_info(fitness_workout_block_items)') {
+      return {
+        results: [...this.db.fitness_workout_block_item_columns].map((name, index) => ({
           cid: index,
           name,
         })),
@@ -1378,10 +1573,6 @@ class FakeStatement {
       const [user_id, start_date, end_date] = this.values;
       const rows = [...this.db.fitness_scheduled_workouts.values()]
         .filter((row) => row.user_id === user_id && row.scheduled_date >= start_date && row.scheduled_date <= end_date)
-        .filter((row) => {
-          const workout = this.db.fitness_workouts.get(Number(row.workout_id));
-          return workout?.user_id === row.user_id;
-        })
         .map((row) => join_scheduled_fitness_workout(this.db, row))
         .sort((left, right) => String(left.scheduled_date).localeCompare(String(right.scheduled_date)) || String(left.start_time).localeCompare(String(right.start_time)) || Number(left.id) - Number(right.id));
       return { results: rows };
@@ -1456,6 +1647,75 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from platform_operation_logs')) {
+      let index = 0;
+      let rows = [...this.db.platform_operation_logs.values()];
+      if (normalized.includes('id > ?')) {
+        const after_id = Number(this.values[index++]);
+        rows = rows.filter((row) => Number(row.id) > after_id);
+      }
+      if (normalized.includes('source = ?')) {
+        const source = this.values[index++];
+        rows = rows.filter((row) => row.source === source);
+      }
+      if (normalized.includes('level = ?')) {
+        const level = this.values[index++];
+        rows = rows.filter((row) => row.level === level);
+      }
+      if (normalized.includes('request_id = ?')) {
+        const request_id = this.values[index++];
+        rows = rows.filter((row) => row.request_id === request_id);
+      }
+      if (normalized.includes('message like ?')) {
+        const query = String(this.values[index++] || '').replace(/^%|%$/g, '').toLowerCase();
+        index += 2;
+        rows = rows.filter((row) => [
+          row.message,
+          row.operation,
+          row.details_json,
+        ].some((value) => String(value || '').toLowerCase().includes(query)));
+      }
+      const limit = Number(this.values[this.values.length - 1] || 200);
+      rows.sort((left, right) => Number(left.id) - Number(right.id));
+      if (normalized.includes('order by id desc')) rows.reverse();
+      return { results: rows.slice(0, limit) };
+    }
+
+    if (normalized.includes('from journal_entries')) {
+      if (normalized.includes("status != 'cancelled'")) {
+        const [user_id, start_date, end_date] = this.values;
+        let rows = [...this.db.journal_entries.values()]
+          .filter((entry) => entry.user_id === user_id && entry.status !== 'cancelled')
+          .filter((entry) => entry.entry_date >= start_date && entry.entry_date <= end_date);
+        if (normalized.includes("kind != 'note'")) rows = rows.filter((entry) => entry.kind !== 'note');
+        return { results: sort_journal_entries(rows) };
+      }
+
+      let index = 0;
+      let entries = [...this.db.journal_entries.values()];
+      if (normalized.includes('user_id = ?')) {
+        const user_id = this.values[index++];
+        entries = entries.filter((entry) => entry.user_id === user_id);
+      }
+      if (normalized.includes('status = ?')) {
+        const status = this.values[index++];
+        entries = entries.filter((entry) => entry.status === status);
+      }
+      if (normalized.includes('kind = ?')) {
+        const kind = this.values[index++];
+        entries = entries.filter((entry) => entry.kind === kind);
+      }
+      if (normalized.includes('entry_type = ?')) {
+        const entry_type = this.values[index++];
+        entries = entries.filter((entry) => (entry.entry_type || 'event') === entry_type);
+      }
+      if (normalized.includes('entry_date = ?')) {
+        const entry_date = this.values[index++];
+        entries = entries.filter((entry) => entry.entry_date === entry_date);
+      }
+      return { results: sort_journal_entries(entries).slice(0, 100) };
+    }
+
     if (!normalized.includes('from todos')) throw new Error(`Unsupported all SQL: ${this.sql}`);
 
     if (normalized.includes("status != 'cancelled'")) {
@@ -1483,6 +1743,10 @@ class FakeStatement {
       const due_date = this.values[index++];
       todos = todos.filter((todo) => todo.due_date === due_date);
     }
+    if (normalized.includes('entry_type = ?')) {
+      const entry_type = this.values[index++];
+      todos = todos.filter((todo) => (todo.entry_type || 'todo') === entry_type);
+    }
     return { results: sort_todos(todos) };
   }
 }
@@ -1493,6 +1757,7 @@ export class FakeD1 {
     this.auth_sessions = new Map();
     this.telegram_link_codes = new Map();
     this.todos = new Map();
+    this.journal_entries = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
     this.calendar_time_abstractions = new Map();
@@ -1507,6 +1772,10 @@ export class FakeD1 {
     this.fitness_workouts = new Map();
     this.fitness_workout_blocks = new Map();
     this.fitness_workout_block_items = new Map();
+    this.fitness_workout_block_item_columns = new Set([
+      ...FITNESS_WORKOUT_BLOCK_ITEM_BASE_COLUMNS,
+      ...Object.keys(FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS),
+    ]);
     this.fitness_scheduled_workouts = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
@@ -1518,9 +1787,11 @@ export class FakeD1 {
     this.user_identities = new Map();
     this.processed_messages = new Map();
     this.pending_messages = new Map();
+    this.platform_operation_logs = new Map();
     this.sync_changes = new Map();
     this.user_settings = new Map();
     this.user_files = new Map();
+    this.next_platform_log_id = 1;
     this.next_sync_change_id = 1;
     this.next_fitness_exercise_id = 1;
     this.next_fitness_workout_id = 1;

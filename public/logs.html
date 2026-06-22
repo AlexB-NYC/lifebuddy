@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Platform Logs - LifeBuddy</title>
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="logs-page">
+  <main class="platform-logs-shell">
+    <header class="platform-logs-header">
+      <div>
+        <p class="brand__eyebrow">LifeBuddy</p>
+        <h1>Platform Logs</h1>
+        <p>Internal debugging view. Access restriction will be added later.</p>
+      </div>
+      <div class="platform-logs-status" id="platform-logs-status" role="status" aria-live="polite"></div>
+    </header>
+
+    <section class="platform-logs-controls" aria-label="Log controls">
+      <label class="platform-logs-live">
+        <input type="checkbox" id="logs-live-toggle" checked>
+        Live
+      </label>
+      <button type="button" class="btn-primary" id="logs-refresh">Refresh</button>
+      <button type="button" class="btn-subtle" id="logs-clear-view">Clear view</button>
+      <label>
+        Level
+        <select id="logs-level-filter">
+          <option value="">All</option>
+          <option value="debug">Debug</option>
+          <option value="info">Info</option>
+          <option value="warn">Warn</option>
+          <option value="error">Error</option>
+        </select>
+      </label>
+      <label>
+        Source
+        <select id="logs-source-filter">
+          <option value="">All</option>
+          <option value="telegram">Telegram</option>
+          <option value="journal">Journal</option>
+          <option value="finance">Finance</option>
+          <option value="workout">Workout</option>
+          <option value="calendar">Calendar</option>
+          <option value="api">API</option>
+          <option value="db">DB</option>
+        </select>
+      </label>
+      <label>
+        Request ID
+        <input type="search" id="logs-request-filter" autocomplete="off" spellcheck="false" placeholder="req_...">
+      </label>
+      <label class="platform-logs-search">
+        Search
+        <input type="search" id="logs-search" autocomplete="off" spellcheck="false" placeholder="message, operation, details">
+      </label>
+    </section>
+
+    <section class="platform-logs-list" id="platform-logs-list" aria-label="Platform log entries"></section>
+  </main>
+
+  <script type="module" src="/js/platform_logs.js"></script>
+</body>
+</html>

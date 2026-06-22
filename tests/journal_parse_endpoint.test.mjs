@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequestPost } from '../functions/api/todos/parse.js';
+import { onRequestPost } from '../functions/api/journal/parse.js';
 
 function parse_request(body) {
-  return new Request('https://example.com/api/todos/parse', {
+  return new Request('https://example.com/api/journal/parse', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

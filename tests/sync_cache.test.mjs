@@ -34,7 +34,7 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
   const storage = memory_storage();
   const cache = {
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 7 },
-    todos: { items: [{ id: 'todo-1', title: 'Pack gear' }] },
+    journal: { items: [{ id: 'journal-1', title: 'Pack gear' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: ['2026-06'] },
     finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
@@ -45,7 +45,7 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
   assert.equal(stored.meta.cache_schema_version, CACHE_SCHEMA_VERSION);
   assert.equal(stored.meta.last_change_id, 7);
   assert.equal(stored.meta.last_sync_at, null);
-  assert.deepEqual(stored.todos, cache.todos);
+  assert.deepEqual(stored.journal, cache.journal);
   assert.deepEqual(stored.calendar, cache.calendar);
   assert.deepEqual(stored.finances, cache.finances);
   assert.deepEqual(stored.work, cache.work);
@@ -68,7 +68,7 @@ test('cache helpers survive localStorage read and write errors', () => {
   };
 
   assert.equal(read_lifebuddy_cache(throwing_storage), null);
-  assert.equal(write_lifebuddy_cache({ meta: {}, todos: {}, calendar: {}, finances: {}, work: {} }, throwing_storage), false);
+  assert.equal(write_lifebuddy_cache({ meta: {}, journal: {}, calendar: {}, finances: {}, work: {} }, throwing_storage), false);
   assert.doesNotThrow(() => clear_lifebuddy_cache(throwing_storage));
 });
 
@@ -77,9 +77,9 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
     latest_change_id: 12,
     server_time: '2026-06-12T12:00:00.000Z',
     snapshots: {
-      todos: [{ id: 'todo-1', title: 'Call Adam' }],
+      journal: [{ id: 'journal-1', title: 'Call Adam' }],
       calendar: {
-        days: [{ date: '2026-06-12', entries: [], todos: [] }],
+        days: [{ date: '2026-06-12', entries: [], journal_entries: [], journal_notes: [] }],
       },
       finances: {
         range: { start_date: '2026-06-01', end_date: '2026-06-30' },
@@ -98,7 +98,7 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
   }, { calendar_loaded_months: ['2026-06'] });
 
   assert.equal(cache.meta.last_change_id, 12);
-  assert.equal(cache.todos.items[0].title, 'Call Adam');
+  assert.equal(cache.journal.items[0].title, 'Call Adam');
   assert.equal(cache.calendar.days_by_date['2026-06-12'].date, '2026-06-12');
   assert.deepEqual(cache.calendar.finance_balances_by_date['2026-06-12'], {
     date: '2026-06-12',
@@ -116,7 +116,7 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
 
 test('cache_from_stores keeps unloaded finance and work snapshots uninitialized', () => {
   const cache = cache_from_stores({
-    todo_store: { items: [] },
+    journal_store: { items: [] },
     calendar_store: {
       day_data_by_date: new Map(),
       finance_balances_by_date: new Map(),
@@ -160,7 +160,7 @@ test('cache_from_stores keeps unloaded finance and work snapshots uninitialized'
 
 test('cache_from_stores preserves initialized finance and work snapshots', () => {
   const cache = cache_from_stores({
-    todo_store: { items: [] },
+    journal_store: { items: [] },
     calendar_store: {
       day_data_by_date: new Map(),
       finance_balances_by_date: new Map(),
@@ -193,10 +193,10 @@ test('cache_from_stores preserves initialized finance and work snapshots', () =>
   assert.deepEqual(cache.work.occurrences, [{ id: 'shift-1:2026-06-01' }]);
 });
 
-test('apply_sync_changes applies todo snapshots and tombstones', () => {
+test('apply_sync_changes applies journal snapshots and tombstones', () => {
   const initial = {
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
-    todos: { items: [{ id: 'todo-1', title: 'Old title' }] },
+    journal: { items: [{ id: 'journal-1', title: 'Old title' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
     finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
@@ -204,37 +204,37 @@ test('apply_sync_changes applies todo snapshots and tombstones', () => {
 
   const updated = apply_sync_changes(initial, [{
     id: 2,
-    entity_type: 'todo',
-    entity_id: 'todo-1',
+    entity_type: 'journal_entry',
+    entity_id: 'journal-1',
     operation: 'update',
     changed_at: '2026-06-12T12:00:00.000Z',
-    record: { id: 'todo-1', title: 'New title' },
-    scope: { modules: ['todos', 'calendar'], dates: ['2026-06-12'] },
+    record: { id: 'journal-1', title: 'New title' },
+    scope: { modules: ['journal', 'calendar'], dates: ['2026-06-12'] },
   }], { latest_change_id: 2, server_time: '2026-06-12T12:00:01.000Z' });
 
-  assert.equal(updated.dirty.todos, true);
+  assert.equal(updated.dirty.journal, true);
   assert.equal(updated.dirty.calendar, true);
-  assert.deepEqual(updated.cache.todos.items, [{ id: 'todo-1', title: 'New title' }]);
+  assert.deepEqual(updated.cache.journal.items, [{ id: 'journal-1', title: 'New title' }]);
   assert.equal(updated.cache.meta.last_change_id, 2);
 
   const deleted = apply_sync_changes(updated.cache, [{
     id: 3,
-    entity_type: 'todo',
-    entity_id: 'todo-1',
+    entity_type: 'journal_entry',
+    entity_id: 'journal-1',
     operation: 'delete',
     changed_at: '2026-06-12T12:00:02.000Z',
     record: null,
-    scope: { modules: ['todos', 'calendar'] },
+    scope: { modules: ['journal', 'calendar'] },
   }], { latest_change_id: 3 });
 
-  assert.deepEqual(deleted.cache.todos.items, []);
-  assert.equal(deleted.dirty.todos, true);
+  assert.deepEqual(deleted.cache.journal.items, []);
+  assert.equal(deleted.dirty.journal, true);
 });
 
 test('apply_sync_changes applies work snapshots and marks calendar dirty', () => {
   const result = apply_sync_changes({
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
-    todos: { items: [] },
+    journal: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
     finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
@@ -294,6 +294,6 @@ test('apply_sync_changes reports full resync requirements without applying chang
   const result = apply_sync_changes(null, [], { requires_full_resync: true });
 
   assert.equal(result.dirty.full_resync, true);
-  assert.equal(result.dirty.todos, false);
+  assert.equal(result.dirty.journal, false);
   assert.equal(result.cache.meta.cache_schema_version, CACHE_SCHEMA_VERSION);
 });

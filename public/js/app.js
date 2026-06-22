@@ -14,7 +14,7 @@ import { create_finance_store, load_finance_data, render_finances, wire_finance_
 import { create_health_store, health_load_error_message, load_health_data, render_health, wire_health_controls } from './health.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
-import { create_todo_store, load_todos, render_todos, wire_todo_controls } from './todos.js';
+import { create_journal_store, load_journal, render_journal, set_journal_settings, wire_journal_controls } from './journal.js';
 import { create_work_store, load_work_data, render_work, wire_work_controls } from './work.js';
 import { sync_api } from './api.js';
 import {
@@ -26,7 +26,7 @@ import {
 } from './sync_cache.js';
 import { DEFAULT_VIEW_ID, persist_active_view_id, resolve_initial_view_id, resolve_view_id } from './view_state.js';
 
-const todo_store = create_todo_store();
+const journal_store = create_journal_store();
 const calendar_store = create_calendar_store();
 const finance_store = create_finance_store();
 const work_store = create_work_store();
@@ -71,7 +71,7 @@ function finance_cache_counts(finances = {}) {
 }
 
 function render_current() {
-  render_todos(todo_store, refresh);
+  render_journal(journal_store, refresh);
   render_settings(settings_store);
   refresh_calendar_view(calendar_store);
   if (finance_store.initialized) render_finances(finance_store);
@@ -82,7 +82,7 @@ function render_current() {
 
 async function refresh({ reload_initialized_views = true } = {}) {
   try {
-    await load_todos(todo_store);
+    await load_journal(journal_store);
     render_current();
     if (reload_initialized_views && calendar_store.initialized) await reload_calendar_data(calendar_store);
     if (finance_store.initialized) {
@@ -103,7 +103,7 @@ async function refresh({ reload_initialized_views = true } = {}) {
     }
     persist_current_cache();
   } catch (_error) {
-    document.getElementById('todo-status').textContent = `Unable to load to-dos: ${_error.message}`;
+    document.getElementById('journal-status').textContent = `Unable to load Journal: ${_error.message}`;
   }
 }
 
@@ -131,9 +131,11 @@ async function refresh_health({ refresh_calendar = false } = {}) {
 }
 
 async function refresh_settings(settings) {
+  set_journal_settings(journal_store, settings);
   apply_user_settings(settings);
   set_calendar_settings(calendar_store, settings);
   render_settings(settings_store);
+  render_journal(journal_store, refresh);
   if (calendar_store.initialized) refresh_calendar_view(calendar_store);
 }
 
@@ -181,7 +183,7 @@ function calendar_loaded_months() {
 function hydrate_stores_from_cache(cache) {
   if (!cache) return;
   cache_meta = cache.meta || cache_meta;
-  todo_store.items = cache.todos?.items || [];
+  journal_store.items = cache.journal?.items || [];
   calendar_store.day_data_by_date = new Map(Object.entries(cache.calendar?.days_by_date || {}));
   calendar_store.finance_balances_by_date = new Map(Object.entries(cache.calendar?.finance_balances_by_date || {}));
   calendar_store.loaded_months = new Set(cache.calendar?.loaded_months || []);
@@ -214,7 +216,7 @@ function hydrate_stores_from_cache(cache) {
 
 function current_cache() {
   return cache_from_stores({
-    todo_store,
+    journal_store,
     calendar_store,
     finance_store,
     work_store,
@@ -300,7 +302,7 @@ async function sync_incremental_cache() {
       latest_changed_at: sync_data.latest_changed_at,
     });
   } catch (error) {
-    const status = document.getElementById('todo-status');
+    const status = document.getElementById('journal-status');
     if (status) status.textContent = `Unable to sync local cache: ${error.message}`;
   }
 }
@@ -423,7 +425,7 @@ document.querySelectorAll('[data-view-target]').forEach((button) => {
 
 async function initialize_app() {
   wire_mobile_nav();
-  wire_todo_controls(todo_store, refresh, render_current);
+  wire_journal_controls(journal_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
   wire_files_controls(files_store);
@@ -444,6 +446,7 @@ async function initialize_app() {
   }
   cache_storage = writable_cache_storage();
   await load_settings(settings_store);
+  set_journal_settings(journal_store, settings_store.settings);
   await refresh_settings(settings_store.settings);
 
   if (!cache_storage) {
@@ -459,7 +462,7 @@ async function initialize_app() {
     } catch (error) {
       await show_view(initial_view_id, { persist: false });
       await refresh({ reload_initialized_views: false });
-      const status = document.getElementById('todo-status');
+      const status = document.getElementById('journal-status');
       if (status) status.textContent = `Loaded without cache: ${error.message}`;
       return;
     }

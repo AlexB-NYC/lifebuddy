@@ -5,6 +5,7 @@ import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet as listAccounts, onRequestPost as createAccount } from '../functions/api/finance/accounts/index.js';
 import { onRequestGet as listBalances } from '../functions/api/finance/balances.js';
 import { onRequestGet as listEntries, onRequestPost as createEntry } from '../functions/api/finance/entries/index.js';
+import { onRequestDelete as deleteEntry } from '../functions/api/finance/entries/[id].js';
 import { onRequestPost as createRecurring } from '../functions/api/finance/recurring/index.js';
 import { onRequestPost as setSkip } from '../functions/api/finance/recurring/[id]/skips.js';
 
@@ -63,12 +64,14 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
       entry_date: '2026-06-02',
       description: 'Lunch',
       bank_account_id: 'checking',
+      tags: ['Food', 'work, food'],
     }),
     env: env(db),
   });
   const entry_body = await entry_response.json();
   assert.equal(entry_response.status, 201);
   assert.equal(entry_body.data.entry_kind, 'expense');
+  assert.deepEqual(entry_body.data.tags.map((tag) => tag.name), ['Food', 'work']);
   assert.equal(entry_body.data.lines.reduce((sum, line) => sum + line.debit_cents, 0), 1000);
   assert.equal(entry_body.data.lines.reduce((sum, line) => sum + line.credit_cents, 0), 1000);
 
@@ -81,12 +84,14 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
       start_date: '2026-06-03',
       frequency: 'daily',
       bank_account_id: 'checking',
+      tags: 'Caffeine',
     }),
     env: env(db),
   });
   const recurring_body = await recurring_response.json();
   assert.equal(recurring_response.status, 201);
   assert.equal(recurring_body.data.id, 'coffee');
+  assert.deepEqual(recurring_body.data.tags.map((tag) => tag.name), ['Caffeine']);
 
   const skip_response = await setSkip({
     request: json_request('/api/finance/recurring/coffee/skips', { occurrence_date: '2026-06-04', skipped: true }),
@@ -100,10 +105,16 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
     env: env(db),
   });
   const entries_body = await entries_response.json();
+  assert.equal(db.taggings.size, 3);
   assert.deepEqual(entries_body.data.map((entry) => [entry.entry_date, entry.description, entry.is_recurring]), [
     ['2026-06-02', 'Lunch', false],
     ['2026-06-03', 'Coffee', true],
     ['2026-06-05', 'Coffee', true],
+  ]);
+  assert.deepEqual(entries_body.data.find((entry) => entry.description === 'Lunch').tags.map((tag) => tag.name), ['Food', 'work']);
+  assert.deepEqual(entries_body.data.filter((entry) => entry.description === 'Coffee').map((entry) => entry.tags.map((tag) => tag.name)), [
+    ['Caffeine'],
+    ['Caffeine'],
   ]);
 
   const balances_response = await listBalances({
@@ -118,6 +129,42 @@ test('finance API creates accounts, entries, recurring skips, and projected bala
     ['2026-06-04', 8500],
     ['2026-06-05', 8000],
   ]);
+});
+
+test('finance entry delete removes generic finance taggings', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+
+  const entry_response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '10.00',
+      entry_date: '2026-06-02',
+      description: 'Lunch',
+      bank_account_id: 'checking',
+      tags: 'Food',
+    }),
+    env: env(db),
+  });
+  const entry_body = await entry_response.json();
+  assert.equal(entry_body.data.tags.length, 1);
+  assert.equal(db.taggings.size, 1);
+
+  const delete_response = await deleteEntry({
+    request: request(`/api/finance/entries/${entry_body.data.id}`),
+    env: env(db),
+    params: { id: entry_body.data.id },
+  });
+  assert.equal(delete_response.status, 200);
+  assert.equal(db.taggings.size, 0);
 });
 
 test('finance recurring API accepts sorted monthly days and rejects invalid values', async () => {

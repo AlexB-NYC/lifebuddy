@@ -20,7 +20,11 @@ test('load_user_settings returns defaults when no rows exist', async () => {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
       display_location: false,
+      display_notes: false,
       location_colors: [],
+    },
+    journal: {
+      notes_immutable: false,
     },
   });
 });

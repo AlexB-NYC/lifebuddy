@@ -7,7 +7,7 @@ import {
   list_recurring_templates,
   projected_balances,
 } from '../../_lib/finance_repository.mjs';
-import { has_db, list_todos } from '../../_lib/todo_repository.mjs';
+import { has_db, list_journal_entries } from '../../_lib/journal_repository.mjs';
 import { latest_sync_cursor, list_sync_changes } from '../../_lib/sync_repository.mjs';
 import { list_work_employers, list_work_shift_occurrences, list_work_shift_templates } from '../../_lib/work_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
@@ -54,8 +54,8 @@ async function bootstrap_payload(db, current_user_id, url) {
   const calendar_range = range_from_params(url, 'calendar');
   const finance_range = range_from_params(url, 'finance');
   const work_range = range_from_params(url, 'work', calendar_range);
-  const [todos, calendar_days, accounts, entries, recurring, balances, employers, work_templates, work_occurrences, cursor] = await Promise.all([
-    list_todos(db, { user_id: current_user_id }),
+  const [journal_entries, calendar_days, accounts, entries, recurring, balances, employers, work_templates, work_occurrences, cursor] = await Promise.all([
+    list_journal_entries(db, { user_id: current_user_id }),
     list_calendar_range(db, {
       user_id: current_user_id,
       start_date: calendar_range.start,
@@ -86,9 +86,9 @@ async function bootstrap_payload(db, current_user_id, url) {
   return {
     server_time: new Date().toISOString(),
     ...cursor,
-    cache_schema_version: 3,
+    cache_schema_version: 5,
     snapshots: {
-      todos: todos.filter((todo) => todo.status !== 'cancelled'),
+      journal: journal_entries.filter((entry) => entry.status !== 'cancelled'),
       calendar: {
         range: calendar_range,
         days: calendar_days,

@@ -1,7 +1,7 @@
 import { get_calendar_day_detail, upsert_calendar_day } from '../../_lib/calendar_repository.mjs';
 import { clean_optional_text, is_calendar_date } from '../../_lib/calendar_validation.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 
 function date_from_request(request) {

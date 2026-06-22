@@ -1,6 +1,6 @@
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
-import { has_db } from '../../_lib/todo_repository.mjs';
+import { has_db } from '../../_lib/journal_repository.mjs';
 import {
   archive_time_abstraction,
   get_time_abstraction,

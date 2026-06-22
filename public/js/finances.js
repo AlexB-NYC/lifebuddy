@@ -295,6 +295,28 @@ export function finance_amount_class(entry_kind) {
   return `finance-amount ${entry_kind === 'income' ? 'finance-amount--credit' : 'finance-amount--debit'}`;
 }
 
+function finance_entry_amount_class(entry = {}) {
+  if (entry.entry_kind === 'reconciliation') {
+    return `finance-amount ${Number(entry.amount_cents || 0) >= 0 ? 'finance-amount--credit' : 'finance-amount--debit'}`;
+  }
+  return finance_amount_class(entry.entry_kind);
+}
+
+function finance_entry_amount_label(entry = {}) {
+  if (entry.entry_kind === 'reconciliation') return entry.amount || '';
+  return `${entry.entry_kind === 'expense' ? '-' : '+'}${entry.amount || ''}`;
+}
+
+function finance_tag_badges_html(tags = []) {
+  const items = (tags || []).filter((tag) => tag?.name);
+  if (!items.length) return '';
+  return `
+    <span class="finance-tags" aria-label="Tags">
+      ${items.map((tag) => `<span class="finance-tag">${escape_html(tag.name)}</span>`).join('')}
+    </span>
+  `;
+}
+
 function render_journal(store) {
   const list = document.getElementById('finance-journal-list');
   if (!list) return;
@@ -310,10 +332,11 @@ function render_journal(store) {
       <div class="finance-row__main">
         <span class="finance-row__date">${escape_html(entry.entry_date)}</span>
         <strong>${escape_html(entry.description)}</strong>
+        ${finance_tag_badges_html(entry.tags)}
         <span>${escape_html(entry.is_recurring ? 'Recurring' : entry.source || 'web')}</span>
       </div>
       <div class="finance-row__meta">
-        <span class="${finance_amount_class(entry.entry_kind)}">${entry.entry_kind === 'expense' ? '-' : '+'}${escape_html(entry.amount || '')}</span>
+        <span class="${finance_entry_amount_class(entry)}">${escape_html(finance_entry_amount_label(entry))}</span>
         <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
         ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
       </div>
@@ -338,7 +361,7 @@ function render_recurring(store) {
     item.className = 'finance-recurring-item';
     item.innerHTML = `
       <summary>
-        <span><strong>${escape_html(template.description)}</strong> ${escape_html(template.amount || '')}</span>
+        <span><strong>${escape_html(template.description)}</strong> ${escape_html(template.amount || '')}${finance_tag_badges_html(template.tags)}</span>
         <span>${escape_html(FREQUENCY_LABELS[template.frequency] || template.frequency)}</span>
       </summary>
       <div class="finance-occurrences"></div>
@@ -350,7 +373,7 @@ function render_recurring(store) {
     } else {
       occurrences.forEach((occurrence) => {
         const label = document.createElement('label');
-        label.className = 'finance-occurrence todo-toggle';
+        label.className = 'finance-occurrence app-toggle';
         label.innerHTML = `
           <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-finance-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
           <span>${escape_html(occurrence.date)}</span>
@@ -536,6 +559,7 @@ export function wire_finance_controls(store, refresh) {
       amount: clean_form_value(entry_form, 'amount'),
       description: clean_form_value(entry_form, 'description'),
       bank_account_id: clean_form_value(entry_form, 'bank_account_id') || null,
+      tags: clean_form_value(entry_form, 'tags'),
     };
     try {
       if (data.get('repeat') === 'on') {

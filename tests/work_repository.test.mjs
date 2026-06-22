@@ -80,7 +80,7 @@ test('work shift expansion supports multiple weekdays and bounded open-ended ran
   assert.equal(template.weekdays.join(','), '3,5');
 });
 
-test('work shift skips omit individual occurrences without creating todos or calendar entries', async () => {
+test('work shift skips omit individual occurrences without creating Journal or calendar entries', async () => {
   const db = new FakeD1();
   const employer = await seed_employer(db);
   const template = await create_work_shift_template(db, 'test-user', {
@@ -102,7 +102,7 @@ test('work shift skips omit individual occurrences without creating todos or cal
   });
 
   assert.equal(occurrences.some((occurrence) => occurrence.date === '2026-06-15'), false);
-  assert.equal(db.todos.size, 0);
+  assert.equal(db.journal_entries.size, 0);
   assert.equal(db.calendar_entries.size, 0);
 });
 
