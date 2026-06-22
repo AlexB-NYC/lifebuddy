@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { format_journal_entry_date_label, format_journal_time_remaining, format_time_remaining } from '../public/js/date_utils.js';
-import { create_journal_store, visible_journal_items } from '../public/js/journal.js';
+import {
+  create_journal_store,
+  is_journal_detail_open,
+  journal_detail_id,
+  prune_journal_detail_ids,
+  toggle_journal_detail,
+  visible_journal_items,
+} from '../public/js/journal.js';
 
 function with_local_storage(storage, callback) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -42,6 +49,46 @@ test('visible journal items include completed entries only when enabled', () => 
 
   assert.deepEqual(visible_journal_items({ items, show_completed: false }).map((entry) => entry.id), ['active', 'past-event']);
   assert.deepEqual(visible_journal_items({ items, show_completed: true }).map((entry) => entry.id), ['active', 'done', 'past-event']);
+});
+
+test('journal detail state toggles only the selected entry', () => {
+  const store = create_journal_store();
+
+  assert.equal(toggle_journal_detail(store, 'entry-a'), true);
+  assert.equal(is_journal_detail_open(store, 'entry-a'), true);
+  assert.equal(is_journal_detail_open(store, 'entry-b'), false);
+
+  assert.equal(toggle_journal_detail(store, 'entry-b'), true);
+  assert.equal(is_journal_detail_open(store, 'entry-a'), true);
+  assert.equal(is_journal_detail_open(store, 'entry-b'), true);
+
+  assert.equal(toggle_journal_detail(store, 'entry-a'), false);
+  assert.equal(is_journal_detail_open(store, 'entry-a'), false);
+  assert.equal(is_journal_detail_open(store, 'entry-b'), true);
+});
+
+test('journal detail state survives rerender pruning for visible entries', () => {
+  const store = create_journal_store();
+  const entries = [
+    { id: 'entry-a', kind: 'entry', entry_type: 'event', status: 'open' },
+    { id: 'entry-b', kind: 'entry', entry_type: 'todo', status: 'open' },
+  ];
+
+  toggle_journal_detail(store, 'entry-a');
+  toggle_journal_detail(store, 'entry-b');
+  prune_journal_detail_ids(store, entries);
+
+  assert.equal(is_journal_detail_open(store, 'entry-a'), true);
+  assert.equal(is_journal_detail_open(store, 'entry-b'), true);
+
+  prune_journal_detail_ids(store, [entries[1]]);
+  assert.equal(is_journal_detail_open(store, 'entry-a'), false);
+  assert.equal(is_journal_detail_open(store, 'entry-b'), true);
+});
+
+test('journal detail ids are stable and DOM-safe', () => {
+  assert.equal(journal_detail_id('abc-123'), 'journal-detail-abc-123');
+  assert.equal(journal_detail_id('entry:with spaces'), 'journal-detail-entry-with-spaces');
 });
 
 function minutes_from_now(now, minutes) {
