@@ -6,6 +6,7 @@ import {
 } from './auth_repository.mjs';
 import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
 import {
+  create_reconciliation_entry,
   create_simple_finance_entry,
   format_cents_usd,
   list_finance_entries,
@@ -467,22 +468,33 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
       amount_cents: parsed.amount_cents,
       entry_date,
       description: parsed.description,
+      account_hint: parsed.account_hint || null,
       tags: parsed.tags || [],
     },
   });
 
   let entry;
   try {
-    entry = await create_simple_finance_entry(db, {
-      user_id,
-      entry_kind: parsed.entry_kind,
-      amount_cents: parsed.amount_cents,
-      entry_date,
-      description: parsed.description,
-      source,
-      raw_input,
-      tags: parsed.tags,
-    }, now);
+    entry = parsed.entry_kind === 'reconciliation'
+      ? await create_reconciliation_entry(db, {
+        user_id,
+        amount_cents: parsed.amount_cents,
+        entry_date,
+        description: parsed.description || 'Reconciliation',
+        source,
+        raw_input,
+        tags: parsed.tags,
+      }, now)
+      : await create_simple_finance_entry(db, {
+        user_id,
+        entry_kind: parsed.entry_kind,
+        amount_cents: parsed.amount_cents,
+        entry_date,
+        description: parsed.description,
+        source,
+        raw_input,
+        tags: parsed.tags,
+      }, now);
   } catch (error) {
     await log_service_event(logger, {
       level: 'error',
@@ -507,7 +519,11 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
   const balance = balances?.balances?.[0]?.balance || null;
   const bank_line = (entry.lines || []).find((line) => line.account?.is_bank_account);
   const account_name = bank_line?.account?.name || balances.account?.name || 'Account';
-  const kind_label = entry.entry_kind === 'income' ? 'income' : 'expense';
+  const kind_label = entry.entry_kind === 'income'
+    ? 'income'
+    : entry.entry_kind === 'reconciliation'
+      ? 'reconciliation'
+      : 'expense';
   await log_service_event(logger, {
     source: 'finance',
     operation: 'telegram.finance.create.success',
@@ -520,6 +536,7 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
       entry_date: entry.entry_date,
       description: entry.description,
       account_name,
+      account_hint: parsed.account_hint || null,
     },
   });
   return {

@@ -442,6 +442,61 @@ test('telegram finance parser records trailing for phrase as finance tag', async
   assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['Finances']);
 });
 
+test('telegram reconciliation message creates finance reconciliation instead of Journal note', async () => {
+  const db = new FakeD1();
+  const logs = [];
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Reconcile checking -8.76', 'finance-reconciliation'),
+    now,
+    logger: async (event) => logs.push(event),
+  });
+
+  assert.equal(response.text, [
+    'Recorded reconciliation:',
+    '-$8.76 - Reconciliation',
+    'Date: 6/7/2026',
+    'Account: Default Checking',
+    'Balance: -$8.76',
+  ].join('\n'));
+  assert.equal(db.journal_entries.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'reconciliation');
+  assert.equal(entries[0].amount_cents, -876);
+  assert.equal(entries[0].description, 'Reconciliation');
+  assert.equal(entries[0].source, 'telegram');
+  assert.equal(entries[0].raw_input, 'Reconcile checking -8.76');
+
+  const operations = logs.map((event) => event.operation);
+  assert.ok(operations.includes('telegram.parser.start'));
+  assert.ok(operations.includes('telegram.finance.matched'));
+  assert.ok(operations.includes('telegram.finance.create.start'));
+  assert.ok(operations.includes('telegram.finance.create.success'));
+  assert.equal(operations.includes('telegram.parser.route'), false);
+  assert.equal(operations.includes('telegram.parser.result'), false);
+  assert.equal(logs.find((event) => event.operation === 'telegram.finance.matched')?.details.entry_kind, 'reconciliation');
+});
+
+test('malformed telegram checking reconciliation does not create Journal note', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('reconcile checking', 'finance-reconciliation-invalid'),
+    now,
+  });
+
+  assert.equal(response.text, 'I could not parse that finance entry. Try: spent $5 on pizza');
+  assert.equal(db.journal_entries.size, 0);
+  assert.equal(db.finance_journal_entries.size, 0);
+});
+
 test('/workouts lists saved workouts and cancel clears pending scheduling', async () => {
   const db = new FakeD1();
   await seed_telegram_workouts(db);
