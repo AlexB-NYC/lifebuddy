@@ -4,7 +4,9 @@ import { parse_tag_names } from './tag_repository.mjs';
 const AMOUNT_PATTERN = '(\\$?\\d[\\d,]*(?:\\.\\d{1,2})?)';
 const EXPENSE_PATTERN = new RegExp(`^spent\\s+${AMOUNT_PATTERN}\\s+(?:on|at|with)\\s+(.+)$`, 'i');
 const INCOME_PATTERN = new RegExp(`^(?:received|got|earned)\\s+${AMOUNT_PATTERN}\\s+from\\s+(.+)$`, 'i');
-const FINANCE_START_PATTERN = /^(?:spent|received|got|earned)\s+\$?\d/i;
+const RECONCILIATION_START_PATTERN = /^reconcile\s+checking\b/i;
+const RECONCILIATION_PATTERN = /^reconcile\s+checking\s+(?:(minus|negative)\s+)?([+-])?\s*\$?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*$/i;
+const FINANCE_START_PATTERN = /^(?:(?:spent|received|got|earned)\s+\$?\d|reconcile\s+checking\b)/i;
 
 function clean_description(value) {
   return String(value || '')
@@ -34,12 +36,34 @@ function safe_parse_money(value) {
   }
 }
 
+function parse_reconciliation_amount(match) {
+  const sign_word = String(match?.[1] || '').toLowerCase();
+  const sign_symbol = match?.[2] || '';
+  const amount_text = match?.[3] || '';
+  const amount_cents = safe_parse_money(amount_text);
+  if (!amount_cents) return null;
+  const sign = sign_word === 'minus' || sign_word === 'negative' || sign_symbol === '-' ? -1 : 1;
+  return sign * amount_cents;
+}
+
 export function looks_like_finance_message(input) {
   return FINANCE_START_PATTERN.test(String(input || '').trim());
 }
 
 export function parse_finance_message(input) {
   const text = String(input || '').trim();
+  if (RECONCILIATION_START_PATTERN.test(text)) {
+    const reconciliation = text.match(RECONCILIATION_PATTERN);
+    const amount_cents = reconciliation ? parse_reconciliation_amount(reconciliation) : null;
+    if (!amount_cents) return null;
+    return {
+      entry_kind: 'reconciliation',
+      amount_cents,
+      description: 'Reconciliation',
+      account_hint: 'checking',
+    };
+  }
+
   const expense = text.match(EXPENSE_PATTERN);
   if (expense) {
     const amount_cents = safe_parse_money(expense[1]);

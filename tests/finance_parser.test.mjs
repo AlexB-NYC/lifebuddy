@@ -56,10 +56,69 @@ test('parses one-off Telegram income phrases', () => {
   });
 });
 
+test('parses Telegram checking reconciliation phrases', () => {
+  assert.deepEqual(parse_finance_message('Reconcile checking -4.51'), {
+    entry_kind: 'reconciliation',
+    amount_cents: -451,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('reconcile checking 3.50'), {
+    entry_kind: 'reconciliation',
+    amount_cents: 350,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('reconcile checking +10'), {
+    entry_kind: 'reconciliation',
+    amount_cents: 1000,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('RECONCILE CHECKING minus $5'), {
+    entry_kind: 'reconciliation',
+    amount_cents: -500,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('Reconcile checking negative $5'), {
+    entry_kind: 'reconciliation',
+    amount_cents: -500,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('Reconcile checking $8.76'), {
+    entry_kind: 'reconciliation',
+    amount_cents: 876,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('Reconcile checking +$10'), {
+    entry_kind: 'reconciliation',
+    amount_cents: 1000,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+  assert.deepEqual(parse_finance_message('Reconcile checking -$8.76'), {
+    entry_kind: 'reconciliation',
+    amount_cents: -876,
+    description: 'Reconciliation',
+    account_hint: 'checking',
+  });
+});
+
 test('rejects malformed finance-looking messages safely', () => {
   assert.equal(looks_like_finance_message('spent $5 on pizza'), true);
   assert.equal(looks_like_finance_message('remind me to spend $5 on pizza'), false);
+  assert.equal(looks_like_finance_message('Reconcile checking -4.51'), true);
+  assert.equal(looks_like_finance_message('reconcile checking'), true);
+  assert.equal(looks_like_finance_message('Reconcile -4.51'), false);
+  assert.equal(looks_like_finance_message('Reconcile savings -4.51'), false);
   assert.equal(parse_finance_message('spent $0 on pizza'), null);
   assert.equal(parse_finance_message('spent abc on pizza'), null);
+  assert.equal(parse_finance_message('Reconcile checking 0'), null);
+  assert.equal(parse_finance_message('Reconcile -4.51'), null);
+  assert.equal(parse_finance_message('Reconcile savings -4.51'), null);
+  assert.equal(parse_finance_message('reconcile checking'), null);
   assert.equal(parse_finance_message('call Bob about refund'), null);
 });
