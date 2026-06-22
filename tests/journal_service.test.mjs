@@ -220,6 +220,36 @@ test('telegram compact AM marker does not trigger AM/PM prompt', async () => {
   assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 });
 
+test('telegram tag before Arizona time creates event instead of note', async () => {
+  const db = new FakeD1();
+  const logs = [];
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Call with Adam and Jay for GOAT at 7am AZ time', 'tag-before-az-time'),
+    now: new Date('2026-06-08T08:15:00.000Z'),
+    logger: async (event) => logs.push(event),
+  });
+
+  assert.equal(response.text, 'Added event: Call with Adam and Jay (2026-06-08 06:00)');
+  assert.equal(db.pending_messages.size, 0);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, 'entry');
+  assert.equal(entries[0].entry_type, 'event');
+  assert.equal(entries[0].title, 'Call with Adam and Jay');
+  assert.equal(entries[0].start_time, '06:00');
+  assert.equal(entries[0].source_timezone, 'America/Phoenix');
+  assert.equal(entries[0].source_time_text, '7am');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
+
+  const selected = logs.find((event) => event.operation === 'telegram.route.selected');
+  assert.equal(selected?.details.route, 'journal');
+  const parsed = logs.find((event) => event.operation === 'telegram.parser.result');
+  assert.equal(parsed?.details.entry_type, 'event');
+  assert.equal(parsed?.details.kind, 'entry');
+});
+
 test('telegram unknown slash commands do not fall through to entry parsing', async () => {
   const db = new FakeD1();
   for (const [index, text] of ['/testing', '/testing something else', '   /testing'].entries()) {

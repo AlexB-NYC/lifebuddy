@@ -465,6 +465,32 @@ test('compact AM/PM markers work with timezone suffixes and tags', () => {
   assert.deepEqual(pm.tags, ['GOAT']);
 });
 
+test('splits trailing tag before timezone-qualified due phrase', () => {
+  const cases = [
+    'Call with Adam and Jay for GOAT at 7am AZ time',
+    'Call with Adam and Jay\u200B for GOAT at 7am AZ time',
+    'Call with Adam and Jay for GOAT at 7am Arizona time',
+  ];
+
+  for (const input of cases) {
+    const parsed = parse_journal_input(input, alaska_options);
+    assert.equal(parsed.kind, 'entry', input);
+    assert.equal(parsed.entry_type, 'event', input);
+    assert.equal(parsed.title, 'Call with Adam and Jay', input);
+    assert.equal(parsed.due_time, '06:00', input);
+    assert.equal(parsed.source_timezone, 'America/Phoenix', input);
+    assert.equal(parsed.needs_meridiem, false, input);
+    assert.equal(parsed.needs_timezone, false, input);
+    assert.deepEqual(parsed.tags, ['GOAT'], input);
+  }
+
+  const tag_after_time = parse_journal_input('Call with Adam and Jay at 7am AZ time for GOAT', alaska_options);
+  assert.equal(tag_after_time.title, 'Call with Adam and Jay');
+  assert.equal(tag_after_time.due_time, '06:00');
+  assert.equal(tag_after_time.source_timezone, 'America/Phoenix');
+  assert.deepEqual(tag_after_time.tags, ['GOAT']);
+});
+
 test('preserves explicit time when tonight follows AM/PM due phrases', () => {
   const tonight_options = {
     timezone: 'America/Anchorage',

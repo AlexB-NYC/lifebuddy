@@ -4,7 +4,6 @@ import {
   get_user_id_for_identity,
   use_telegram_link_code,
 } from './auth_repository.mjs';
-import { looks_like_finance_message, parse_finance_message } from './finance_parser.mjs';
 import {
   create_reconciliation_entry,
   create_simple_finance_entry,
@@ -41,6 +40,11 @@ import {
   scheduled_workout_confirmation,
   workout_by_number,
 } from './telegram_workout_scheduler.mjs';
+import {
+  classify_telegram_route,
+  telegram_slash_command,
+  UNKNOWN_COMMAND_TEXT,
+} from './telegram_router.mjs';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const AM_PM_PROMPT = 'AM or PM?\n1 - AM\n2 - PM';
@@ -54,7 +58,6 @@ const PENDING_WORKOUT_TIME_KIND = 'workout_schedule_time';
 const PENDING_WORKOUT_AMBIGUOUS_MERIDIEM_KIND = 'workout_schedule_ambiguous_meridiem';
 const PENDING_WORKOUT_AMBIGUOUS_TIMEZONE_KIND = 'workout_schedule_ambiguous_timezone';
 const MAX_TELEGRAM_LIST_ITEMS = 25;
-const UNKNOWN_COMMAND_TEXT = 'Unknown command. Type /help for more info.';
 
 async function log_service_event(logger, event = {}) {
   if (typeof logger !== 'function') return;
@@ -79,6 +82,21 @@ function parsed_journal_log_details(parsed = {}) {
     needs_meridiem: Boolean(parsed.needs_meridiem),
     needs_timezone: Boolean(parsed.needs_timezone),
     tags: parsed.tags || [],
+  };
+}
+
+function route_log_details(route = {}) {
+  const parsed = route.parsed || {};
+  return {
+    route: route.route,
+    reason: route.reason || null,
+    command_kind: route.command?.kind || null,
+    normalized_text: route.normalized_text || null,
+    entry_kind: parsed.entry_kind || null,
+    amount_cents: parsed.amount_cents ?? null,
+    description: parsed.description || null,
+    workout_number: parsed.workout_number || null,
+    date_time_text: parsed.date_time_text || null,
   };
 }
 
@@ -233,17 +251,6 @@ function command_kind(text) {
   if (/^\/?done(?:\s+\d+)?$/i.test(normalized)) return 'done';
   if (/^\/?delete(?:\s+\d+)?$/i.test(normalized)) return 'delete';
   return null;
-}
-
-function telegram_slash_command(text) {
-  const trimmed = String(text || '').trim();
-  if (!trimmed.startsWith('/')) return null;
-  const match = trimmed.match(/^(\/\S+)(.*)$/);
-  if (!match) return null;
-  const token_without_mention = match[1].replace(/@[A-Za-z0-9_]+$/, '');
-  return {
-    normalized_text: `${token_without_mention}${match[2] || ''}`.trim(),
-  };
 }
 
 function is_bare_list_command(text) {
@@ -1239,17 +1246,42 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   }
 
   const slash_command = message.channel === 'telegram' ? telegram_slash_command(text) : null;
-  if (slash_command) {
+  const slash_route = slash_command ? classify_telegram_route(text, { channel: message.channel }) : null;
+  if (slash_route?.route === 'command' || slash_route?.route === 'unknown_command') {
     await log_service_event(logger, {
       source: 'telegram',
       operation: 'telegram.command.detected',
       message: 'Detected Telegram slash command.',
       user_id,
-      details: { normalized_text: slash_command.normalized_text },
+      details: { normalized_text: slash_route.normalized_text },
     });
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.route.selected',
+      message: 'Selected Telegram route.',
+      level: slash_route.route === 'unknown_command' ? 'warn' : 'info',
+      user_id,
+      details: route_log_details(slash_route),
+    });
+    if (slash_route.route === 'unknown_command') {
+      await mark_processed_message(db, message);
+      await log_service_event(logger, {
+        source: 'telegram',
+        operation: 'telegram.command.unknown',
+        message: 'Unknown Telegram slash command.',
+        level: 'warn',
+        user_id,
+        details: {
+          normalized_text: slash_route.normalized_text,
+          response_text: slash_route.response_text || UNKNOWN_COMMAND_TEXT,
+        },
+      });
+      return { text: slash_route.response_text || UNKNOWN_COMMAND_TEXT };
+    }
+
     let command_outgoing;
     try {
-      command_outgoing = await handle_known_command(db, user_id, message, slash_command.normalized_text, timezone, now);
+      command_outgoing = await handle_known_command(db, user_id, message, slash_route.normalized_text, timezone, now);
     } catch (error) {
       command_outgoing = { text: error.message };
     }
@@ -1261,7 +1293,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       level: command_outgoing ? 'info' : 'warn',
       user_id,
       details: {
-        normalized_text: slash_command.normalized_text,
+        normalized_text: slash_route.normalized_text,
         response_text: command_outgoing?.text || UNKNOWN_COMMAND_TEXT,
       },
     });
@@ -1369,104 +1401,109 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   }
 
   let outgoing;
-  try {
-    outgoing = await handle_known_command(db, user_id, message, text, timezone, now);
-  } catch (error) {
-    outgoing = { text: error.message };
-  }
+  const route = classify_telegram_route(text, { channel: message.channel });
+  await log_service_event(logger, {
+    source: message.channel === 'telegram' ? 'telegram' : 'journal',
+    operation: 'telegram.route.selected',
+    message: 'Selected Telegram route.',
+    level: route.route === 'finance_parse_failed' ? 'warn' : 'info',
+    user_id,
+    details: route_log_details(route),
+  });
 
-  if (!outgoing) {
-    const workout_match = !outgoing && message.channel === 'telegram'
-      ? parse_workout_schedule_message(text, { allow_bare_number: false })
-      : null;
-    if (!outgoing && workout_match?.matched) {
-      await log_service_event(logger, {
-        source: 'telegram',
-        operation: 'telegram.workout.matched',
-        message: 'Telegram message matched workout scheduling route.',
-        user_id,
-        details: {
-          workout_number: workout_match.workout_number,
-          date_time_text: workout_match.date_time_text,
-          direct: true,
-        },
-      });
-      outgoing = await handle_workout_schedule_match(db, user_id, message, workout_match, { timezone, now, direct: true, logger });
+  if (route.route === 'command') {
+    try {
+      outgoing = await handle_known_command(db, user_id, message, route.normalized_text || text, timezone, now);
+    } catch (error) {
+      outgoing = { text: error.message };
     }
+    if (!outgoing) outgoing = { text: UNKNOWN_COMMAND_TEXT };
+  } else if (route.route === 'workout') {
+    const workout_match = route.parsed;
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.workout.matched',
+      message: 'Telegram message matched workout scheduling route.',
+      user_id,
+      details: {
+        workout_number: workout_match.workout_number,
+        date_time_text: workout_match.date_time_text,
+        direct: true,
+      },
+    });
+    outgoing = await handle_workout_schedule_match(db, user_id, message, workout_match, { timezone, now, direct: true, logger });
+  } else if (route.route === 'finance') {
+    const finance = route.parsed;
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.finance.matched',
+      message: 'Telegram message matched finance parser.',
+      user_id,
+      details: {
+        entry_kind: finance.entry_kind,
+        amount_cents: finance.amount_cents,
+        description: finance.description,
+        tags: finance.tags || [],
+      },
+    });
+    const created = await create_finance_from_parsed(db, user_id, finance, {
+      timezone,
+      source: message.channel,
+      raw_input: text,
+      now,
+      logger,
+    });
+    outgoing = { text: created.text };
+  } else if (route.route === 'finance_parse_failed') {
+    await log_service_event(logger, {
+      level: 'warn',
+      source: 'telegram',
+      operation: 'telegram.finance.parse_failed',
+      message: 'Telegram message looked like finance but did not parse.',
+      user_id,
+      details: { message_text: text },
+    });
+    outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
+  } else {
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.parser.route',
+      message: 'Routing Telegram message to Journal parser.',
+      user_id,
+      details: { route: 'journal' },
+    });
+    const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
+    const parsed = parse_journal_input(text, { timezone, now, time_abstractions });
+    await log_service_event(logger, {
+      source: 'telegram',
+      operation: 'telegram.parser.result',
+      message: `Parsed Telegram message as ${parsed.kind === 'note' ? 'note' : parsed.entry_type || 'event'}.`,
+      user_id,
+      details: {
+        message_text: text,
+        ...parsed_journal_log_details(parsed),
+      },
+    });
+    if (!parsed.title) return { text: 'I could not find a Journal title. Try: remind me to pay rent Friday' };
 
-    const finance = !outgoing && looks_like_finance_message(text) ? parse_finance_message(text) : null;
-    if (!outgoing && finance) {
-      await log_service_event(logger, {
-        source: 'telegram',
-        operation: 'telegram.finance.matched',
-        message: 'Telegram message matched finance parser.',
-        user_id,
-        details: {
-          entry_kind: finance.entry_kind,
-          amount_cents: finance.amount_cents,
-          description: finance.description,
-          tags: finance.tags || [],
-        },
-      });
-      const created = await create_finance_from_parsed(db, user_id, finance, {
+    if (parsed.needs_timezone && message.channel === 'telegram') {
+      outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
+    } else if (parsed.needs_timezone) {
+      outgoing = { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
+    } else if (parsed.needs_meridiem && message.channel === 'telegram') {
+      outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
+    } else if (parsed.needs_meridiem) {
+      outgoing = { text: AM_PM_PROMPT };
+    } else {
+      const entry = await create_journal_entry_from_parsed(db, user_id, parsed, {
         timezone,
         source: message.channel,
         raw_input: text,
         now,
         logger,
       });
-      outgoing = { text: created.text };
-    } else if (!outgoing && looks_like_finance_message(text)) {
-      await log_service_event(logger, {
-        level: 'warn',
-        source: 'telegram',
-        operation: 'telegram.finance.parse_failed',
-        message: 'Telegram message looked like finance but did not parse.',
-        user_id,
-        details: { message_text: text },
-      });
-      outgoing = { text: 'I could not parse that finance entry. Try: spent $5 on pizza' };
-    } else if (!outgoing) {
-      await log_service_event(logger, {
-        source: 'telegram',
-        operation: 'telegram.parser.route',
-        message: 'Routing Telegram message to Journal parser.',
-        user_id,
-        details: { route: 'journal' },
-      });
-      const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
-      const parsed = parse_journal_input(text, { timezone, now, time_abstractions });
-      await log_service_event(logger, {
-        source: 'telegram',
-        operation: 'telegram.parser.result',
-        message: `Parsed Telegram message as ${parsed.kind === 'note' ? 'note' : parsed.entry_type || 'event'}.`,
-        user_id,
-        details: {
-          message_text: text,
-          ...parsed_journal_log_details(parsed),
-        },
-      });
-      if (!parsed.title) return { text: 'I could not find a Journal title. Try: remind me to pay rent Friday' };
 
-      if (parsed.needs_timezone && message.channel === 'telegram') {
-        outgoing = await prompt_for_timezone(db, user_id, message, parsed, { timezone, raw_input: text, now });
-      } else if (parsed.needs_timezone) {
-        outgoing = { text: format_time_zone_clarification(parsed.ambiguous_timezone?.options || []) };
-      } else if (parsed.needs_meridiem && message.channel === 'telegram') {
-        outgoing = await prompt_for_meridiem(db, user_id, message, parsed, { timezone, raw_input: text, now });
-      } else if (parsed.needs_meridiem) {
-        outgoing = { text: AM_PM_PROMPT };
-      } else {
-        const entry = await create_journal_entry_from_parsed(db, user_id, parsed, {
-          timezone,
-          source: message.channel,
-          raw_input: text,
-          now,
-          logger,
-        });
-
-        outgoing = { text: format_journal_created(entry) };
-      }
+      outgoing = { text: format_journal_created(entry) };
     }
   }
 
