@@ -26,6 +26,8 @@ export function create_journal_store() {
   return {
     items: [],
     show_completed: read_show_completed_preference(),
+    status_filter: 'all',
+    search_text: '',
     is_loading: false,
     editing_id: null,
     notes_immutable: false,
@@ -37,9 +39,49 @@ export function set_journal_settings(store, settings = {}) {
   store.notes_immutable = settings.journal?.notes_immutable === true;
 }
 
+function is_completed_journal_entry(entry = {}) {
+  return entry.kind === 'entry' && entry.entry_type === 'todo' && entry.status === 'done';
+}
+
+function normalized_filter_text(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function journal_entry_filter_text(entry = {}) {
+  const tag_text = (entry.tags || []).map((tag) => tag.name).filter(Boolean).join(' ');
+  return [
+    entry.title,
+    entry.body,
+    entry.kind === 'note' ? 'note' : entry.entry_type === 'todo' ? 'to-do todo task' : 'event',
+    entry.status,
+    entry.entry_date,
+    entry.start_time,
+    entry.end_time,
+    entry.time_abstraction_name,
+    tag_text,
+  ].filter(Boolean).join(' ').toLowerCase();
+}
+
+export function apply_journal_filters(items = [], filters = {}) {
+  const status_filter = ['all', 'open', 'completed'].includes(filters.status_filter) ? filters.status_filter : 'all';
+  const search_text = normalized_filter_text(filters.search_text);
+
+  return (items || []).filter((entry) => {
+    const is_completed = is_completed_journal_entry(entry);
+    if (status_filter === 'completed' && !is_completed) return false;
+    if (status_filter === 'open' && is_completed) return false;
+    if (status_filter === 'all' && !filters.show_completed && is_completed) return false;
+    if (search_text && !journal_entry_filter_text(entry).includes(search_text)) return false;
+    return true;
+  });
+}
+
 export function visible_journal_items(store) {
-  if (store.show_completed) return store.items;
-  return store.items.filter((entry) => entry.kind === 'note' || entry.entry_type !== 'todo' || entry.status !== 'done');
+  return apply_journal_filters(store.items, {
+    show_completed: store.show_completed,
+    status_filter: store.status_filter,
+    search_text: store.search_text,
+  });
 }
 
 export function journal_detail_id(entry_id) {
@@ -200,11 +242,30 @@ function render_tag_chips(entry, on_after_change) {
   return _wrap;
 }
 
-function render_empty_state(show_completed) {
+function sync_journal_toolbar(store) {
+  const search = document.getElementById('journal-search-input');
+  if (search && search.value !== store.search_text) search.value = store.search_text || '';
+
+  const show_completed = document.getElementById('show-completed-toggle');
+  if (show_completed) show_completed.checked = store.show_completed;
+
+  document.querySelectorAll('[data-journal-filter]').forEach((button) => {
+    const is_active = button.dataset.journalFilter === (store.status_filter || 'all');
+    button.classList.toggle('is-active', is_active);
+    button.setAttribute('aria-pressed', is_active ? 'true' : 'false');
+  });
+}
+
+function render_empty_state(store) {
   const _list = document.getElementById('journal-list');
   const _item = document.createElement('li');
-  _item.className = 'journal-item';
-  _item.textContent = show_completed ? 'No Journal items found. Add one above to get started.' : 'No open Journal entries. Add an entry or note above to get started.';
+  _item.className = 'journal-empty';
+  const has_filters = Boolean(normalized_filter_text(store.search_text)) || store.status_filter !== 'all';
+  _item.textContent = has_filters
+    ? 'No Journal items match these filters.'
+    : store.show_completed
+      ? 'No Journal items found. Add one above to get started.'
+      : 'No open Journal entries. Add an entry or note above to get started.';
   _list.appendChild(_item);
 }
 
@@ -248,110 +309,185 @@ function edit_journal_item(store, entry) {
   journal_modal_controller?.open();
 }
 
+function journal_card_type_label(entry = {}) {
+  if (entry.kind === 'note') return 'Note';
+  return entry.entry_type === 'todo' ? 'To-Do' : 'Event';
+}
+
+function journal_card_excerpt(entry = {}) {
+  const body = String(entry.body || '').trim();
+  if (!body) return '';
+  return body.length > 180 ? `${body.slice(0, 177).trim()}...` : body;
+}
+
+function render_journal_card(store, entry, on_after_change) {
+  const _li = document.createElement('li');
+  const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
+  const _is_completed = is_completed_journal_entry(entry);
+  const _has_time_metadata = Boolean(entry.entry_date || entry.start_time || entry.start_at || entry.time_abstraction_name);
+  const _is_detail_open = is_journal_detail_open(store, entry.id);
+  const _detail_id = journal_detail_id(entry.id);
+  _li.className = [
+    'journal-item',
+    'journal-card',
+    `journal-card--${entry.kind === 'note' ? 'note' : entry.entry_type || 'event'}`,
+    _is_completed ? 'journal-item--completed journal-card--completed' : '',
+    _has_time_metadata ? 'journal-card--timed' : '',
+    _is_detail_open ? 'journal-item--detail-open' : '',
+  ].filter(Boolean).join(' ');
+
+  const _top = document.createElement('div');
+  _top.className = 'journal-item__top journal-card__top';
+
+  const _summary = document.createElement('button');
+  _summary.type = 'button';
+  _summary.className = 'journal-item__summary journal-card__summary';
+  _summary.setAttribute('aria-expanded', _is_detail_open ? 'true' : 'false');
+  _summary.setAttribute('aria-controls', _detail_id);
+  _summary.addEventListener('click', () => {
+    toggle_journal_detail(store, entry.id);
+    render_journal(store, on_after_change);
+  });
+
+  const _avatar = document.createElement('span');
+  _avatar.className = 'journal-card__avatar';
+  _avatar.setAttribute('aria-hidden', 'true');
+  _avatar.textContent = journal_card_type_label(entry).slice(0, 1);
+  _summary.appendChild(_avatar);
+
+  const _content = document.createElement('span');
+  _content.className = 'journal-card__content';
+
+  const _meta_line = document.createElement('span');
+  _meta_line.className = 'journal-card__meta-line';
+  const _kind = document.createElement('span');
+  _kind.className = 'journal-card__kind';
+  _kind.textContent = journal_card_type_label(entry);
+  _meta_line.appendChild(_kind);
+
+  const _date_label = format_journal_entry_date_label(entry_due_shape(entry));
+  if (_date_label) {
+    const _date = document.createElement('span');
+    _date.className = 'journal-card__date';
+    _date.textContent = _date_label;
+    _meta_line.appendChild(_date);
+  }
+  _content.appendChild(_meta_line);
+
+  const _title_line = document.createElement('span');
+  _title_line.className = 'journal-item__title-line journal-card__title-line';
+  const _name = document.createElement('span');
+  _name.className = 'journal-item__name journal-card__title';
+  _name.textContent = entry.title;
+  _title_line.appendChild(_name);
+
+  const _countdown_label = entry.kind === 'entry' ? format_journal_time_remaining(entry_due_shape(entry)) : null;
+  if (_countdown_label) {
+    const _countdown = document.createElement('span');
+    _countdown.className = 'journal-countdown';
+    if (entry.start_at) _countdown.dataset.countdownDueAt = entry.start_at;
+    _countdown.dataset.countdownEntryType = entry.entry_type || 'event';
+    if (entry.entry_date) _countdown.dataset.countdownDueDate = entry.entry_date;
+    if (entry.start_time) _countdown.dataset.countdownDueStartTime = entry.start_time;
+    if (entry.duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(entry.duration_minutes);
+    _countdown.textContent = _countdown_label;
+    _title_line.appendChild(_countdown);
+  }
+  _content.appendChild(_title_line);
+
+  const _excerpt = journal_card_excerpt(entry);
+  if (_excerpt) {
+    const _excerpt_el = document.createElement('span');
+    _excerpt_el.className = 'journal-card__excerpt';
+    _excerpt_el.textContent = _excerpt;
+    _content.appendChild(_excerpt_el);
+  }
+
+  _summary.appendChild(_content);
+  _top.appendChild(_summary);
+  _li.appendChild(_top);
+
+  const _details = document.createElement('div');
+  _details.className = 'journal-item__details journal-card__details';
+  _details.id = _detail_id;
+  _details.hidden = !_is_detail_open;
+
+  const _actions = document.createElement('div');
+  _actions.className = 'journal-actions';
+  if (_is_todo) {
+    const _toggle = document.createElement('button');
+    _toggle.className = 'btn-subtle';
+    _toggle.type = 'button';
+    _toggle.textContent = entry.status === 'done' ? 'Mark active' : 'Complete';
+    _toggle.addEventListener('click', async () => {
+      set_status('Updating Journal entry...');
+      try {
+        await journal_api.update(entry.id, { completed: entry.status !== 'done' });
+        await on_after_change();
+        set_status('Journal entry updated.');
+      } catch (_error) { set_status(_error.message); }
+    });
+    _actions.appendChild(_toggle);
+  }
+
+  const _can_edit = !(entry.kind === 'note' && store.notes_immutable);
+  if (_can_edit) {
+    const _edit = document.createElement('button');
+    _edit.className = 'btn-subtle';
+    _edit.type = 'button';
+    _edit.textContent = 'Edit';
+    _edit.addEventListener('click', () => edit_journal_item(store, entry));
+    _actions.appendChild(_edit);
+  }
+
+  const _delete = document.createElement('button');
+  _delete.className = 'btn-subtle btn-danger';
+  _delete.type = 'button';
+  _delete.textContent = 'Delete';
+  _delete.addEventListener('click', async () => {
+    set_status('Deleting Journal item...');
+    try {
+      await journal_api.delete(entry.id);
+      await on_after_change();
+      set_status('Journal item deleted.');
+    } catch (_error) { set_status(_error.message); }
+  });
+
+  _actions.append(_delete);
+  _details.appendChild(_actions);
+
+  if (entry.body) {
+    const _desc = document.createElement('p');
+    _desc.textContent = entry.body;
+    _details.appendChild(_desc);
+  }
+
+  _details.appendChild(render_tag_chips(entry, on_after_change));
+
+  const _meta_wrap = document.createElement('div');
+  _meta_wrap.className = 'journal-meta';
+  journal_meta_tags(entry).forEach((_text) => {
+    const _tag = document.createElement('span');
+    _tag.className = 'tag';
+    _tag.textContent = _text;
+    _meta_wrap.appendChild(_tag);
+  });
+  if (_meta_wrap.children.length) _details.appendChild(_meta_wrap);
+
+  _li.appendChild(_details);
+  return _li;
+}
+
 export function render_journal(store, on_after_change) {
   const _list = document.getElementById('journal-list');
   _list.innerHTML = '';
   const _items = visible_journal_items(store);
+  sync_journal_toolbar(store);
   prune_journal_detail_ids(store, _items);
-  if (_items.length === 0) return render_empty_state(store.show_completed);
+  if (_items.length === 0) return render_empty_state(store);
 
   _items.forEach((entry) => {
-    const _li = document.createElement('li');
-    const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
-    const _is_detail_open = is_journal_detail_open(store, entry.id);
-    const _detail_id = journal_detail_id(entry.id);
-    _li.className = `journal-item ${_is_todo && entry.status === 'done' ? 'journal-item--completed' : ''} ${_is_detail_open ? 'journal-item--detail-open' : ''}`;
-
-    const _top = document.createElement('div'); _top.className = 'journal-item__top';
-    const _summary = document.createElement('button');
-    _summary.type = 'button';
-    _summary.className = 'journal-item__summary';
-    _summary.setAttribute('aria-expanded', _is_detail_open ? 'true' : 'false');
-    _summary.setAttribute('aria-controls', _detail_id);
-    _summary.addEventListener('click', () => {
-      toggle_journal_detail(store, entry.id);
-      render_journal(store, on_after_change);
-    });
-
-    const _title_line = document.createElement('span'); _title_line.className = 'journal-item__title-line';
-    const _name = document.createElement('span'); _name.className = 'journal-item__name'; _name.textContent = entry.title;
-    _title_line.appendChild(_name);
-
-    const _countdown_label = entry.kind === 'entry' ? format_journal_time_remaining(entry_due_shape(entry)) : null;
-    if (_countdown_label) {
-      const _countdown = document.createElement('span');
-      _countdown.className = 'journal-countdown';
-      if (entry.start_at) _countdown.dataset.countdownDueAt = entry.start_at;
-      _countdown.dataset.countdownEntryType = entry.entry_type || 'event';
-      if (entry.entry_date) _countdown.dataset.countdownDueDate = entry.entry_date;
-      if (entry.start_time) _countdown.dataset.countdownDueStartTime = entry.start_time;
-      if (entry.duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(entry.duration_minutes);
-      _countdown.textContent = _countdown_label;
-      _title_line.appendChild(_countdown);
-    }
-
-    _summary.appendChild(_title_line);
-    _top.appendChild(_summary);
-    _li.appendChild(_top);
-
-    const _details = document.createElement('div');
-    _details.className = 'journal-item__details';
-    _details.id = _detail_id;
-    _details.hidden = !_is_detail_open;
-
-    const _actions = document.createElement('div'); _actions.className = 'journal-actions';
-    if (_is_todo) {
-      const _toggle = document.createElement('button'); _toggle.className = 'btn-subtle'; _toggle.textContent = entry.status === 'done' ? 'Mark active' : 'Complete';
-      _toggle.addEventListener('click', async () => {
-        set_status('Updating Journal entry...');
-        try {
-          await journal_api.update(entry.id, { completed: entry.status !== 'done' });
-          await on_after_change();
-          set_status('Journal entry updated.');
-        } catch (_error) { set_status(_error.message); }
-      });
-      _actions.appendChild(_toggle);
-    }
-
-    const _can_edit = !(entry.kind === 'note' && store.notes_immutable);
-    if (_can_edit) {
-      const _edit = document.createElement('button');
-      _edit.className = 'btn-subtle';
-      _edit.type = 'button';
-      _edit.textContent = 'Edit';
-      _edit.addEventListener('click', () => edit_journal_item(store, entry));
-      _actions.appendChild(_edit);
-    }
-
-    const _delete = document.createElement('button'); _delete.className = 'btn-subtle btn-danger'; _delete.textContent = 'Delete';
-    _delete.addEventListener('click', async () => {
-      set_status('Deleting Journal item...');
-      try {
-        await journal_api.delete(entry.id);
-        await on_after_change();
-        set_status('Journal item deleted.');
-      } catch (_error) { set_status(_error.message); }
-    });
-
-    _actions.append(_delete);
-    _details.appendChild(_actions);
-
-    if (entry.body) {
-      const _desc = document.createElement('p');
-      _desc.textContent = entry.body;
-      _details.appendChild(_desc);
-    }
-
-    _details.appendChild(render_tag_chips(entry, on_after_change));
-
-    const _meta_wrap = document.createElement('div'); _meta_wrap.className = 'journal-meta';
-    journal_meta_tags(entry).forEach((_text) => {
-      const _tag = document.createElement('span'); _tag.className = 'tag'; _tag.textContent = _text; _meta_wrap.appendChild(_tag);
-    });
-    if (_meta_wrap.children.length) _details.appendChild(_meta_wrap);
-
-    _li.appendChild(_details);
-    _list.appendChild(_li);
+    _list.appendChild(render_journal_card(store, entry, on_after_change));
   });
   update_countdown_elements();
 }
@@ -364,11 +500,30 @@ export async function load_journal(store) {
 }
 
 export function wire_journal_controls(store, refresh_handler, render_handler = refresh_handler) {
+  const _search_input = document.getElementById('journal-search-input');
+  _search_input?.addEventListener('input', () => {
+    store.search_text = _search_input.value || '';
+    render_handler();
+  });
+
+  document.querySelectorAll('[data-journal-filter]').forEach((_button) => {
+    _button.addEventListener('click', () => {
+      const _next_filter = _button.dataset.journalFilter || 'all';
+      store.status_filter = ['all', 'open', 'completed'].includes(_next_filter) ? _next_filter : 'all';
+      if (store.status_filter === 'completed' && !store.show_completed) {
+        store.show_completed = true;
+        write_show_completed_preference(true);
+      }
+      render_handler();
+    });
+  });
+
   const _show_completed_toggle = document.getElementById('show-completed-toggle');
   if (_show_completed_toggle) {
     _show_completed_toggle.checked = store.show_completed;
     _show_completed_toggle.addEventListener('change', () => {
       store.show_completed = _show_completed_toggle.checked;
+      if (!store.show_completed && store.status_filter === 'completed') store.status_filter = 'all';
       write_show_completed_preference(store.show_completed);
       render_handler();
     });

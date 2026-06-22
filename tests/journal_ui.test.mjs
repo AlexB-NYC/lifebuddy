@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { format_journal_entry_date_label, format_journal_time_remaining, format_time_remaining } from '../public/js/date_utils.js';
 import {
+  apply_journal_filters,
   create_journal_store,
   is_journal_detail_open,
   journal_detail_id,
@@ -49,6 +50,73 @@ test('visible journal items include completed entries only when enabled', () => 
 
   assert.deepEqual(visible_journal_items({ items, show_completed: false }).map((entry) => entry.id), ['active', 'past-event']);
   assert.deepEqual(visible_journal_items({ items, show_completed: true }).map((entry) => entry.id), ['active', 'done', 'past-event']);
+});
+
+test('journal filters support status tabs and completed visibility', () => {
+  const items = [
+    { id: 'active-todo', kind: 'entry', entry_type: 'todo', status: 'open' },
+    { id: 'done-todo', kind: 'entry', entry_type: 'todo', status: 'done' },
+    { id: 'event', kind: 'entry', entry_type: 'event', status: 'done' },
+  ];
+
+  assert.deepEqual(
+    apply_journal_filters(items, { status_filter: 'all', show_completed: false }).map((entry) => entry.id),
+    ['active-todo', 'event'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { status_filter: 'open', show_completed: false }).map((entry) => entry.id),
+    ['active-todo', 'event'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { status_filter: 'completed', show_completed: false }).map((entry) => entry.id),
+    ['done-todo'],
+  );
+});
+
+test('journal search filters by title, body, tags, and entry metadata', () => {
+  const items = [
+    {
+      id: 'note',
+      kind: 'note',
+      title: 'Trail note',
+      body: 'Saw an eagle near the trailhead',
+      tags: [{ name: 'wildlife' }],
+    },
+    {
+      id: 'event',
+      kind: 'entry',
+      entry_type: 'event',
+      title: 'Dinner with Sam',
+      entry_date: '2026-06-20',
+      start_time: '19:00',
+      tags: [{ name: 'personal' }],
+    },
+    {
+      id: 'todo',
+      kind: 'entry',
+      entry_type: 'todo',
+      status: 'done',
+      title: 'Call mom',
+      tags: [{ name: 'family' }],
+    },
+  ];
+
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'eagle', show_completed: true }).map((entry) => entry.id),
+    ['note'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'personal', show_completed: true }).map((entry) => entry.id),
+    ['event'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'todo', show_completed: true }).map((entry) => entry.id),
+    ['todo'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'call', show_completed: false }).map((entry) => entry.id),
+    [],
+  );
 });
 
 test('journal detail state toggles only the selected entry', () => {
