@@ -6,9 +6,12 @@ import { onRequestGet } from '../functions/api/calendar/index.js';
 import { onRequestGet as getDay, onRequestPatch as patchDay } from '../functions/api/calendar/day.js';
 import { onRequestPost as createEntry } from '../functions/api/calendar/entries.js';
 import {
+  create_reconciliation_entry,
   create_finance_account,
   create_recurring_template,
   create_simple_finance_entry,
+  list_finance_entries,
+  projected_balances,
   set_recurring_skip,
 } from '../functions/_lib/finance_repository.mjs';
 import { create_journal_entry } from '../functions/_lib/journal_repository.mjs';
@@ -176,6 +179,72 @@ test('calendar API returns daily finance debit and credit totals for the default
     credits_label: '+$50.00',
     currency: 'USD',
   });
+});
+
+test('calendar finance badges exclude reconciliations while projected balances include them', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-10',
+    description: 'lunch',
+    bank_account_id: 'checking',
+  });
+  await create_reconciliation_entry(db, {
+    user_id: 'test-user',
+    amount: '10.00',
+    entry_date: '2026-06-10',
+    description: 'Reconciliation',
+    bank_account_id: 'checking',
+  });
+
+  const response = await onRequestGet({
+    request: calendar_request('/api/calendar?start=2026-06-10&end=2026-06-10'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.days[0].finance, {
+    date: '2026-06-10',
+    debits_cents: 500,
+    credits_cents: 0,
+    debits_total: 5,
+    credits_total: 0,
+    debits_label: '-$5.00',
+    credits_label: null,
+    currency: 'USD',
+  });
+
+  const detail = await (await getDay({
+    request: calendar_request('/api/calendar/day?date=2026-06-10'),
+    env: env(db),
+  })).json();
+  assert.deepEqual(detail.data.finance, body.data.days[0].finance);
+
+  const projection = await projected_balances(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-11',
+  });
+  assert.deepEqual(projection.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-10', 10500],
+    ['2026-06-11', 10500],
+  ]);
+
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-10',
+    end_date: '2026-06-10',
+  });
+  assert.deepEqual(entries.map((entry) => entry.entry_kind).sort(), ['expense', 'reconciliation']);
 });
 
 test('calendar API finance totals include recurring entries and exclude skipped occurrences', async () => {

@@ -1240,6 +1240,7 @@ export async function daily_finance_totals(db, { user_id, start_date, end_date, 
   const entries = await list_finance_entries(db, { user_id, start_date, end_date });
   const by_date = new Map();
   for (const entry of entries) {
+    if (entry.entry_kind === 'reconciliation') continue;
     const bank_line = (entry.lines || []).find((line) => line.account_id === account.id);
     if (!bank_line) continue;
     const current = by_date.get(entry.entry_date) || {
