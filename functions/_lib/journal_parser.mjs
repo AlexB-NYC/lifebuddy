@@ -109,6 +109,7 @@ function pad2(value) {
 
 function clean_spaces(value) {
   return String(value || '')
+    .replace(/[\u200B\u200C\u200D\uFEFF]/g, '')
     .replace(/[’‘]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
@@ -284,6 +285,25 @@ function split_trailing_due_phrase_from_tag(input) {
 
   const meridiem_time = `(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\\d)?\\s*${MERIDIEM_MARKER_PATTERN})`;
   const relative_date = '(?:today|tonight|tomorrow|tmrw|tmr|tmw)';
+  const time_due_pattern = new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time})`, 'gi');
+  let time_due_match = null;
+  for (const match of text.matchAll(time_due_pattern)) time_due_match = match;
+  if (time_due_match) {
+    const due_start_index = time_due_match.index + time_due_match[0].indexOf(time_due_match[1]);
+    const due_time_end_index = due_start_index + time_due_match[1].length;
+    const timezone_suffix = find_time_zone_suffix(text, due_time_end_index, {});
+    const due_end_index = timezone_suffix ? timezone_suffix.end_index : due_time_end_index;
+    if (!text.slice(due_end_index).trim()) {
+      const tag_text = clean_spaces(text.slice(0, time_due_match.index));
+      if (tag_text) {
+        return {
+          tag_text,
+          due_phrase: clean_spaces(text.slice(due_start_index, due_end_index)),
+        };
+      }
+    }
+  }
+
   const patterns = [
     new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time}(?:\\s+${relative_date})?)\\s*$`, 'i'),
     new RegExp(`\\s+((?:by|on)\\s+${relative_date})\\s*$`, 'i'),
