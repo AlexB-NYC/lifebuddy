@@ -494,6 +494,27 @@ function timeline_top_for_minute(minute, {
   return Math.round(((safe_minute - safe_start) / (safe_end - safe_start)) * usable_height);
 }
 
+function compact_timeline_whitespace(items, visible_height, item_gap) {
+  let remaining_overflow = items.reduce((max, item) => Math.max(max, item.bottom), 0) - visible_height;
+  if (remaining_overflow <= 0) return items;
+
+  for (let index = 1; index < items.length && remaining_overflow > 0; index += 1) {
+    const previous = items[index - 1];
+    const current = items[index];
+    const extra_gap = Math.max(0, current.top - previous.bottom - item_gap);
+    if (!extra_gap) continue;
+
+    const reduction = Math.min(extra_gap, remaining_overflow);
+    for (let move_index = index; move_index < items.length; move_index += 1) {
+      items[move_index].top -= reduction;
+      items[move_index].bottom -= reduction;
+    }
+    remaining_overflow -= reduction;
+  }
+
+  return items;
+}
+
 export function layoutDayTimelineItems(items = [], options = {}) {
   const visible_height = Math.max(1, Number(options.visible_height || DAY_TIMELINE_VISIBLE_HEIGHT));
   const item_gap = Math.max(0, Number(options.item_gap ?? DAY_TIMELINE_ITEM_GAP));
@@ -547,6 +568,7 @@ export function layoutDayTimelineItems(items = [], options = {}) {
       bottom: top + height,
     };
   });
+  compact_timeline_whitespace(laid_out_items, visible_height, item_gap);
 
   const content_bottom = laid_out_items.reduce((max, item) => Math.max(max, item.bottom), 0);
   const virtual_height = Math.max(visible_height, time_scale_height, content_bottom);
