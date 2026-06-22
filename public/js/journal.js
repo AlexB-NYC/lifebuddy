@@ -29,6 +29,7 @@ export function create_journal_store() {
     is_loading: false,
     editing_id: null,
     notes_immutable: false,
+    open_detail_ids: new Set(),
   };
 }
 
@@ -39,6 +40,33 @@ export function set_journal_settings(store, settings = {}) {
 export function visible_journal_items(store) {
   if (store.show_completed) return store.items;
   return store.items.filter((entry) => entry.kind === 'note' || entry.entry_type !== 'todo' || entry.status !== 'done');
+}
+
+export function journal_detail_id(entry_id) {
+  return `journal-detail-${String(entry_id || '').replace(/[^A-Za-z0-9_-]/g, '-')}`;
+}
+
+export function is_journal_detail_open(store, entry_id) {
+  return store.open_detail_ids instanceof Set && store.open_detail_ids.has(String(entry_id));
+}
+
+export function toggle_journal_detail(store, entry_id) {
+  if (!(store.open_detail_ids instanceof Set)) store.open_detail_ids = new Set();
+  const id = String(entry_id);
+  if (store.open_detail_ids.has(id)) {
+    store.open_detail_ids.delete(id);
+    return false;
+  }
+  store.open_detail_ids.add(id);
+  return true;
+}
+
+export function prune_journal_detail_ids(store, entries = []) {
+  if (!(store.open_detail_ids instanceof Set)) store.open_detail_ids = new Set();
+  const visible_ids = new Set(entries.map((entry) => String(entry.id)));
+  for (const id of [...store.open_detail_ids]) {
+    if (!visible_ids.has(id)) store.open_detail_ids.delete(id);
+  }
 }
 
 function set_status(message) { document.getElementById('journal-status').textContent = message || ''; }
@@ -224,16 +252,29 @@ export function render_journal(store, on_after_change) {
   const _list = document.getElementById('journal-list');
   _list.innerHTML = '';
   const _items = visible_journal_items(store);
+  prune_journal_detail_ids(store, _items);
   if (_items.length === 0) return render_empty_state(store.show_completed);
 
   _items.forEach((entry) => {
     const _li = document.createElement('li');
     const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
-    _li.className = `journal-item ${_is_todo && entry.status === 'done' ? 'journal-item--completed' : ''}`;
+    const _is_detail_open = is_journal_detail_open(store, entry.id);
+    const _detail_id = journal_detail_id(entry.id);
+    _li.className = `journal-item ${_is_todo && entry.status === 'done' ? 'journal-item--completed' : ''} ${_is_detail_open ? 'journal-item--detail-open' : ''}`;
 
     const _top = document.createElement('div'); _top.className = 'journal-item__top';
-    const _title_line = document.createElement('div'); _title_line.className = 'journal-item__title-line';
-    const _name = document.createElement('h4'); _name.className = 'journal-item__name'; _name.textContent = entry.title;
+    const _summary = document.createElement('button');
+    _summary.type = 'button';
+    _summary.className = 'journal-item__summary';
+    _summary.setAttribute('aria-expanded', _is_detail_open ? 'true' : 'false');
+    _summary.setAttribute('aria-controls', _detail_id);
+    _summary.addEventListener('click', () => {
+      toggle_journal_detail(store, entry.id);
+      render_journal(store, on_after_change);
+    });
+
+    const _title_line = document.createElement('span'); _title_line.className = 'journal-item__title-line';
+    const _name = document.createElement('span'); _name.className = 'journal-item__name'; _name.textContent = entry.title;
     _title_line.appendChild(_name);
 
     const _countdown_label = entry.kind === 'entry' ? format_journal_time_remaining(entry_due_shape(entry)) : null;
@@ -248,6 +289,15 @@ export function render_journal(store, on_after_change) {
       _countdown.textContent = _countdown_label;
       _title_line.appendChild(_countdown);
     }
+
+    _summary.appendChild(_title_line);
+    _top.appendChild(_summary);
+    _li.appendChild(_top);
+
+    const _details = document.createElement('div');
+    _details.className = 'journal-item__details';
+    _details.id = _detail_id;
+    _details.hidden = !_is_detail_open;
 
     const _actions = document.createElement('div'); _actions.className = 'journal-actions';
     if (_is_todo) {
@@ -284,23 +334,23 @@ export function render_journal(store, on_after_change) {
     });
 
     _actions.append(_delete);
-    _top.append(_title_line, _actions);
-    _li.appendChild(_top);
+    _details.appendChild(_actions);
 
     if (entry.body) {
       const _desc = document.createElement('p');
       _desc.textContent = entry.body;
-      _li.appendChild(_desc);
+      _details.appendChild(_desc);
     }
 
-    _li.appendChild(render_tag_chips(entry, on_after_change));
+    _details.appendChild(render_tag_chips(entry, on_after_change));
 
     const _meta_wrap = document.createElement('div'); _meta_wrap.className = 'journal-meta';
     journal_meta_tags(entry).forEach((_text) => {
       const _tag = document.createElement('span'); _tag.className = 'tag'; _tag.textContent = _text; _meta_wrap.appendChild(_tag);
     });
-    if (_meta_wrap.children.length) _li.appendChild(_meta_wrap);
+    if (_meta_wrap.children.length) _details.appendChild(_meta_wrap);
 
+    _li.appendChild(_details);
     _list.appendChild(_li);
   });
   update_countdown_elements();
