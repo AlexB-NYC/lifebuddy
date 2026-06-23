@@ -7,6 +7,7 @@ import {
   is_journal_detail_open,
   journal_entry_sort_key,
   journal_detail_id,
+  normalize_journal_entry_for_display,
   prune_journal_detail_ids,
   sort_journal_entries,
   toggle_journal_detail,
@@ -176,6 +177,101 @@ test('journal search and status filters preserve newest-first order', () => {
     apply_journal_filters(items, { search_text: 'project', status_filter: 'completed', show_completed: true }).map((entry) => entry.id),
     ['done'],
   );
+});
+
+test('journal display model shows absolute metadata and right-side timeline for timed events', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'event',
+    kind: 'entry',
+    entry_type: 'event',
+    title: 'Chaitone fight',
+    entry_date: '2026-06-27',
+    start_time: '05:00',
+  }, { now: new Date(2026, 5, 22, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'Event');
+  assert.match(display.absolute_datetime_label, /Jun 27, 2026/);
+  assert.match(display.absolute_datetime_label, /5:00 AM/);
+  assert.equal(display.right_side_time_label, 'in 4 days, 17 hours');
+  assert.equal(display.has_explicit_time, true);
+});
+
+test('journal display model gives date-only To-Dos day-level countdowns without fake times', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'todo',
+    kind: 'entry',
+    entry_type: 'todo',
+    title: 'Pay phone bill',
+    entry_date: '2026-07-15',
+  }, { now: new Date(2026, 5, 22, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'To-Do');
+  assert.match(display.absolute_datetime_label, /Jul 15, 2026/);
+  assert.equal(display.right_side_time_label, 'in 23 days');
+  assert.equal(display.is_date_only, true);
+  assert.doesNotMatch(`${display.absolute_datetime_label} ${display.right_side_time_label}`, /06:00|6:00|12:00|12:00 AM/);
+});
+
+test('journal display model shows precise metadata for timed To-Dos', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'todo',
+    kind: 'entry',
+    entry_type: 'todo',
+    title: 'Call mom',
+    entry_date: '2026-06-22',
+    start_time: '18:30',
+  }, { now: new Date(2026, 5, 22, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'To-Do');
+  assert.match(display.absolute_datetime_label, /Jun 22, 2026/);
+  assert.match(display.absolute_datetime_label, /6:30 PM/);
+  assert.equal(display.right_side_time_label, 'in 6 hours, 30 minutes');
+});
+
+test('journal display model uses count-up labels for past dated entries', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'event',
+    kind: 'entry',
+    entry_type: 'event',
+    title: 'Past meeting',
+    entry_date: '2026-06-20',
+    start_time: '10:00',
+  }, { now: new Date(2026, 5, 22, 12, 0, 0, 0) });
+
+  assert.match(display.absolute_datetime_label, /Jun 20, 2026/);
+  assert.equal(display.right_side_time_label, '2 days, 2 hours ago');
+});
+
+test('journal display model keeps time abstractions human-readable without fake clock metadata', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'morning',
+    kind: 'entry',
+    entry_type: 'todo',
+    title: 'Morning check-in',
+    entry_date: '2026-06-22',
+    start_time: '09:00',
+    duration_minutes: 180,
+    time_abstraction_name: 'morning',
+  }, { now: new Date(2026, 5, 22, 8, 0, 0, 0) });
+
+  assert.match(display.absolute_datetime_label, /Jun 22, 2026/);
+  assert.match(display.absolute_datetime_label, /morning/);
+  assert.doesNotMatch(display.absolute_datetime_label, /9:00|09:00/);
+  assert.equal(display.right_side_time_label, 'in 1 hour');
+});
+
+test('journal display model handles undated entries without crashing', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'note',
+    kind: 'note',
+    title: 'Saw an eagle near the trailhead',
+    updated_at: '2026-06-22T20:00:00.000Z',
+  }, { now: new Date(2026, 5, 22, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'Note');
+  assert.equal(display.absolute_datetime_label, null);
+  assert.equal(display.right_side_time_label, null);
+  assert.equal(display.has_date, false);
 });
 
 test('journal detail state toggles only the selected entry', () => {

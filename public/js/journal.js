@@ -1,5 +1,8 @@
 import { journal_api } from './api.js';
-import { format_journal_entry_date_label, format_journal_time_remaining } from './date_utils.js';
+import {
+  format_journal_entry_absolute_label,
+  format_journal_relative_timeline_label,
+} from './date_utils.js';
 import { setup_modal } from './modal.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed_journal_entries';
@@ -185,14 +188,65 @@ function entry_due_shape(entry = {}) {
   };
 }
 
+function journal_entry_display_type(entry = {}) {
+  if (entry.kind === 'note') return 'note';
+  return entry.entry_type === 'todo' ? 'todo' : 'event';
+}
+
+function journal_card_type_label(entry = {}) {
+  const type = journal_entry_display_type(entry);
+  if (type === 'note') return 'Note';
+  return type === 'todo' ? 'To-Do' : 'Event';
+}
+
+function has_explicit_time(entry = {}) {
+  return valid_hhmm(entry.start_time) || Boolean(entry.start_at);
+}
+
+export function normalize_journal_entry_for_display(entry = {}, options = {}) {
+  const due_shape = entry_due_shape(entry);
+  const entry_type_class = journal_entry_display_type(entry);
+  const absolute_datetime_label = format_journal_entry_absolute_label(due_shape);
+  const right_side_time_label = format_journal_relative_timeline_label(due_shape, options.now);
+  const sort_key = journal_entry_sort_key(entry);
+
+  return {
+    entry,
+    entry_type_label: journal_card_type_label(entry),
+    entry_type_class,
+    entry_type_icon: journal_card_type_label(entry).slice(0, 1),
+    absolute_datetime_label,
+    relative_timeline_label: right_side_time_label,
+    right_side_time_label,
+    has_explicit_time: has_explicit_time(entry),
+    has_date: Boolean(entry.entry_date || entry.calendar_date || entry.start_at),
+    is_date_only: Boolean((entry.entry_date || entry.calendar_date) && !has_explicit_time(entry) && !entry.time_abstraction_name),
+    is_completed: is_completed_journal_entry(entry),
+    sort_timestamp: sort_key.occurrence_ms,
+    countdown_shape: due_shape,
+  };
+}
+
+function apply_countdown_dataset(element, shape = {}) {
+  if (shape.due_at) element.dataset.countdownDueAt = shape.due_at;
+  element.dataset.countdownEntryType = shape.entry_type || 'event';
+  if (shape.due_date) element.dataset.countdownDueDate = shape.due_date;
+  if (shape.due_time) element.dataset.countdownDueTime = shape.due_time;
+  if (shape.due_start_time) element.dataset.countdownDueStartTime = shape.due_start_time;
+  if (shape.due_duration_minutes) element.dataset.countdownDueDurationMinutes = String(shape.due_duration_minutes);
+  if (shape.time_abstraction_name) element.dataset.countdownTimeAbstractionName = shape.time_abstraction_name;
+}
+
 function update_countdown_elements(now = new Date()) {
   document.querySelectorAll('.journal-countdown').forEach((_element) => {
-    const _label = format_journal_time_remaining({
+    const _label = format_journal_relative_timeline_label({
       due_at: _element.dataset.countdownDueAt || null,
       entry_type: _element.dataset.countdownEntryType || 'event',
       due_date: _element.dataset.countdownDueDate || null,
+      due_time: _element.dataset.countdownDueTime || null,
       due_start_time: _element.dataset.countdownDueStartTime || null,
       due_duration_minutes: _element.dataset.countdownDueDurationMinutes || null,
+      time_abstraction_name: _element.dataset.countdownTimeAbstractionName || null,
     }, now);
     if (_label) _element.textContent = _label;
   });
@@ -210,10 +264,10 @@ function start_countdown_updates() {
 }
 
 function journal_meta_tags(entry) {
+  const display = normalize_journal_entry_for_display(entry);
   const _tags = [];
-  _tags.push(entry.kind === 'note' ? 'Note' : entry.entry_type === 'todo' ? 'To-Do' : 'Event');
-  const _due_label = format_journal_entry_date_label(entry_due_shape(entry));
-  if (_due_label) _tags.push(_due_label);
+  _tags.push(display.entry_type_label);
+  if (display.absolute_datetime_label) _tags.push(display.absolute_datetime_label);
   return _tags;
 }
 
@@ -368,11 +422,6 @@ function edit_journal_item(store, entry) {
   journal_modal_controller?.open();
 }
 
-function journal_card_type_label(entry = {}) {
-  if (entry.kind === 'note') return 'Note';
-  return entry.entry_type === 'todo' ? 'To-Do' : 'Event';
-}
-
 function journal_card_excerpt(entry = {}) {
   const body = String(entry.body || '').trim();
   if (!body) return '';
@@ -381,15 +430,16 @@ function journal_card_excerpt(entry = {}) {
 
 function render_journal_card(store, entry, on_after_change) {
   const _li = document.createElement('li');
+  const _display = normalize_journal_entry_for_display(entry);
   const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
-  const _is_completed = is_completed_journal_entry(entry);
-  const _has_time_metadata = Boolean(entry.entry_date || entry.start_time || entry.start_at || entry.time_abstraction_name);
+  const _is_completed = _display.is_completed;
+  const _has_time_metadata = Boolean(_display.has_date || _display.has_explicit_time || entry.time_abstraction_name);
   const _is_detail_open = is_journal_detail_open(store, entry.id);
   const _detail_id = journal_detail_id(entry.id);
   _li.className = [
     'journal-item',
     'journal-card',
-    `journal-card--${entry.kind === 'note' ? 'note' : entry.entry_type || 'event'}`,
+    `journal-card--${_display.entry_type_class}`,
     _is_completed ? 'journal-item--completed journal-card--completed' : '',
     _has_time_metadata ? 'journal-card--timed' : '',
     _is_detail_open ? 'journal-item--detail-open' : '',
@@ -411,7 +461,7 @@ function render_journal_card(store, entry, on_after_change) {
   const _avatar = document.createElement('span');
   _avatar.className = 'journal-card__avatar';
   _avatar.setAttribute('aria-hidden', 'true');
-  _avatar.textContent = journal_card_type_label(entry).slice(0, 1);
+  _avatar.textContent = _display.entry_type_icon;
   _summary.appendChild(_avatar);
 
   const _content = document.createElement('span');
@@ -421,14 +471,13 @@ function render_journal_card(store, entry, on_after_change) {
   _meta_line.className = 'journal-card__meta-line';
   const _kind = document.createElement('span');
   _kind.className = 'journal-card__kind';
-  _kind.textContent = journal_card_type_label(entry);
+  _kind.textContent = _display.entry_type_label;
   _meta_line.appendChild(_kind);
 
-  const _date_label = format_journal_entry_date_label(entry_due_shape(entry));
-  if (_date_label) {
+  if (_display.absolute_datetime_label) {
     const _date = document.createElement('span');
     _date.className = 'journal-card__date';
-    _date.textContent = _date_label;
+    _date.textContent = _display.absolute_datetime_label;
     _meta_line.appendChild(_date);
   }
   _content.appendChild(_meta_line);
@@ -440,16 +489,11 @@ function render_journal_card(store, entry, on_after_change) {
   _name.textContent = entry.title;
   _title_line.appendChild(_name);
 
-  const _countdown_label = entry.kind === 'entry' ? format_journal_time_remaining(entry_due_shape(entry)) : null;
-  if (_countdown_label) {
+  if (_display.right_side_time_label) {
     const _countdown = document.createElement('span');
     _countdown.className = 'journal-countdown';
-    if (entry.start_at) _countdown.dataset.countdownDueAt = entry.start_at;
-    _countdown.dataset.countdownEntryType = entry.entry_type || 'event';
-    if (entry.entry_date) _countdown.dataset.countdownDueDate = entry.entry_date;
-    if (entry.start_time) _countdown.dataset.countdownDueStartTime = entry.start_time;
-    if (entry.duration_minutes) _countdown.dataset.countdownDueDurationMinutes = String(entry.duration_minutes);
-    _countdown.textContent = _countdown_label;
+    apply_countdown_dataset(_countdown, _display.countdown_shape);
+    _countdown.textContent = _display.right_side_time_label;
     _title_line.appendChild(_countdown);
   }
   _content.appendChild(_title_line);

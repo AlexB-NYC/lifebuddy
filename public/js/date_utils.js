@@ -97,6 +97,22 @@ export function format_journal_entry_date_label(entry = {}, now = new Date()) {
   return null;
 }
 
+export function format_journal_entry_absolute_label(entry = {}) {
+  if (entry.time_abstraction_name && entry.due_date) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    return `${date}, ${entry.time_abstraction_name}`;
+  }
+
+  if (entry.due_at) return format_datetime(entry.due_at);
+  if (entry.due_date && entry.due_time) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    const time = format_hhmm(entry.due_time) || entry.due_time;
+    return `${date}, ${time}`;
+  }
+  if (entry.due_date) return format_date_only(entry.due_date) || entry.due_date;
+  return null;
+}
+
 export function is_due_soon(iso_value, hours = 48) {
   if (!iso_value) return false;
   const _date = new Date(iso_value);
@@ -157,6 +173,47 @@ function format_time_until_or_ago(iso_value, now = new Date()) {
   const _minutes = Math.floor(_abs_ms / 60000);
   const _duration = format_duration_parts(_minutes);
   return _diff_ms < 0 ? `${_duration} ago` : _duration;
+}
+
+function format_time_until_or_ago_with_prefix(value, now = new Date()) {
+  if (!value) return null;
+  const _date = value instanceof Date ? value : new Date(value);
+  const _now = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(_date.getTime()) || Number.isNaN(_now.getTime())) return null;
+
+  const _diff_ms = _date.getTime() - _now.getTime();
+  const _abs_ms = Math.abs(_diff_ms);
+  if (_abs_ms < 60000) return 'Due now';
+
+  const _minutes = Math.max(1, Math.floor(_abs_ms / 60000));
+  const _duration = format_duration_parts(_minutes);
+  return _diff_ms < 0 ? `${_duration} ago` : `in ${_duration}`;
+}
+
+function local_datetime_from_date_time(date_value, time_value) {
+  const date = parse_date_only(date_value);
+  const time = parse_hhmm(time_value);
+  if (!date || !time) return null;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.hour, time.minute, 0, 0);
+}
+
+export function format_journal_relative_timeline_label(entry = {}, now = new Date()) {
+  const window = journal_window(entry);
+  const _now = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(_now.getTime())) return null;
+
+  if (window) {
+    if (_now.getTime() < window.start.getTime()) return format_time_until_or_ago_with_prefix(window.start, _now);
+    if (_now.getTime() <= window.end.getTime()) return 'Due now';
+    return format_time_until_or_ago_with_prefix(window.end, _now);
+  }
+
+  const local_start = local_datetime_from_date_time(entry.due_date, entry.due_start_time || entry.due_time);
+  if (local_start) return format_time_until_or_ago_with_prefix(local_start, _now);
+
+  if (entry.due_at) return format_time_until_or_ago_with_prefix(entry.due_at, _now);
+  if (entry.due_date) return relative_date_only_label(entry.due_date, _now);
+  return null;
 }
 
 export function format_journal_time_remaining(entry = {}, now = new Date()) {
