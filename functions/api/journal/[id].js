@@ -2,6 +2,7 @@ import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { get_journal_entry, has_db, normalize_entry_type, update_journal_entry } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { load_user_settings } from '../../_lib/settings_repository.mjs';
+import { clear_journal_entry_snooze } from '../../_lib/journal_snooze_repository.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
@@ -109,5 +110,6 @@ export async function onRequestDelete(context) {
   if (!existing) return error_response('Journal entry not found.', 404);
 
   const updated = await update_journal_entry(context.env.DB, entry_id, { status: 'cancelled' }, user_id);
+  await clear_journal_entry_snooze(context.env.DB, user_id, entry_id);
   return json_response({ success: true, data: updated, error: null });
 }

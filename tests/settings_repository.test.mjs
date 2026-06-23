@@ -25,6 +25,11 @@ test('load_user_settings returns defaults when no rows exist', async () => {
     },
     journal: {
       notes_immutable: false,
+      default_snooze: {
+        mode: 'for',
+        unit: 'days',
+        amount: 1,
+      },
     },
   });
 });
@@ -63,6 +68,33 @@ test('normalize_user_settings rejects invalid appearance, colors, and locations'
   assert.throws(() => normalize_user_settings({ calendar: { location_colors: [{ location: 'Hanoi', color: 'blue' }] } }), /Location color/);
   assert.equal(is_hex_color('#AABBCC'), true);
   assert.equal(is_hex_color('#ABC'), false);
+});
+
+test('journal default snooze settings validate and persist', async () => {
+  const db = new FakeD1();
+  const settings = await save_user_settings(db, 'default', {
+    journal: {
+      notes_immutable: true,
+      default_snooze: {
+        mode: 'until',
+        unit: 'hours',
+        amount: 6,
+      },
+    },
+  }, new Date('2026-06-10T12:00:00Z'));
+
+  assert.deepEqual(settings.journal, {
+    notes_immutable: true,
+    default_snooze: {
+      mode: 'until',
+      unit: 'hours',
+      amount: 6,
+    },
+  });
+  assert.deepEqual((await load_user_settings(db, 'default')).journal, settings.journal);
+  assert.throws(() => normalize_user_settings({ journal: { default_snooze: { mode: 'later' } } }), /Snooze mode/);
+  assert.throws(() => normalize_user_settings({ journal: { default_snooze: { unit: 'weeks' } } }), /Snooze unit/);
+  assert.throws(() => normalize_user_settings({ journal: { default_snooze: { amount: 0 } } }), /Snooze amount/);
 });
 
 test('normalize_location_key trims, lowercases, and collapses whitespace', () => {

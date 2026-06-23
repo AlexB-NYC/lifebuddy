@@ -80,3 +80,50 @@ test('frontend settings normalization preserves display location only when true'
   assert.equal(normalize_user_settings({ calendar: { display_location: true } }).calendar.display_location, true);
   assert.equal(normalize_user_settings({ calendar: { display_location: 'true' } }).calendar.display_location, false);
 });
+
+test('frontend settings normalization preserves valid journal snooze defaults', () => {
+  assert.deepEqual(normalize_user_settings().journal.default_snooze, {
+    mode: 'for',
+    unit: 'days',
+    amount: 1,
+  });
+  assert.deepEqual(normalize_user_settings({
+    journal: {
+      default_snooze: {
+        mode: 'until',
+        unit: 'hours',
+        amount: 6,
+      },
+    },
+  }).journal.default_snooze, {
+    mode: 'until',
+    unit: 'hours',
+    amount: 6,
+  });
+  assert.deepEqual(normalize_user_settings({
+    journal: {
+      default_snooze: {
+        mode: 'later',
+        unit: 'weeks',
+        amount: -1,
+      },
+    },
+  }).journal.default_snooze, {
+    mode: 'for',
+    unit: 'days',
+    amount: 1,
+  });
+  assert.deepEqual(normalize_user_settings({
+    journal: {
+      default_snooze: {
+        mode: 'for',
+        unit: 'days',
+        amount: 400,
+      },
+    },
+  }).journal.default_snooze, {
+    mode: 'for',
+    unit: 'days',
+    amount: 1,
+  });
+});
