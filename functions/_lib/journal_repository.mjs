@@ -185,14 +185,29 @@ export async function list_journal_entries(db, filters = {}) {
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const order_by = filters.order === 'feed'
+    ? `CASE WHEN entry_date IS NULL THEN 1 ELSE 0 END ASC,
+      entry_date DESC,
+      CASE
+        WHEN start_time IS NOT NULL
+          AND length(start_time) = 5
+          AND start_time BETWEEN '00:00' AND '23:59'
+        THEN start_time
+        WHEN entry_date IS NOT NULL THEN '06:00'
+        ELSE NULL
+      END DESC,
+      updated_at DESC,
+      created_at DESC,
+      id DESC`
+    : `entry_date ASC,
+      COALESCE(start_time, '99:99') ASC,
+      created_at ASC`;
   const result = await db.prepare(`
     SELECT ${JOURNAL_FIELDS}
     FROM journal_entries
     ${where}
     ORDER BY
-      entry_date ASC,
-      COALESCE(start_time, '99:99') ASC,
-      created_at ASC
+      ${order_by}
     LIMIT 100
   `).bind(...binds).all();
 

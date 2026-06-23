@@ -5,8 +5,10 @@ import {
   apply_journal_filters,
   create_journal_store,
   is_journal_detail_open,
+  journal_entry_sort_key,
   journal_detail_id,
   prune_journal_detail_ids,
+  sort_journal_entries,
   toggle_journal_detail,
   visible_journal_items,
 } from '../public/js/journal.js';
@@ -119,6 +121,63 @@ test('journal search filters by title, body, tags, and entry metadata', () => {
   );
 });
 
+test('journal feed sorts explicit date and time entries newest first', () => {
+  const items = [
+    { id: 'morning', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', start_time: '08:00', created_at: '2026-06-01T00:00:00.000Z' },
+    { id: 'evening', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', start_time: '19:00', created_at: '2026-06-01T00:00:00.000Z' },
+    { id: 'tomorrow', kind: 'entry', entry_type: 'event', entry_date: '2026-06-23', start_time: '07:00', created_at: '2026-06-01T00:00:00.000Z' },
+  ];
+
+  assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), ['tomorrow', 'evening', 'morning']);
+});
+
+test('journal feed anchors date-only entries at 06:00 for sorting only', () => {
+  const items = [
+    { id: 'five', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', start_time: '05:00' },
+    { id: 'date-only', kind: 'entry', entry_type: 'todo', entry_date: '2026-06-22' },
+    { id: 'seven', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', start_time: '07:00' },
+  ];
+
+  assert.equal(journal_entry_sort_key(items[1]).occurrence_ms, new Date(2026, 5, 22, 6, 0, 0, 0).getTime());
+  assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), ['seven', 'date-only', 'five']);
+});
+
+test('journal feed places undated entries after dated entries and sorts them by updated time', () => {
+  const items = [
+    { id: 'undated-old', kind: 'note', title: 'Old note', updated_at: '2026-06-24T09:00:00.000Z' },
+    { id: 'dated', kind: 'entry', entry_type: 'event', entry_date: '2026-06-20' },
+    { id: 'undated-new', kind: 'note', title: 'New note', updated_at: '2026-06-24T10:00:00.000Z' },
+  ];
+
+  assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), ['dated', 'undated-new', 'undated-old']);
+});
+
+test('journal feed uses stable id tie-breakers when timestamps match', () => {
+  const items = [
+    { id: 'b', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', created_at: '2026-06-01T00:00:00.000Z' },
+    { id: 'a', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', created_at: '2026-06-01T00:00:00.000Z' },
+  ];
+
+  assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), ['a', 'b']);
+});
+
+test('journal search and status filters preserve newest-first order', () => {
+  const items = [
+    { id: 'old', kind: 'entry', entry_type: 'todo', status: 'open', title: 'Project call', entry_date: '2026-06-20', start_time: '10:00' },
+    { id: 'done', kind: 'entry', entry_type: 'todo', status: 'done', title: 'Project call done', entry_date: '2026-06-23', start_time: '09:00' },
+    { id: 'new', kind: 'entry', entry_type: 'event', status: 'open', title: 'Project call', entry_date: '2026-06-22', start_time: '18:00' },
+  ];
+
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'project', show_completed: false }).map((entry) => entry.id),
+    ['new', 'old'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { search_text: 'project', status_filter: 'completed', show_completed: true }).map((entry) => entry.id),
+    ['done'],
+  );
+});
+
 test('journal detail state toggles only the selected entry', () => {
   const store = create_journal_store();
 
@@ -195,11 +254,21 @@ test('formats date-only and abstraction Journal labels without UTC day shifts', 
     time_abstraction_name: 'morning',
     due_start_time: '09:00',
     due_duration_minutes: 180,
-  });
+  }, new Date(2026, 5, 15, 12, 0, 0, 0));
 
-  assert.match(label, /Jun 15, 2026/);
+  assert.match(label, /Today/);
   assert.match(label, /morning/);
   assert.doesNotMatch(label, /Jun 14/);
+  assert.doesNotMatch(label, /\d:\d{2}/);
+});
+
+test('formats date-only Journal labels as day-level metadata without fake times', () => {
+  const now = new Date(2026, 5, 22, 12, 0, 0, 0);
+
+  assert.equal(format_journal_entry_date_label({ due_date: '2026-06-22' }, now), 'Today');
+  assert.equal(format_journal_entry_date_label({ due_date: '2026-06-21' }, now), 'Yesterday');
+  assert.equal(format_journal_entry_date_label({ due_date: '2026-06-25' }, now), 'in 3 days');
+  assert.doesNotMatch(format_journal_entry_date_label({ due_date: '2026-06-22' }, now), /06:00|6:00|12:00/);
 });
 
 test('uses abstraction end time as overdue threshold', () => {

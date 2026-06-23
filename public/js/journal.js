@@ -3,6 +3,7 @@ import { format_journal_entry_date_label, format_journal_time_remaining } from '
 import { setup_modal } from './modal.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed_journal_entries';
+const DATE_ONLY_JOURNAL_SORT_TIME = '06:00';
 let countdown_timer_id = null;
 let journal_modal_controller = null;
 
@@ -62,18 +63,76 @@ function journal_entry_filter_text(entry = {}) {
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
+function valid_hhmm(value) {
+  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(value || ''));
+}
+
+function local_occurrence_time(entry = {}) {
+  if (valid_hhmm(entry.start_time)) return entry.start_time;
+  if (entry.start_at) return null;
+  if (entry.entry_date) return DATE_ONLY_JOURNAL_SORT_TIME;
+  return null;
+}
+
+function local_occurrence_ms(entry = {}) {
+  if (entry.start_at && !valid_hhmm(entry.start_time)) {
+    const parsed = Date.parse(entry.start_at);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  if (!entry.entry_date) return null;
+  const time = local_occurrence_time(entry);
+  if (!time) return null;
+  const [hour, minute] = time.split(':').map(Number);
+  const [year, month, day] = String(entry.entry_date).split('-').map(Number);
+  const occurrence = new Date(year, month - 1, day, hour, minute, 0, 0);
+  const ms = occurrence.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function timestamp_ms(value) {
+  const parsed = Date.parse(value || '');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function journal_entry_sort_key(entry = {}) {
+  const occurrence_ms = local_occurrence_ms(entry);
+  return {
+    has_occurrence: occurrence_ms !== null,
+    occurrence_ms: occurrence_ms ?? Number.NEGATIVE_INFINITY,
+    updated_ms: timestamp_ms(entry.updated_at),
+    created_ms: timestamp_ms(entry.created_at),
+    id: String(entry.id || ''),
+    title: String(entry.title || ''),
+  };
+}
+
+export function compare_journal_entries_newest_first(left = {}, right = {}) {
+  const a = journal_entry_sort_key(left);
+  const b = journal_entry_sort_key(right);
+  if (a.has_occurrence !== b.has_occurrence) return a.has_occurrence ? -1 : 1;
+  if (a.occurrence_ms !== b.occurrence_ms) return b.occurrence_ms - a.occurrence_ms;
+  if (a.updated_ms !== b.updated_ms) return b.updated_ms - a.updated_ms;
+  if (a.created_ms !== b.created_ms) return b.created_ms - a.created_ms;
+  if (a.id !== b.id) return a.id.localeCompare(b.id);
+  return a.title.localeCompare(b.title);
+}
+
+export function sort_journal_entries(items = []) {
+  return [...(items || [])].sort(compare_journal_entries_newest_first);
+}
+
 export function apply_journal_filters(items = [], filters = {}) {
   const status_filter = ['all', 'open', 'completed'].includes(filters.status_filter) ? filters.status_filter : 'all';
   const search_text = normalized_filter_text(filters.search_text);
 
-  return (items || []).filter((entry) => {
+  return sort_journal_entries((items || []).filter((entry) => {
     const is_completed = is_completed_journal_entry(entry);
     if (status_filter === 'completed' && !is_completed) return false;
     if (status_filter === 'open' && is_completed) return false;
     if (status_filter === 'all' && !filters.show_completed && is_completed) return false;
     if (search_text && !journal_entry_filter_text(entry).includes(search_text)) return false;
     return true;
-  });
+  }));
 }
 
 export function visible_journal_items(store) {
@@ -495,7 +554,7 @@ export function render_journal(store, on_after_change) {
 export async function load_journal(store) {
   set_status('Loading Journal...');
   const _items = await journal_api.list();
-  store.items = _items;
+  store.items = sort_journal_entries(_items);
   set_status('');
 }
 

@@ -84,6 +84,40 @@ function sort_journal_entries(entries) {
   });
 }
 
+function valid_hhmm(value) {
+  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(value || ''));
+}
+
+function journal_feed_occurrence_ms(entry = {}) {
+  if (entry.start_at && !valid_hhmm(entry.start_time)) {
+    const parsed = Date.parse(entry.start_at);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  if (!entry.entry_date) return null;
+  const time = valid_hhmm(entry.start_time) ? entry.start_time : '06:00';
+  const [year, month, day] = String(entry.entry_date).split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  const occurrence = new Date(year, month - 1, day, hour, minute, 0, 0);
+  const ms = occurrence.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function sort_journal_feed_entries(entries) {
+  return [...entries].sort((left, right) => {
+    const left_occurrence = journal_feed_occurrence_ms(left);
+    const right_occurrence = journal_feed_occurrence_ms(right);
+    if ((left_occurrence !== null) !== (right_occurrence !== null)) return left_occurrence !== null ? -1 : 1;
+    if (left_occurrence !== right_occurrence) return Number(right_occurrence || 0) - Number(left_occurrence || 0);
+    const left_updated = Date.parse(left.updated_at || '') || 0;
+    const right_updated = Date.parse(right.updated_at || '') || 0;
+    if (left_updated !== right_updated) return right_updated - left_updated;
+    const left_created = Date.parse(left.created_at || '') || 0;
+    const right_created = Date.parse(right.created_at || '') || 0;
+    if (left_created !== right_created) return right_created - left_created;
+    return String(left.id || '').localeCompare(String(right.id || ''));
+  });
+}
+
 function platform_log_from_binds(values, id) {
   return {
     id,
@@ -2036,7 +2070,10 @@ class FakeStatement {
         const entry_date = this.values[index++];
         entries = entries.filter((entry) => entry.entry_date === entry_date);
       }
-      return { results: sort_journal_entries(entries).slice(0, 100) };
+      const sorted = normalized.includes('case when entry_date is null')
+        ? sort_journal_feed_entries(entries)
+        : sort_journal_entries(entries);
+      return { results: sorted.slice(0, 100) };
     }
 
     if (!normalized.includes('from todos')) throw new Error(`Unsupported all SQL: ${this.sql}`);
