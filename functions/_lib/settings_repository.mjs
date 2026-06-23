@@ -1,3 +1,5 @@
+import { DEFAULT_JOURNAL_SNOOZE, normalize_snooze_settings } from './journal_snooze_repository.mjs';
+
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   appearance: 'dark',
   calendar: Object.freeze({
@@ -9,6 +11,7 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
   }),
   journal: Object.freeze({
     notes_immutable: false,
+    default_snooze: DEFAULT_JOURNAL_SNOOZE,
   }),
 });
 
@@ -20,6 +23,9 @@ const SETTINGS_KEYS = Object.freeze({
   display_notes: 'calendar.display_notes',
   location_colors: 'calendar.location_colors',
   notes_immutable: 'journal.notes_immutable',
+  default_snooze_mode: 'journal.default_snooze.mode',
+  default_snooze_unit: 'journal.default_snooze.unit',
+  default_snooze_amount: 'journal.default_snooze.amount',
 });
 
 function now_iso(now = new Date()) {
@@ -38,6 +44,7 @@ function clone_default_settings() {
     },
     journal: {
       notes_immutable: DEFAULT_USER_SETTINGS.journal.notes_immutable,
+      default_snooze: { ...DEFAULT_USER_SETTINGS.journal.default_snooze },
     },
   };
 }
@@ -117,6 +124,10 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
         base.journal?.notes_immutable ?? DEFAULT_USER_SETTINGS.journal.notes_immutable,
         'Make notes immutable',
       ),
+      default_snooze: normalize_snooze_settings(
+        base.journal?.default_snooze || {},
+        DEFAULT_USER_SETTINGS.journal.default_snooze,
+      ),
     },
   };
 
@@ -147,6 +158,12 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
   if (Object.prototype.hasOwnProperty.call(journal, 'notes_immutable')) {
     normalized.journal.notes_immutable = normalize_boolean(journal.notes_immutable, 'Make notes immutable');
   }
+  if (Object.prototype.hasOwnProperty.call(journal, 'default_snooze')) {
+    normalized.journal.default_snooze = normalize_snooze_settings(
+      journal.default_snooze,
+      normalized.journal.default_snooze,
+    );
+  }
 
   return normalized;
 }
@@ -175,6 +192,15 @@ function rows_to_settings(rows = []) {
     if (row.setting_key === SETTINGS_KEYS.notes_immutable) {
       settings.journal.notes_immutable = row.setting_value === 'true';
     }
+    if (row.setting_key === SETTINGS_KEYS.default_snooze_mode) {
+      settings.journal.default_snooze.mode = row.setting_value;
+    }
+    if (row.setting_key === SETTINGS_KEYS.default_snooze_unit) {
+      settings.journal.default_snooze.unit = row.setting_value;
+    }
+    if (row.setting_key === SETTINGS_KEYS.default_snooze_amount) {
+      settings.journal.default_snooze.amount = Number(row.setting_value);
+    }
   }
   return normalize_user_settings(settings, clone_default_settings());
 }
@@ -188,6 +214,9 @@ function settings_rows(settings) {
     [SETTINGS_KEYS.display_notes, String(settings.calendar.display_notes)],
     [SETTINGS_KEYS.location_colors, JSON.stringify(settings.calendar.location_colors)],
     [SETTINGS_KEYS.notes_immutable, String(settings.journal.notes_immutable)],
+    [SETTINGS_KEYS.default_snooze_mode, settings.journal.default_snooze.mode],
+    [SETTINGS_KEYS.default_snooze_unit, settings.journal.default_snooze.unit],
+    [SETTINGS_KEYS.default_snooze_amount, String(settings.journal.default_snooze.amount)],
   ];
 }
 

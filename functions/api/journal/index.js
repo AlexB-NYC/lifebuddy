@@ -22,6 +22,7 @@ function map_query_filters(url, context) {
   if (params.get('kind')) filters.kind = params.get('kind');
   if (params.get('entry_type')) filters.entry_type = params.get('entry_type');
   if (params.get('entry_date')) filters.entry_date = params.get('entry_date');
+  if (['all', 'active', 'visible'].includes(params.get('snoozed'))) filters.snoozed = params.get('snoozed');
   if (params.get('today') === '1' || params.get('today') === 'true') filters.entry_date = today;
   if (params.get('tomorrow') === '1' || params.get('tomorrow') === 'true') {
     filters.entry_date = add_days_to_date_string(today, 1);

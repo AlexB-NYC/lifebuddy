@@ -1,11 +1,19 @@
 import { journal_api } from './api.js';
-import { format_journal_relative_label, format_journal_schedule_label } from './date_utils.js';
+import {
+  format_date_only,
+  format_datetime,
+  format_journal_relative_label,
+  format_journal_schedule_label,
+} from './date_utils.js';
 import { setup_modal } from './modal.js';
 
 const SHOW_COMPLETED_STORAGE_KEY = 'lifebuddy_show_completed_journal_entries';
 const DATE_ONLY_JOURNAL_SORT_TIME = '06:00';
+const DEFAULT_JOURNAL_SNOOZE = Object.freeze({ mode: 'for', unit: 'days', amount: 1 });
+const SNOOZE_LIMITS = Object.freeze({ hours: 8760, days: 365 });
 let countdown_timer_id = null;
 let journal_modal_controller = null;
+let journal_snooze_modal_controller = null;
 
 function read_show_completed_preference() {
   try {
@@ -32,12 +40,15 @@ export function create_journal_store() {
     is_loading: false,
     editing_id: null,
     notes_immutable: false,
+    default_snooze: { ...DEFAULT_JOURNAL_SNOOZE },
+    snooze_entry_id: null,
     open_detail_ids: new Set(),
   };
 }
 
 export function set_journal_settings(store, settings = {}) {
   store.notes_immutable = settings.journal?.notes_immutable === true;
+  store.default_snooze = normalize_journal_snooze_settings(settings.journal?.default_snooze || {});
 }
 
 function is_completed_journal_entry(entry = {}) {
@@ -122,11 +133,19 @@ export function sort_journal_entries(items = []) {
 }
 
 export function apply_journal_filters(items = [], filters = {}) {
-  const status_filter = ['all', 'open', 'completed'].includes(filters.status_filter) ? filters.status_filter : 'all';
+  const status_filter = ['all', 'open', 'completed', 'snoozed'].includes(filters.status_filter) ? filters.status_filter : 'all';
   const search_text = normalized_filter_text(filters.search_text);
+  const now = filters.now || new Date();
 
   return sort_journal_entries((items || []).filter((entry) => {
     const is_completed = is_completed_journal_entry(entry);
+    const is_snoozed = is_active_journal_snooze(entry, now);
+    if (status_filter === 'snoozed') {
+      if (!is_snoozed) return false;
+      if (!filters.show_completed && is_completed) return false;
+    } else if (is_snoozed) {
+      return false;
+    }
     if (status_filter === 'completed' && !is_completed) return false;
     if (status_filter === 'open' && is_completed) return false;
     if (status_filter === 'all' && !filters.show_completed && is_completed) return false;
@@ -140,6 +159,7 @@ export function visible_journal_items(store) {
     show_completed: store.show_completed,
     status_filter: store.status_filter,
     search_text: store.search_text,
+    now: store.display_now,
   });
 }
 
@@ -172,6 +192,37 @@ export function prune_journal_detail_ids(store, entries = []) {
 
 function set_status(message) { document.getElementById('journal-status').textContent = message || ''; }
 function set_form_message(message) { document.getElementById('journal-form-message').textContent = message || ''; }
+function set_snooze_message(message) {
+  const element = document.getElementById('journal-snooze-message');
+  if (element) element.textContent = message || '';
+}
+
+export function normalize_journal_snooze_settings(input = {}, base = DEFAULT_JOURNAL_SNOOZE) {
+  const mode = ['for', 'until'].includes(String(input.mode || '').toLowerCase())
+    ? String(input.mode).toLowerCase()
+    : base.mode;
+  const unit = ['hours', 'days'].includes(String(input.unit || '').toLowerCase())
+    ? String(input.unit).toLowerCase()
+    : base.unit;
+  const amount = Number(input.amount ?? base.amount);
+  const max = SNOOZE_LIMITS[unit] || SNOOZE_LIMITS.days;
+  return {
+    mode,
+    unit,
+    amount: Number.isInteger(amount) && amount >= 1 && amount <= max ? amount : base.amount,
+  };
+}
+
+export function is_active_journal_snooze(entry = {}, now = new Date()) {
+  const parsed = Date.parse(entry.snoozed_until || entry.snooze?.snoozed_until || '');
+  const current = now instanceof Date ? now : new Date(now);
+  return Number.isFinite(parsed) && Number.isFinite(current.getTime()) && parsed > current.getTime();
+}
+
+function snooze_unit_label(unit, amount) {
+  const label = unit === 'hours' ? 'hour' : 'day';
+  return `${amount} ${label}${amount === 1 ? '' : 's'}`;
+}
 
 function entry_due_shape(entry = {}) {
   return {
@@ -223,6 +274,78 @@ export function normalize_journal_entry_for_display(entry = {}, options = {}) {
     created_timestamp: sort_key.created_ms,
     updated_timestamp: sort_key.updated_ms,
     countdown_shape: due_shape,
+  };
+}
+
+function journal_entry_occurrence_date(entry = {}) {
+  if (entry.start_at) {
+    const parsed = new Date(entry.start_at);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  if (!entry.entry_date) return null;
+  const time = valid_hhmm(entry.start_time) ? entry.start_time : DATE_ONLY_JOURNAL_SORT_TIME;
+  const [year, month, day] = String(entry.entry_date).split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  const occurrence = new Date(year, month - 1, day, hour, minute, 0, 0);
+  return Number.isFinite(occurrence.getTime()) ? occurrence : null;
+}
+
+function is_date_only_journal_entry(entry = {}) {
+  return Boolean(entry.entry_date && !valid_hhmm(entry.start_time) && !entry.start_at && !entry.time_abstraction_name);
+}
+
+function format_snooze_until_label(entry = {}, iso_value) {
+  if (!iso_value) return null;
+  if (is_date_only_journal_entry(entry)) {
+    const parsed = new Date(iso_value);
+    if (Number.isFinite(parsed.getTime())) {
+      const date = [
+        parsed.getFullYear(),
+        String(parsed.getMonth() + 1).padStart(2, '0'),
+        String(parsed.getDate()).padStart(2, '0'),
+      ].join('-');
+      return format_date_only(date) || date;
+    }
+  }
+  return format_datetime(iso_value);
+}
+
+function active_snooze_label(entry = {}) {
+  return format_snooze_until_label(entry, entry.snoozed_until || entry.snooze?.snoozed_until)
+    || entry.snoozed_until
+    || entry.snooze?.snoozed_until
+    || '';
+}
+
+export function calculate_journal_snooze_preview(entry = {}, settings = {}, now = new Date()) {
+  const normalized = normalize_journal_snooze_settings(settings);
+  const current = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(current.getTime())) return { ok: false, message: 'Current time is invalid.' };
+  const offset_ms = normalized.amount * (normalized.unit === 'hours' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000);
+
+  if (normalized.mode === 'for') {
+    const snoozed_until = new Date(current.getTime() + offset_ms).toISOString();
+    return {
+      ok: true,
+      snoozed_until,
+      message: `Reappears ${format_datetime(snoozed_until) || snoozed_until}.`,
+    };
+  }
+
+  const occurrence = journal_entry_occurrence_date(entry);
+  if (!occurrence) return { ok: false, message: 'Until snooze requires a dated entry.' };
+  const snoozed_until = new Date(occurrence.getTime() - offset_ms);
+  if (snoozed_until.getTime() <= current.getTime()) {
+    return {
+      ok: false,
+      message: `This entry is already within ${snooze_unit_label(normalized.unit, normalized.amount)}.`,
+    };
+  }
+  const iso = snoozed_until.toISOString();
+  return {
+    ok: true,
+    snoozed_until: iso,
+    message: `Reappears ${format_snooze_until_label(entry, iso) || iso}.`,
   };
 }
 
@@ -373,7 +496,9 @@ function render_empty_state(store) {
   const _item = document.createElement('li');
   _item.className = 'journal-empty';
   const has_filters = Boolean(normalized_filter_text(store.search_text)) || store.status_filter !== 'all';
-  _item.textContent = has_filters
+  _item.textContent = store.status_filter === 'snoozed'
+    ? 'No snoozed Journal entries.'
+    : has_filters
     ? 'No Journal items match these filters.'
     : store.show_completed
       ? 'No Journal items found. Add one above to get started.'
@@ -425,6 +550,89 @@ function journal_card_excerpt(entry = {}) {
   const body = String(entry.body || '').trim();
   if (!body) return '';
   return body.length > 180 ? `${body.slice(0, 177).trim()}...` : body;
+}
+
+function replace_journal_entry(store, entry) {
+  if (!entry?.id) return;
+  const index = store.items.findIndex((item) => String(item.id) === String(entry.id));
+  if (index >= 0) store.items[index] = entry;
+  else store.items.push(entry);
+  store.items = sort_journal_entries(store.items);
+}
+
+async function apply_journal_snooze(store, entry, payload, on_after_change) {
+  set_status('Snoozing Journal entry...');
+  const response = await journal_api.snooze(entry.id, payload);
+  const updated = response?.entry || response?.data?.entry;
+  if (updated) replace_journal_entry(store, updated);
+  await on_after_change();
+  set_status('Journal entry snoozed.');
+}
+
+async function clear_journal_snooze(store, entry, on_after_change) {
+  set_status('Clearing snooze...');
+  const response = await journal_api.unsnooze(entry.id);
+  const updated = response?.entry || response?.data?.entry;
+  if (updated) replace_journal_entry(store, updated);
+  await on_after_change();
+  set_status('Snooze cleared.');
+}
+
+function default_snooze_title(store) {
+  const settings = normalize_journal_snooze_settings(store.default_snooze || {});
+  return `Default: ${settings.mode} ${settings.amount} ${settings.unit}`;
+}
+
+function render_snooze_status(store, entry, on_after_change) {
+  if (!is_active_journal_snooze(entry, store.display_now)) return null;
+  const _status = document.createElement('div');
+  _status.className = 'journal-snooze-status';
+
+  const _text = document.createElement('span');
+  _text.textContent = `Snoozed until ${active_snooze_label(entry)}.`;
+  _status.appendChild(_text);
+
+  const _clear = document.createElement('button');
+  _clear.type = 'button';
+  _clear.className = 'btn-subtle';
+  _clear.textContent = 'Unsnooze';
+  _clear.addEventListener('click', async () => {
+    try {
+      await clear_journal_snooze(store, entry, on_after_change);
+    } catch (_error) {
+      set_status(_error.message);
+    }
+  });
+  _status.appendChild(_clear);
+  return _status;
+}
+
+function render_snooze_split_button(store, entry, on_after_change) {
+  const _wrap = document.createElement('div');
+  _wrap.className = 'journal-snooze-split';
+
+  const _main = document.createElement('button');
+  _main.className = 'btn-subtle journal-snooze-split__main';
+  _main.type = 'button';
+  _main.textContent = 'Snooze';
+  _main.title = default_snooze_title(store);
+  _main.addEventListener('click', async () => {
+    try {
+      await apply_journal_snooze(store, entry, { use_default: true }, on_after_change);
+    } catch (_error) {
+      set_status(_error.message);
+    }
+  });
+
+  const _custom = document.createElement('button');
+  _custom.className = 'btn-subtle journal-snooze-split__custom';
+  _custom.type = 'button';
+  _custom.textContent = 'Custom';
+  _custom.setAttribute('aria-label', 'Open custom snooze options');
+  _custom.addEventListener('click', () => open_journal_snooze_modal(store, entry));
+
+  _wrap.append(_main, _custom);
+  return _wrap;
 }
 
 export function render_journal_card(store, entry, on_after_change) {
@@ -505,6 +713,13 @@ export function render_journal_card(store, entry, on_after_change) {
     _content.appendChild(_excerpt_el);
   }
 
+  if (is_active_journal_snooze(entry, store.display_now)) {
+    const _snooze_pill = document.createElement('span');
+    _snooze_pill.className = 'journal-snooze-pill';
+    _snooze_pill.textContent = `Snoozed until ${active_snooze_label(entry)}`;
+    _content.appendChild(_snooze_pill);
+  }
+
   _summary.appendChild(_content);
   _top.appendChild(_summary);
   _li.appendChild(_top);
@@ -516,6 +731,9 @@ export function render_journal_card(store, entry, on_after_change) {
 
   const _actions = document.createElement('div');
   _actions.className = 'journal-actions';
+
+  _actions.appendChild(render_snooze_split_button(store, entry, on_after_change));
+
   if (_is_todo) {
     const _toggle = document.createElement('button');
     _toggle.className = 'btn-subtle';
@@ -557,6 +775,9 @@ export function render_journal_card(store, entry, on_after_change) {
 
   _actions.append(_delete);
   _details.appendChild(_actions);
+
+  const _snooze_status = render_snooze_status(store, entry, on_after_change);
+  if (_snooze_status) _details.appendChild(_snooze_status);
 
   if (entry.body) {
     const _desc = document.createElement('p');
@@ -601,6 +822,90 @@ export async function load_journal(store) {
   set_status('');
 }
 
+function current_snooze_modal_entry(store) {
+  return (store.items || []).find((entry) => String(entry.id) === String(store.snooze_entry_id)) || null;
+}
+
+function snooze_form_elements() {
+  const form = document.getElementById('journal-snooze-form');
+  return {
+    modal: document.getElementById('journal-snooze-modal'),
+    form,
+    close: document.getElementById('close-journal-snooze-modal'),
+    cancel: document.getElementById('cancel-journal-snooze-modal'),
+    amount: document.getElementById('journal-snooze-amount'),
+    preview: document.getElementById('journal-snooze-preview'),
+    message: document.getElementById('journal-snooze-message'),
+    mode_inputs: form ? [...form.querySelectorAll('input[name="mode"]')] : [],
+    unit_inputs: form ? [...form.querySelectorAll('input[name="unit"]')] : [],
+  };
+}
+
+function snooze_payload_from_form(form) {
+  const data = new FormData(form);
+  return {
+    mode: String(data.get('mode') || DEFAULT_JOURNAL_SNOOZE.mode),
+    unit: String(data.get('unit') || DEFAULT_JOURNAL_SNOOZE.unit),
+    amount: Number(data.get('amount') || DEFAULT_JOURNAL_SNOOZE.amount),
+  };
+}
+
+function set_radio_value(inputs = [], value) {
+  inputs.forEach((input) => {
+    input.checked = input.value === value;
+  });
+}
+
+function update_snooze_until_availability(store) {
+  const entry = current_snooze_modal_entry(store);
+  const { form, mode_inputs } = snooze_form_elements();
+  const until_input = mode_inputs.find((input) => input.value === 'until');
+  if (!until_input || !form) return;
+  const has_occurrence = Boolean(journal_entry_occurrence_date(entry || {}));
+  until_input.disabled = !has_occurrence;
+  until_input.closest?.('label')?.classList.toggle('is-disabled', !has_occurrence);
+  if (!has_occurrence && until_input.checked) {
+    const for_input = mode_inputs.find((input) => input.value === 'for');
+    if (for_input) for_input.checked = true;
+  }
+}
+
+function update_snooze_preview(store) {
+  const entry = current_snooze_modal_entry(store);
+  const { form, amount, preview } = snooze_form_elements();
+  if (!form || !preview || !entry) return;
+  const payload = snooze_payload_from_form(form);
+  const unit = ['hours', 'days'].includes(payload.unit) ? payload.unit : DEFAULT_JOURNAL_SNOOZE.unit;
+  const max = SNOOZE_LIMITS[unit] || SNOOZE_LIMITS.days;
+  if (amount) amount.max = String(max);
+  if (!Number.isInteger(payload.amount) || payload.amount < 1 || payload.amount > max) {
+    preview.textContent = `Enter a whole number from 1 to ${max}.`;
+    preview.classList.add('journal-snooze-preview--error');
+    return;
+  }
+  const result = calculate_journal_snooze_preview(entry, payload, store.display_now || new Date());
+  preview.textContent = result.message || '';
+  preview.classList.toggle('journal-snooze-preview--error', result.ok === false);
+}
+
+function initialize_snooze_modal_form(store, entry) {
+  const { form, mode_inputs, unit_inputs, amount } = snooze_form_elements();
+  if (!form) return;
+  const defaults = normalize_journal_snooze_settings(store.default_snooze || {});
+  store.snooze_entry_id = entry?.id || null;
+  set_radio_value(mode_inputs, defaults.mode);
+  set_radio_value(unit_inputs, defaults.unit);
+  if (amount) amount.value = String(defaults.amount);
+  set_snooze_message('');
+  update_snooze_until_availability(store);
+  update_snooze_preview(store);
+}
+
+function open_journal_snooze_modal(store, entry) {
+  initialize_snooze_modal_form(store, entry);
+  journal_snooze_modal_controller?.open();
+}
+
 export function wire_journal_controls(store, refresh_handler, render_handler = refresh_handler) {
   const _search_input = document.getElementById('journal-search-input');
   _search_input?.addEventListener('input', () => {
@@ -611,7 +916,7 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
   document.querySelectorAll('[data-journal-filter]').forEach((_button) => {
     _button.addEventListener('click', () => {
       const _next_filter = _button.dataset.journalFilter || 'all';
-      store.status_filter = ['all', 'open', 'completed'].includes(_next_filter) ? _next_filter : 'all';
+      store.status_filter = ['all', 'open', 'completed', 'snoozed'].includes(_next_filter) ? _next_filter : 'all';
       if (store.status_filter === 'completed' && !store.show_completed) {
         store.show_completed = true;
         write_show_completed_preference(true);
@@ -637,6 +942,7 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
   const _close_modal_button = document.getElementById('close-task-modal');
   const _cancel_modal_button = document.getElementById('cancel-task-modal');
   const _name_input = _form?.querySelector('input[name="title"]');
+  const _snooze_elements = snooze_form_elements();
 
   _open_modal_button?.addEventListener('click', () => {
     reset_journal_form(store);
@@ -658,6 +964,54 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
     },
   });
   journal_modal_controller = _task_modal;
+  journal_snooze_modal_controller = setup_modal({
+    modal: _snooze_elements.modal,
+    close_button: _snooze_elements.close,
+    cancel_button: _snooze_elements.cancel,
+    form: _snooze_elements.form,
+    focus_on_open: _snooze_elements.amount,
+    return_focus_to: null,
+    on_open: () => {
+      set_snooze_message('');
+      update_snooze_preview(store);
+    },
+    on_close: () => {
+      store.snooze_entry_id = null;
+      _snooze_elements.form?.reset();
+      set_snooze_message('');
+    },
+  });
+
+  _snooze_elements.form?.addEventListener('input', () => {
+    update_snooze_until_availability(store);
+    update_snooze_preview(store);
+  });
+  _snooze_elements.form?.addEventListener('change', () => {
+    update_snooze_until_availability(store);
+    update_snooze_preview(store);
+  });
+  _snooze_elements.form?.addEventListener('submit', async (_event) => {
+    _event.preventDefault();
+    const entry = current_snooze_modal_entry(store);
+    if (!entry) {
+      set_snooze_message('Choose a Journal entry to snooze.');
+      return;
+    }
+    const payload = snooze_payload_from_form(_snooze_elements.form);
+    const preview = calculate_journal_snooze_preview(entry, payload, store.display_now || new Date());
+    if (!preview.ok) {
+      set_snooze_message(preview.message);
+      return;
+    }
+    set_snooze_message('Snoozing Journal entry...');
+    try {
+      await apply_journal_snooze(store, entry, payload, refresh_handler);
+      journal_snooze_modal_controller?.close();
+    } catch (_error) {
+      set_snooze_message(_error.message);
+    }
+  });
+
   const _stop_countdown_updates = start_countdown_updates();
   window.addEventListener('pagehide', _stop_countdown_updates, { once: true });
 

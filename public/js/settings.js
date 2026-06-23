@@ -12,6 +12,11 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
   }),
   journal: Object.freeze({
     notes_immutable: false,
+    default_snooze: Object.freeze({
+      mode: 'for',
+      unit: 'days',
+      amount: 1,
+    }),
   }),
 });
 
@@ -44,6 +49,10 @@ export function normalize_location_color_rules(value = []) {
 export function normalize_user_settings(settings = {}) {
   const appearance = ['dark', 'light'].includes(settings.appearance) ? settings.appearance : DEFAULT_USER_SETTINGS.appearance;
   const calendar = settings.calendar || {};
+  const default_snooze = settings.journal?.default_snooze || {};
+  const snooze_unit = ['hours', 'days'].includes(default_snooze.unit) ? default_snooze.unit : DEFAULT_USER_SETTINGS.journal.default_snooze.unit;
+  const snooze_amount = Number(default_snooze.amount);
+  const snooze_max = snooze_unit === 'hours' ? 8760 : 365;
   return {
     appearance,
     calendar: {
@@ -55,6 +64,11 @@ export function normalize_user_settings(settings = {}) {
     },
     journal: {
       notes_immutable: settings.journal?.notes_immutable === true,
+      default_snooze: {
+        mode: ['for', 'until'].includes(default_snooze.mode) ? default_snooze.mode : DEFAULT_USER_SETTINGS.journal.default_snooze.mode,
+        unit: snooze_unit,
+        amount: Number.isInteger(snooze_amount) && snooze_amount > 0 && snooze_amount <= snooze_max ? snooze_amount : DEFAULT_USER_SETTINGS.journal.default_snooze.amount,
+      },
     },
   };
 }
@@ -167,6 +181,9 @@ function settings_elements() {
     display_location: document.getElementById('settings-display-location'),
     display_notes: document.getElementById('settings-display-notes'),
     notes_immutable: document.getElementById('settings-notes-immutable'),
+    snooze_mode: document.getElementById('settings-default-snooze-mode'),
+    snooze_unit: document.getElementById('settings-default-snooze-unit'),
+    snooze_amount: document.getElementById('settings-default-snooze-amount'),
     time_abstraction_list: document.getElementById('settings-time-abstractions'),
     time_abstraction_form: document.getElementById('settings-time-abstraction-form'),
     location_form: document.getElementById('settings-location-form'),
@@ -213,6 +230,15 @@ function set_status(message, is_error = false) {
   status.classList.toggle('settings-status--error', !!is_error);
 }
 
+function default_snooze_from_form(store) {
+  const { snooze_mode, snooze_unit, snooze_amount } = settings_elements();
+  return {
+    mode: snooze_mode?.value || store.settings.journal.default_snooze.mode,
+    unit: snooze_unit?.value || store.settings.journal.default_snooze.unit,
+    amount: Number(snooze_amount?.value || store.settings.journal.default_snooze.amount),
+  };
+}
+
 function settings_payload_from_form(store) {
   const { appearance, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
   return normalize_user_settings({
@@ -226,6 +252,7 @@ function settings_payload_from_form(store) {
     },
     journal: {
       notes_immutable: notes_immutable?.checked ?? store.settings.journal.notes_immutable,
+      default_snooze: default_snooze_from_form(store),
     },
   });
 }
@@ -244,13 +271,31 @@ function calendar_payload_from_form(store) {
 
 export function render_settings(store) {
   const settings = normalize_user_settings(store.settings);
-  const { appearance, normal_color, work_color, display_location, display_notes, notes_immutable, location_rules, time_abstraction_list } = settings_elements();
+  const {
+    appearance,
+    normal_color,
+    work_color,
+    display_location,
+    display_notes,
+    notes_immutable,
+    snooze_mode,
+    snooze_unit,
+    snooze_amount,
+    location_rules,
+    time_abstraction_list,
+  } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
   if (display_location) display_location.checked = settings.calendar.display_location;
   if (display_notes) display_notes.checked = settings.calendar.display_notes;
   if (notes_immutable) notes_immutable.checked = settings.journal.notes_immutable;
+  if (snooze_mode) snooze_mode.value = settings.journal.default_snooze.mode;
+  if (snooze_unit) snooze_unit.value = settings.journal.default_snooze.unit;
+  if (snooze_amount) {
+    snooze_amount.max = settings.journal.default_snooze.unit === 'hours' ? '8760' : '365';
+    snooze_amount.value = String(settings.journal.default_snooze.amount);
+  }
 
   if (location_rules) {
     location_rules.innerHTML = '';
@@ -351,6 +396,9 @@ export function wire_settings_controls(store, on_change = () => {}) {
     display_location,
     display_notes,
     notes_immutable,
+    snooze_mode,
+    snooze_unit,
+    snooze_amount,
     location_form,
     location_rules,
     time_abstraction_list,
@@ -403,6 +451,7 @@ export function wire_settings_controls(store, on_change = () => {}) {
       journal: {
         ...store.settings.journal,
         notes_immutable: notes_immutable?.checked ?? false,
+        default_snooze: default_snooze_from_form(store),
       },
     });
     store.settings = await save_settings(store, next);
@@ -459,6 +508,18 @@ export function wire_settings_controls(store, on_change = () => {}) {
       set_status(error.message, true);
       render_settings(store);
     }
+  });
+
+  [snooze_mode, snooze_unit, snooze_amount].forEach((control) => {
+    control?.addEventListener('change', async () => {
+      try {
+        await save_journal_settings();
+        set_status('Journal settings saved.');
+      } catch (error) {
+        set_status(error.message, true);
+        render_settings(store);
+      }
+    });
   });
 
   async function reload_time_abstractions() {

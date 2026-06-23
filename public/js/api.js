@@ -38,10 +38,17 @@ export const auth_api = {
 };
 
 export const journal_api = {
-  list: () => request_json('/api/journal'),
+  list: ({ snoozed = 'all' } = {}) => {
+    const params = new URLSearchParams();
+    if (snoozed) params.set('snoozed', snoozed);
+    const query = params.toString();
+    return request_json(`/api/journal${query ? `?${query}` : ''}`);
+  },
   create: (entry_data) => request_json('/api/journal', { method: 'POST', body: JSON.stringify(entry_data) }),
   update: (id, updates) => request_json(`/api/journal/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
   delete: (id) => request_json(`/api/journal/${id}`, { method: 'DELETE' }),
+  snooze: (id, payload) => request_json(`/api/journal/${id}/snooze`, { method: 'POST', body: JSON.stringify(payload || {}) }),
+  unsnooze: (id) => request_json(`/api/journal/${id}/snooze`, { method: 'DELETE' }),
 };
 
 export const calendar_api = {

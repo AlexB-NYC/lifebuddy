@@ -589,6 +589,21 @@ class FakeStatement {
       this.db.journal_entries.set(this.values[0], journal_entry_from_binds(this.values));
       return { success: true };
     }
+    if (normalized.startsWith('insert into entry_snoozes')) {
+      const [user_id, entity_type, entity_id, snoozed_until, created_at, updated_at] = this.values;
+      const key = `${user_id}:${entity_type}:${entity_id}`;
+      const current = this.db.entry_snoozes.get(key);
+      this.db.entry_snoozes.set(key, {
+        id: current?.id || this.db.next_entry_snooze_id++,
+        user_id,
+        entity_type,
+        entity_id,
+        snoozed_until,
+        created_at: current?.created_at || created_at,
+        updated_at,
+      });
+      return { success: true };
+    }
     if (normalized.startsWith('insert into platform_operation_logs')) {
       const id = this.db.next_platform_log_id++;
       this.db.platform_operation_logs.set(id, platform_log_from_binds(this.values, id));
@@ -1469,6 +1484,11 @@ class FakeStatement {
       this.db.pending_messages.delete(`${this.values[0]}:${this.values[1]}:${this.values[2]}`);
       return { success: true };
     }
+    if (normalized.startsWith('delete from entry_snoozes')) {
+      const [user_id, entity_type, entity_id] = this.values;
+      this.db.entry_snoozes.delete(`${user_id}:${entity_type}:${entity_id}`);
+      return { success: true };
+    }
     throw new Error(`Unsupported run SQL: ${this.sql}`);
   }
 
@@ -1554,6 +1574,10 @@ class FakeStatement {
     }
     if (normalized.includes('from journal_entries where id = ?1')) {
       return this.db.journal_entries.get(this.values[0]) || null;
+    }
+    if (normalized.includes('from entry_snoozes') && normalized.includes('where user_id = ?1 and entity_type = ?2 and entity_id = ?3')) {
+      const [user_id, entity_type, entity_id] = this.values;
+      return this.db.entry_snoozes.get(`${user_id}:${entity_type}:${entity_id}`) || null;
     }
     if (normalized.includes('from calendar_time_abstractions') && normalized.includes('where user_id = ?1 and name = ?2')) {
       const [user_id, name] = this.values;
@@ -1958,6 +1982,19 @@ class FakeStatement {
       return { results: rows };
     }
 
+    if (normalized.includes('from entry_snoozes')) {
+      const [user_id, entity_type] = this.values;
+      const entity_ids = new Set(this.values.slice(2).map(String));
+      const rows = [...this.db.entry_snoozes.values()]
+        .filter((snooze) => (
+          snooze.user_id === user_id
+          && snooze.entity_type === entity_type
+          && (!entity_ids.size || entity_ids.has(String(snooze.entity_id)))
+        ))
+        .sort((left, right) => String(left.entity_id).localeCompare(String(right.entity_id)));
+      return { results: rows };
+    }
+
     if (normalized.includes('from tags')) {
       const user_id = this.values[0];
       const rows = [...this.db.tags.values()]
@@ -2118,6 +2155,7 @@ export class FakeD1 {
     this.telegram_link_codes = new Map();
     this.todos = new Map();
     this.journal_entries = new Map();
+    this.entry_snoozes = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
     this.calendar_time_abstractions = new Map();
@@ -2156,6 +2194,7 @@ export class FakeD1 {
     this.user_settings = new Map();
     this.user_files = new Map();
     this.next_platform_log_id = 1;
+    this.next_entry_snooze_id = 1;
     this.next_sync_change_id = 1;
     this.next_fitness_exercise_id = 1;
     this.next_fitness_workout_id = 1;

@@ -1,5 +1,6 @@
 import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { attach_snoozes_to_journal_entries, filter_journal_entries_by_snooze } from './journal_snooze_repository.mjs';
 
 const JOURNAL_FIELDS = `
   id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
@@ -52,6 +53,8 @@ export function normalize_journal_entry(row) {
     completed_at: row.completed_at || null,
     migrated_from_todo_id: row.migrated_from_todo_id || null,
     tags: row.tags || [],
+    snooze: row.snooze || null,
+    snoozed_until: row.snoozed_until || null,
   };
 }
 
@@ -156,7 +159,8 @@ export async function get_journal_entry(db, entry_id, user_id = null) {
   const entry = normalize_journal_entry(await stmt.first());
   if (!entry) return null;
   const [with_tags] = await attach_tags_to_journal_entries(db, [entry]);
-  return with_tags;
+  const [with_snooze] = await attach_snoozes_to_journal_entries(db, [with_tags]);
+  return with_snooze;
 }
 
 export async function list_journal_entries(db, filters = {}) {
@@ -211,7 +215,9 @@ export async function list_journal_entries(db, filters = {}) {
     LIMIT 100
   `).bind(...binds).all();
 
-  return attach_tags_to_journal_entries(db, result.results || []);
+  const entries = await attach_tags_to_journal_entries(db, result.results || []);
+  const with_snoozes = await attach_snoozes_to_journal_entries(db, entries);
+  return filter_journal_entries_by_snooze(with_snoozes, filters.snoozed || 'visible', filters.now || new Date());
 }
 
 export async function list_journal_entries_for_calendar(db, { user_id, start_date, end_date, include_notes = false }) {

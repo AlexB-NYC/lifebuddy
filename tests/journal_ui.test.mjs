@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { format_journal_entry_date_label, format_journal_time_remaining, format_time_remaining } from '../public/js/date_utils.js';
 import {
   apply_journal_filters,
+  calculate_journal_snooze_preview,
   create_journal_store,
   is_journal_detail_open,
+  is_active_journal_snooze,
   journal_entry_sort_key,
   journal_detail_id,
   normalize_journal_entry_for_display,
+  normalize_journal_snooze_settings,
   prune_journal_detail_ids,
   render_journal_card,
   sort_journal_entries,
@@ -134,6 +137,51 @@ test('journal filters support status tabs and completed visibility', () => {
     apply_journal_filters(items, { status_filter: 'completed', show_completed: false }).map((entry) => entry.id),
     ['done-todo'],
   );
+});
+
+test('journal filters hide active snoozes from normal feed and show them in Snoozed filter', () => {
+  const now = new Date('2026-06-23T12:00:00.000Z');
+  const items = [
+    { id: 'visible', kind: 'entry', entry_type: 'event', status: 'open', entry_date: '2026-06-24' },
+    { id: 'snoozed', kind: 'entry', entry_type: 'todo', status: 'open', entry_date: '2026-06-25', snoozed_until: '2026-06-24T12:00:00.000Z' },
+    { id: 'expired', kind: 'entry', entry_type: 'todo', status: 'open', entry_date: '2026-06-26', snoozed_until: '2026-06-22T12:00:00.000Z' },
+  ];
+
+  assert.equal(is_active_journal_snooze(items[1], now), true);
+  assert.equal(is_active_journal_snooze(items[2], now), false);
+  assert.deepEqual(
+    apply_journal_filters(items, { status_filter: 'all', show_completed: true, now }).map((entry) => entry.id),
+    ['expired', 'visible'],
+  );
+  assert.deepEqual(
+    apply_journal_filters(items, { status_filter: 'snoozed', show_completed: true, now }).map((entry) => entry.id),
+    ['snoozed'],
+  );
+});
+
+test('journal snooze preview supports for and until modes without changing entry dates', () => {
+  const now = new Date('2026-06-23T10:00:00.000Z');
+  const entry = {
+    id: 'due',
+    kind: 'entry',
+    entry_type: 'todo',
+    entry_date: '2026-07-23',
+  };
+
+  assert.deepEqual(normalize_journal_snooze_settings({ mode: 'until', unit: 'days', amount: 3 }), {
+    mode: 'until',
+    unit: 'days',
+    amount: 3,
+  });
+  assert.equal(
+    calculate_journal_snooze_preview(entry, { mode: 'for', unit: 'hours', amount: 5 }, now).snoozed_until,
+    '2026-06-23T15:00:00.000Z',
+  );
+  const until = calculate_journal_snooze_preview(entry, { mode: 'until', unit: 'days', amount: 3 }, now);
+  assert.equal(until.ok, true);
+  assert.match(until.message, /Reappears/);
+  assert.doesNotMatch(until.message, /6:00 AM|06:00|00:00/);
+  assert.equal(calculate_journal_snooze_preview({ id: 'note', kind: 'note' }, { mode: 'until', unit: 'days', amount: 1 }, now).ok, false);
 });
 
 test('journal search filters by title, body, tags, and entry metadata', () => {
@@ -282,6 +330,33 @@ test('journal card render path puts date-only To-Do labels in the correct DOM sl
     assert.notEqual(date_slot.textContent, 'in 23 days');
     assert.equal(relative_slot.textContent, 'in 23 days');
     assert.doesNotMatch(date_slot.textContent, /06:00|6:00 AM|12:00 AM|00:00/);
+  });
+});
+
+test('journal detail render path includes split Snooze controls when open', () => {
+  with_fake_document(() => {
+    const store = create_journal_store();
+    toggle_journal_detail(store, 'snooze-me');
+    const card = render_journal_card(store, {
+      id: 'snooze-me',
+      kind: 'entry',
+      entry_type: 'event',
+      status: 'open',
+      title: 'Dinner with Sam',
+      entry_date: '2026-06-27',
+      start_time: '19:00',
+      tags: [],
+    }, async () => {});
+
+    const split = find_by_class(card, 'journal-snooze-split');
+    const main = find_by_class(card, 'journal-snooze-split__main');
+    const custom = find_by_class(card, 'journal-snooze-split__custom');
+
+    assert.ok(split);
+    assert.ok(main);
+    assert.ok(custom);
+    assert.equal(main.textContent, 'Snooze');
+    assert.equal(custom.textContent, 'Custom');
   });
 });
 
