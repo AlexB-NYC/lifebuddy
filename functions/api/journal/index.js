@@ -16,7 +16,7 @@ function map_query_filters(url, context) {
   const params = url.searchParams;
   const timezone = get_app_timezone(context.env);
   const today = to_local_date_string(new Date(), timezone);
-  const filters = { user_id: current_user_id(context) };
+  const filters = { user_id: current_user_id(context), order: 'feed' };
 
   if (params.get('status')) filters.status = params.get('status');
   if (params.get('kind')) filters.kind = params.get('kind');

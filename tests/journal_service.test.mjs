@@ -1358,6 +1358,71 @@ test('prevents duplicate Journal entries for duplicate messages', async () => {
   assert.equal(db.journal_entries.size, 1);
 });
 
+test('repository lists Journal feed entries newest-first with date-only 06:00 anchor', async () => {
+  const db = new FakeD1();
+  const base = {
+    user_id: 'test-user',
+    kind: 'entry',
+    entry_type: 'event',
+    body: null,
+    status: 'open',
+    priority: 'normal',
+    end_time: null,
+    duration_minutes: null,
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
+    completed_at: null,
+    migrated_from_todo_id: null,
+  };
+
+  await create_journal_entry(db, {
+    ...base,
+    id: 'morning',
+    title: 'Morning',
+    entry_date: '2026-06-22',
+    start_time: '05:00',
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  await create_journal_entry(db, {
+    ...base,
+    id: 'date-only',
+    title: 'Date only',
+    entry_date: '2026-06-22',
+    start_time: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  await create_journal_entry(db, {
+    ...base,
+    id: 'evening',
+    title: 'Evening',
+    entry_date: '2026-06-22',
+    start_time: '19:00',
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  await create_journal_entry(db, {
+    ...base,
+    id: 'tomorrow',
+    title: 'Tomorrow',
+    entry_date: '2026-06-23',
+    start_time: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open', order: 'feed' });
+  assert.deepEqual(entries.map((entry) => entry.id), ['tomorrow', 'evening', 'date-only', 'morning']);
+});
+
 test('repository uses prepared statements', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });

@@ -55,6 +55,23 @@ function add_minutes(date, minutes) {
   return new Date(date.getTime() + (Number(minutes || 0) * 60000));
 }
 
+function start_of_local_day(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0);
+}
+
+function relative_date_only_label(value, now = new Date()) {
+  const date = parse_date_only(value);
+  const current = now instanceof Date ? now : new Date(now);
+  if (!date || Number.isNaN(current.getTime())) return null;
+  const current_day = start_of_local_day(current);
+  const diff_days = Math.round((date.getTime() - current_day.getTime()) / 86400000);
+  if (diff_days === 0) return 'Today';
+  if (diff_days === -1) return 'Yesterday';
+  if (diff_days === 1) return 'Tomorrow';
+  if (diff_days < 0) return `${Math.abs(diff_days)} days ago`;
+  return `in ${diff_days} days`;
+}
+
 function journal_window(entry = {}) {
   const time = parse_hhmm(entry.due_start_time);
   const date = parse_date_only(entry.due_date);
@@ -64,14 +81,10 @@ function journal_window(entry = {}) {
   return { start, end: add_minutes(start, duration) };
 }
 
-export function format_journal_entry_date_label(entry = {}) {
+export function format_journal_entry_date_label(entry = {}, now = new Date()) {
   if (entry.time_abstraction_name && entry.due_date) {
-    const date = format_date_only(entry.due_date) || entry.due_date;
-    const start = format_hhmm(entry.due_start_time);
-    const window = journal_window(entry);
-    const end = window ? new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(window.end) : null;
-    const window_label = start && end ? ` (${start}-${end})` : '';
-    return `${date}, ${entry.time_abstraction_name}${window_label}`;
+    const date = relative_date_only_label(entry.due_date, now) || format_date_only(entry.due_date) || entry.due_date;
+    return `${date}, ${entry.time_abstraction_name}`;
   }
 
   if (entry.due_at) return format_datetime(entry.due_at);
@@ -80,7 +93,7 @@ export function format_journal_entry_date_label(entry = {}) {
     const time = format_hhmm(entry.due_time) || entry.due_time;
     return `${date}, ${time}`;
   }
-  if (entry.due_date) return format_date_only(entry.due_date) || entry.due_date;
+  if (entry.due_date) return relative_date_only_label(entry.due_date, now) || format_date_only(entry.due_date) || entry.due_date;
   return null;
 }
 
