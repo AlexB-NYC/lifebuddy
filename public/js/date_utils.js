@@ -69,7 +69,7 @@ function relative_date_only_label(value, now = new Date()) {
   if (diff_days === -1) return 'Yesterday';
   if (diff_days === 1) return 'Tomorrow';
   if (diff_days < 0) return `${Math.abs(diff_days)} days ago`;
-  return `in ${diff_days} days`;
+  return `${diff_days} days`;
 }
 
 function journal_window(entry = {}) {
