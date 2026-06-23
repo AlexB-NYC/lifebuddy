@@ -98,6 +98,119 @@ function platform_log_from_binds(values, id) {
   };
 }
 
+function nutrition_food_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    name: values[1],
+    normalized_name: values[2],
+    brand: values[3],
+    normalized_brand: values[4],
+    serving_amount: values[5],
+    serving_unit: values[6],
+    calories: values[7],
+    protein_g: values[8],
+    carbs_g: values[9],
+    fat_g: values[10],
+    fiber_g: values[11],
+    sugar_g: values[12],
+    sodium_mg: values[13],
+    notes: values[14],
+    source: values[15],
+    archived_at: null,
+    created_at: values[16],
+    updated_at: values[17],
+  };
+}
+
+function nutrition_log_entry_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    food_id: values[1],
+    entry_date: values[2],
+    meal_type: values[3],
+    food_name: values[4],
+    serving_quantity: values[5],
+    serving_unit: values[6],
+    calories: values[7],
+    protein_g: values[8],
+    carbs_g: values[9],
+    fat_g: values[10],
+    fiber_g: values[11],
+    sugar_g: values[12],
+    sodium_mg: values[13],
+    notes: values[14],
+    source: values[15],
+    raw_input: values[16],
+    created_at: values[17],
+    updated_at: values[18],
+  };
+}
+
+function nutrition_meal_plan_from_binds(values, id) {
+  return {
+    id,
+    user_id: values[0],
+    plan_date: values[1],
+    meal_type: values[2],
+    title: values[3],
+    notes: values[4],
+    status: values[5],
+    eaten_at: null,
+    created_at: values[6],
+    updated_at: values[7],
+  };
+}
+
+function nutrition_meal_plan_item_from_binds(values, id) {
+  return {
+    id,
+    plan_id: values[0],
+    food_id: values[1],
+    position: values[2],
+    food_name: values[3],
+    serving_quantity: values[4],
+    serving_unit: values[5],
+    calories: values[6],
+    protein_g: values[7],
+    carbs_g: values[8],
+    fat_g: values[9],
+    fiber_g: values[10],
+    sugar_g: values[11],
+    sodium_mg: values[12],
+    notes: values[13],
+    created_at: values[14],
+    updated_at: values[15],
+  };
+}
+
+function sort_nutrition_foods(rows) {
+  return [...rows].sort((left, right) => (
+    String(left.normalized_name || '').localeCompare(String(right.normalized_name || ''))
+    || String(left.normalized_brand || '').localeCompare(String(right.normalized_brand || ''))
+    || Number(left.id) - Number(right.id)
+  ));
+}
+
+function sort_nutrition_log_entries(rows) {
+  return [...rows].sort((left, right) => (
+    String(left.entry_date).localeCompare(String(right.entry_date))
+    || String(left.meal_type).localeCompare(String(right.meal_type))
+    || String(left.created_at).localeCompare(String(right.created_at))
+    || Number(left.id) - Number(right.id)
+  ));
+}
+
+function sort_nutrition_meal_plans(rows) {
+  return [...rows].sort((left, right) => (
+    String(left.plan_date).localeCompare(String(right.plan_date))
+    || String(left.meal_type).localeCompare(String(right.meal_type))
+    || String(left.created_at).localeCompare(String(right.created_at))
+    || Number(left.id) - Number(right.id)
+  ));
+}
+
 function time_abstraction_from_binds(values, is_builtin = false) {
   return {
     id: values[0],
@@ -446,6 +559,162 @@ class FakeStatement {
       const id = this.db.next_platform_log_id++;
       this.db.platform_operation_logs.set(id, platform_log_from_binds(this.values, id));
       return { success: true };
+    }
+    if (normalized.startsWith('insert into nutrition_foods')) {
+      const id = this.db.next_nutrition_food_id++;
+      this.db.nutrition_foods.set(id, nutrition_food_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('update nutrition_foods set name =')) {
+      const [
+        user_id,
+        food_id,
+        name,
+        normalized_name,
+        brand,
+        normalized_brand,
+        serving_amount,
+        serving_unit,
+        calories,
+        protein_g,
+        carbs_g,
+        fat_g,
+        fiber_g,
+        sugar_g,
+        sodium_mg,
+        notes,
+        source,
+        updated_at,
+      ] = this.values;
+      const food = this.db.nutrition_foods.get(Number(food_id));
+      if (food && food.user_id === user_id) {
+        Object.assign(food, {
+          name,
+          normalized_name,
+          brand,
+          normalized_brand,
+          serving_amount,
+          serving_unit,
+          calories,
+          protein_g,
+          carbs_g,
+          fat_g,
+          fiber_g,
+          sugar_g,
+          sodium_mg,
+          notes,
+          source,
+          updated_at,
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('update nutrition_foods set archived_at =')) {
+      const [user_id, food_id, timestamp] = this.values;
+      const food = this.db.nutrition_foods.get(Number(food_id));
+      if (food && food.user_id === user_id) {
+        food.archived_at = food.archived_at || timestamp;
+        food.updated_at = timestamp;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into nutrition_log_entries')) {
+      const id = this.db.next_nutrition_log_entry_id++;
+      this.db.nutrition_log_entries.set(id, nutrition_log_entry_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('update nutrition_log_entries set food_id =')) {
+      const [
+        user_id,
+        entry_id,
+        food_id,
+        entry_date,
+        meal_type,
+        food_name,
+        serving_quantity,
+        serving_unit,
+        calories,
+        protein_g,
+        carbs_g,
+        fat_g,
+        fiber_g,
+        sugar_g,
+        sodium_mg,
+        notes,
+        source,
+        raw_input,
+        updated_at,
+      ] = this.values;
+      const entry = this.db.nutrition_log_entries.get(Number(entry_id));
+      if (entry && entry.user_id === user_id) {
+        Object.assign(entry, {
+          food_id,
+          entry_date,
+          meal_type,
+          food_name,
+          serving_quantity,
+          serving_unit,
+          calories,
+          protein_g,
+          carbs_g,
+          fat_g,
+          fiber_g,
+          sugar_g,
+          sodium_mg,
+          notes,
+          source,
+          raw_input,
+          updated_at,
+        });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from nutrition_log_entries')) {
+      const [user_id, entry_id] = this.values;
+      const entry = this.db.nutrition_log_entries.get(Number(entry_id));
+      if (entry?.user_id === user_id) this.db.nutrition_log_entries.delete(Number(entry_id));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into nutrition_meal_plans')) {
+      const id = this.db.next_nutrition_meal_plan_id++;
+      this.db.nutrition_meal_plans.set(id, nutrition_meal_plan_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
+    }
+    if (normalized.startsWith('update nutrition_meal_plans set plan_date =')) {
+      const [user_id, plan_id, plan_date, meal_type, title, notes, status, updated_at] = this.values;
+      const plan = this.db.nutrition_meal_plans.get(Number(plan_id));
+      if (plan && plan.user_id === user_id) {
+        Object.assign(plan, { plan_date, meal_type, title, notes, status, updated_at });
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith("update nutrition_meal_plans set status = 'eaten'")) {
+      const [user_id, plan_id, timestamp] = this.values;
+      const plan = this.db.nutrition_meal_plans.get(Number(plan_id));
+      if (plan && plan.user_id === user_id) {
+        plan.status = 'eaten';
+        plan.eaten_at = timestamp;
+        plan.updated_at = timestamp;
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from nutrition_meal_plan_items')) {
+      const plan_id = Number(this.values[0]);
+      for (const [id, item] of [...this.db.nutrition_meal_plan_items.entries()]) {
+        if (Number(item.plan_id) === plan_id) this.db.nutrition_meal_plan_items.delete(id);
+      }
+      return { success: true };
+    }
+    if (normalized.startsWith('delete from nutrition_meal_plans')) {
+      const [user_id, plan_id] = this.values;
+      const plan = this.db.nutrition_meal_plans.get(Number(plan_id));
+      if (plan?.user_id === user_id) this.db.nutrition_meal_plans.delete(Number(plan_id));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into nutrition_meal_plan_items')) {
+      const id = this.db.next_nutrition_meal_plan_item_id++;
+      this.db.nutrition_meal_plan_items.set(id, nutrition_meal_plan_item_from_binds(this.values, id));
+      return { success: true, meta: { last_row_id: id } };
     }
     if (normalized.startsWith('insert into calendar_time_abstractions')) {
       const is_builtin = this.values.length === 9;
@@ -1268,6 +1537,23 @@ class FakeStatement {
     if (normalized.includes('from pending_messages')) {
       return this.db.pending_messages.get(`${this.values[0]}:${this.values[1]}:${this.values[2]}`) || null;
     }
+    if (normalized.includes('from nutrition_foods') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, food_id, include_archived] = this.values;
+      const food = this.db.nutrition_foods.get(Number(food_id));
+      if (!food || food.user_id !== user_id) return null;
+      if (Number(include_archived || 0) !== 1 && food.archived_at) return null;
+      return food;
+    }
+    if (normalized.includes('from nutrition_log_entries') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, entry_id] = this.values;
+      const entry = this.db.nutrition_log_entries.get(Number(entry_id));
+      return entry?.user_id === user_id ? entry : null;
+    }
+    if (normalized.includes('from nutrition_meal_plans') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, plan_id] = this.values;
+      const plan = this.db.nutrition_meal_plans.get(Number(plan_id));
+      return plan?.user_id === user_id ? plan : null;
+    }
     if (normalized.includes('from sync_changes') && normalized.includes('order by id desc')) {
       const [user_id] = this.values;
       const rows = [...this.db.sync_changes.values()]
@@ -1681,6 +1967,43 @@ class FakeStatement {
       return { results: rows.slice(0, limit) };
     }
 
+    if (normalized.includes('from nutrition_foods')) {
+      const [user_id, include_archived, query] = this.values;
+      const normalized_query = String(query || '').replace(/^%|%$/g, '');
+      let rows = [...this.db.nutrition_foods.values()]
+        .filter((food) => food.user_id === user_id)
+        .filter((food) => Number(include_archived || 0) === 1 || !food.archived_at);
+      if (normalized_query) {
+        rows = rows.filter((food) => (
+          String(food.normalized_name || '').includes(normalized_query)
+          || String(food.normalized_brand || '').includes(normalized_query)
+        ));
+      }
+      return { results: sort_nutrition_foods(rows) };
+    }
+
+    if (normalized.includes('from nutrition_log_entries')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.nutrition_log_entries.values()]
+        .filter((entry) => entry.user_id === user_id && entry.entry_date >= start_date && entry.entry_date <= end_date);
+      return { results: sort_nutrition_log_entries(rows) };
+    }
+
+    if (normalized.includes('from nutrition_meal_plans')) {
+      const [user_id, start_date, end_date] = this.values;
+      const rows = [...this.db.nutrition_meal_plans.values()]
+        .filter((plan) => plan.user_id === user_id && plan.plan_date >= start_date && plan.plan_date <= end_date);
+      return { results: sort_nutrition_meal_plans(rows) };
+    }
+
+    if (normalized.includes('from nutrition_meal_plan_items')) {
+      const [plan_id] = this.values;
+      const rows = [...this.db.nutrition_meal_plan_items.values()]
+        .filter((item) => Number(item.plan_id) === Number(plan_id))
+        .sort((left, right) => Number(left.position || 0) - Number(right.position || 0) || Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
+
     if (normalized.includes('from journal_entries')) {
       if (normalized.includes("status != 'cancelled'")) {
         const [user_id, start_date, end_date] = this.values;
@@ -1777,6 +2100,10 @@ export class FakeD1 {
       ...Object.keys(FITNESS_WORKOUT_BLOCK_ITEM_DELTA_COLUMN_DEFAULTS),
     ]);
     this.fitness_scheduled_workouts = new Map();
+    this.nutrition_foods = new Map();
+    this.nutrition_log_entries = new Map();
+    this.nutrition_meal_plans = new Map();
+    this.nutrition_meal_plan_items = new Map();
     this.finance_accounts = new Map();
     this.finance_journal_entries = new Map();
     this.finance_journal_lines = new Map();
@@ -1798,11 +2125,23 @@ export class FakeD1 {
     this.next_fitness_workout_block_id = 1;
     this.next_fitness_workout_block_item_id = 1;
     this.next_fitness_scheduled_workout_id = 1;
+    this.next_nutrition_food_id = 1;
+    this.next_nutrition_log_entry_id = 1;
+    this.next_nutrition_meal_plan_id = 1;
+    this.next_nutrition_meal_plan_item_id = 1;
     this.prepared_sql = [];
   }
 
   prepare(sql) {
     this.prepared_sql.push(sql);
     return new FakeStatement(this, sql);
+  }
+
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) {
+      results.push(await statement.run());
+    }
+    return results;
   }
 }

@@ -1,5 +1,11 @@
 import { fitness_api } from './api.js';
 import { setup_modal } from './modal.js';
+import {
+  create_nutrition_store,
+  load_nutrition_data,
+  render_nutrition,
+  wire_nutrition_controls,
+} from './nutrition.js';
 
 const ADD_NEW_EXERCISE = '__add_new__';
 const DEFAULT_SINGLE_SETS = 1;
@@ -390,6 +396,7 @@ export function create_health_store() {
     initialized: false,
     is_loading: false,
     active_tab: 'fitness',
+    nutrition: create_nutrition_store(),
     exercise_modal: null,
     workout_delete_modal: null,
     editing_workout_id: null,
@@ -408,6 +415,7 @@ export async function load_health_data(store) {
     fitness_api.list_fitness_exercises(),
     fitness_api.list_fitness_workouts(),
     fitness_api.list_scheduled_workouts(store.schedule_start_date, store.schedule_end_date),
+    load_nutrition_data(store.nutrition),
   ]);
   store.exercises = exercises || [];
   store.workouts = workouts || [];
@@ -1802,6 +1810,7 @@ export function render_health(store) {
   render_saved_workouts(store);
   render_schedule_form(store);
   render_scheduled_workouts(store);
+  render_nutrition(store.nutrition);
 }
 
 function block_from_event(store, event) {
@@ -2200,6 +2209,12 @@ export function wire_health_controls(store, refresh_health) {
     },
   });
   if (!health_view) return;
+
+  wire_nutrition_controls(store.nutrition, async () => {
+    await load_nutrition_data(store.nutrition);
+    store.nutrition.is_loading = false;
+    render_health(store);
+  });
 
   document.getElementById('fitness-delete-workout-modal')?.addEventListener('click', async (event) => {
     const action_button = event.target.closest('[data-fitness-delete-reference-action]');

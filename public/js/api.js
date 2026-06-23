@@ -128,6 +128,52 @@ export const fitness_api = {
   update_scheduled_workout,
 };
 
+export const nutrition_api = {
+  foods: {
+    list: ({ include_archived = false, q = '' } = {}) => {
+      const params = new URLSearchParams();
+      if (include_archived) params.set('include_archived', '1');
+      if (q) params.set('q', q);
+      const query = params.toString();
+      return request_json(`/api/nutrition/foods${query ? `?${query}` : ''}`);
+    },
+    create: (food) => request_json('/api/nutrition/foods', { method: 'POST', body: JSON.stringify(food) }),
+    update: (id, food) => request_json(`/api/nutrition/foods/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(food) }),
+    delete: (id) => request_json(`/api/nutrition/foods/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  logs: {
+    list: ({ date, start, end }) => {
+      const params = new URLSearchParams();
+      if (date) {
+        params.set('date', date);
+      } else {
+        if (start) params.set('start', start);
+        if (end) params.set('end', end);
+      }
+      return request_json(`/api/nutrition/logs?${params.toString()}`);
+    },
+    create: (entry) => request_json('/api/nutrition/logs', { method: 'POST', body: JSON.stringify(entry) }),
+    update: (id, entry) => request_json(`/api/nutrition/logs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(entry) }),
+    delete: (id) => request_json(`/api/nutrition/logs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  plans: {
+    list: ({ date, start, end }) => {
+      const params = new URLSearchParams();
+      if (date) {
+        params.set('date', date);
+      } else {
+        if (start) params.set('start', start);
+        if (end) params.set('end', end);
+      }
+      return request_json(`/api/nutrition/plans?${params.toString()}`);
+    },
+    create: (plan) => request_json('/api/nutrition/plans', { method: 'POST', body: JSON.stringify(plan) }),
+    update: (id, plan) => request_json(`/api/nutrition/plans/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(plan) }),
+    delete: (id) => request_json(`/api/nutrition/plans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    eat: (id) => request_json(`/api/nutrition/plans/${encodeURIComponent(id)}/eat`, { method: 'POST' }),
+  },
+};
+
 export const my_files_api = {
   list: () => request_json('/api/my-files'),
   upload: (form_data) => request_form('/api/my-files', form_data),
