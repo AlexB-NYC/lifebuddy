@@ -7,7 +7,9 @@ import {
   is_journal_detail_open,
   journal_entry_sort_key,
   journal_detail_id,
+  normalize_journal_entry_for_display,
   prune_journal_detail_ids,
+  render_journal_card,
   sort_journal_entries,
   toggle_journal_detail,
   visible_journal_items,
@@ -27,6 +29,65 @@ function with_local_storage(storage, callback) {
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
     else delete globalThis.localStorage;
   }
+}
+
+class FakeElement {
+  constructor(tag_name) {
+    this.tagName = String(tag_name || '').toUpperCase();
+    this.children = [];
+    this.attributes = {};
+    this.dataset = {};
+    this.className = '';
+    this.textContent = '';
+    this.hidden = false;
+  }
+
+  appendChild(child) {
+    this.children.push(child);
+    child.parentNode = this;
+    return child;
+  }
+
+  append(...children) {
+    children.forEach((child) => this.appendChild(child));
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  addEventListener() {}
+
+  replaceWith() {}
+
+  focus() {}
+}
+
+function with_fake_document(callback) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      createElement: (tag_name) => new FakeElement(tag_name),
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    callback();
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'document', descriptor);
+    else delete globalThis.document;
+  }
+}
+
+function find_by_class(element, class_name) {
+  if (String(element.className || '').split(/\s+/).includes(class_name)) return element;
+  for (const child of element.children || []) {
+    const found = find_by_class(child, class_name);
+    if (found) return found;
+  }
+  return null;
 }
 
 test('journal store hides completed entries by default', () => {
@@ -176,6 +237,138 @@ test('journal search and status filters preserve newest-first order', () => {
     apply_journal_filters(items, { search_text: 'project', status_filter: 'completed', show_completed: true }).map((entry) => entry.id),
     ['done'],
   );
+});
+
+test('journal display model separates schedule and relative slots for date-only To-Dos', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'cancel-bridgit',
+    kind: 'entry',
+    entry_type: 'todo',
+    status: 'open',
+    title: 'Cancel Bridgit',
+    entry_date: '2026-07-23',
+  }, { now: new Date(2026, 5, 23, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'To-Do');
+  assert.match(display.left_schedule_label, /Jul 23, 2026/);
+  assert.notEqual(display.left_schedule_label, 'in 30 days');
+  assert.equal(display.right_relative_label, 'in 30 days');
+  assert.equal(display.is_date_only, true);
+  assert.doesNotMatch(`${display.left_schedule_label} ${display.right_relative_label}`, /06:00|6:00 AM|12:00 AM|00:00/);
+});
+
+test('journal card render path puts date-only To-Do labels in the correct DOM slots', () => {
+  with_fake_document(() => {
+    const card = render_journal_card({
+      display_now: new Date(2026, 5, 23, 12, 0, 0, 0),
+      notes_immutable: false,
+      open_detail_ids: new Set(),
+    }, {
+      id: 'cancel-spotify',
+      kind: 'entry',
+      entry_type: 'todo',
+      status: 'open',
+      title: 'Cancel Spotify',
+      entry_date: '2026-07-16',
+      tags: [],
+    }, async () => {});
+
+    const date_slot = find_by_class(card, 'journal-card__date');
+    const relative_slot = find_by_class(card, 'journal-countdown');
+
+    assert.ok(date_slot);
+    assert.ok(relative_slot);
+    assert.match(date_slot.textContent, /Jul 16, 2026/);
+    assert.notEqual(date_slot.textContent, 'in 23 days');
+    assert.equal(relative_slot.textContent, 'in 23 days');
+    assert.doesNotMatch(date_slot.textContent, /06:00|6:00 AM|12:00 AM|00:00/);
+  });
+});
+
+test('journal display model keeps explicit-time events on left date-time and right countdown slots', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'chaitone',
+    kind: 'entry',
+    entry_type: 'event',
+    status: 'open',
+    title: 'Chaitone fight',
+    entry_date: '2026-06-27',
+    start_time: '05:00',
+  }, { now: new Date(2026, 5, 23, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'Event');
+  assert.match(display.left_schedule_label, /Jun 27, 2026/);
+  assert.match(display.left_schedule_label, /5:00 AM/);
+  assert.equal(display.right_relative_label, '3 days, 17 hours');
+});
+
+test('journal display model shows past dated entries as right-side countups', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'past-event',
+    kind: 'entry',
+    entry_type: 'event',
+    status: 'open',
+    title: 'Past meeting',
+    entry_date: '2026-06-20',
+    start_time: '10:00',
+  }, { now: new Date(2026, 5, 23, 12, 0, 0, 0) });
+
+  assert.match(display.left_schedule_label, /Jun 20, 2026/);
+  assert.equal(display.right_relative_label, '3 days, 2 hours ago');
+});
+
+test('journal display model keeps time abstraction labels human-readable', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'morning',
+    kind: 'entry',
+    entry_type: 'todo',
+    status: 'open',
+    title: 'Morning check-in',
+    entry_date: '2026-06-25',
+    start_time: '09:00',
+    duration_minutes: 180,
+    time_abstraction_name: 'morning',
+  }, { now: new Date(2026, 5, 25, 8, 0, 0, 0) });
+
+  assert.match(display.left_schedule_label, /Jun 25, 2026/);
+  assert.match(display.left_schedule_label, /morning/);
+  assert.doesNotMatch(display.left_schedule_label, /9:00|09:00/);
+  assert.equal(display.right_relative_label, '1 hour');
+});
+
+test('journal display model handles undated entries without misleading countdowns', () => {
+  const display = normalize_journal_entry_for_display({
+    id: 'undated-note',
+    kind: 'note',
+    title: 'Saw an eagle near the trailhead',
+    updated_at: '2026-06-23T20:00:00.000Z',
+  }, { now: new Date(2026, 5, 23, 12, 0, 0, 0) });
+
+  assert.equal(display.entry_type_label, 'Note');
+  assert.equal(display.left_schedule_label, null);
+  assert.equal(display.right_relative_label, null);
+  assert.equal(display.has_date, false);
+});
+
+test('journal search filtering preserves display slots and newest-first order', () => {
+  const items = [
+    { id: 'old', kind: 'entry', entry_type: 'todo', status: 'open', title: 'Cancel old service', entry_date: '2026-07-16' },
+    { id: 'new', kind: 'entry', entry_type: 'todo', status: 'open', title: 'Cancel newer service', entry_date: '2026-07-23' },
+  ];
+
+  const filtered = apply_journal_filters(items, {
+    search_text: 'cancel',
+    show_completed: true,
+  });
+  const displays = filtered.map((entry) => normalize_journal_entry_for_display(entry, {
+    now: new Date(2026, 5, 23, 12, 0, 0, 0),
+  }));
+
+  assert.deepEqual(filtered.map((entry) => entry.id), ['new', 'old']);
+  assert.match(displays[0].left_schedule_label, /Jul 23, 2026/);
+  assert.equal(displays[0].right_relative_label, 'in 30 days');
+  assert.match(displays[1].left_schedule_label, /Jul 16, 2026/);
+  assert.equal(displays[1].right_relative_label, 'in 23 days');
 });
 
 test('journal detail state toggles only the selected entry', () => {
