@@ -212,12 +212,192 @@
         </div>
 
         <div class="health-tab-panel" id="health-nutrition-panel" role="tabpanel" aria-labelledby="health-tab-nutrition" data-health-panel="nutrition" hidden>
-          <section class="health-card">
-            <div class="health-card__head">
-              <h4>Nutrition</h4>
-            </div>
-            <p class="finance-empty">Nutrition coming soon.</p>
-          </section>
+          <div class="health-grid nutrition-grid">
+            <section class="health-card health-card--wide nutrition-card" aria-labelledby="nutrition-summary-title">
+              <div class="health-card__head nutrition-card__head">
+                <div>
+                  <h4 id="nutrition-summary-title">Nutrition</h4>
+                  <p class="health-card__subtitle">Daily food log, macro totals, and meal plans.</p>
+                </div>
+                <div class="nutrition-date-controls" aria-label="Nutrition date controls">
+                  <button class="button button-ghost" type="button" id="nutrition-date-prev">Previous</button>
+                  <label class="sr-only" for="nutrition-date">Nutrition date</label>
+                  <input type="date" id="nutrition-date">
+                  <button class="button button-ghost" type="button" id="nutrition-date-today">Today</button>
+                  <button class="button button-ghost" type="button" id="nutrition-date-next">Next</button>
+                  <button class="button button-secondary" type="button" id="nutrition-refresh">Refresh</button>
+                </div>
+              </div>
+              <div class="app-states" id="nutrition-status" aria-live="polite"></div>
+              <div class="nutrition-totals" id="nutrition-totals"></div>
+            </section>
+
+            <section class="health-card nutrition-card" aria-labelledby="nutrition-log-title">
+              <div class="health-card__head">
+                <h4 id="nutrition-log-title">Quick Log</h4>
+              </div>
+              <form id="nutrition-log-form" class="nutrition-form">
+                <div class="form-grid">
+                  <label>Meal
+                    <select id="nutrition-log-meal-type" name="meal_type">
+                      <option value="breakfast">Breakfast</option>
+                      <option value="lunch">Lunch</option>
+                      <option value="dinner">Dinner</option>
+                      <option value="snack">Snack</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label>Saved food
+                    <select id="nutrition-log-food-select" name="food_id">
+                      <option value="">Manual entry</option>
+                    </select>
+                  </label>
+                  <label>Food name
+                    <input id="nutrition-log-food-name" name="food_name" maxlength="160" required>
+                  </label>
+                  <label>Quantity
+                    <input id="nutrition-log-serving-quantity" name="serving_quantity" type="number" min="0.01" step="0.01" value="1" required>
+                  </label>
+                  <label>Unit
+                    <input id="nutrition-log-serving-unit" name="serving_unit" maxlength="40" placeholder="serving">
+                  </label>
+                  <label>Calories
+                    <input id="nutrition-log-calories" name="calories" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Protein (g)
+                    <input id="nutrition-log-protein" name="protein_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Carbs (g)
+                    <input id="nutrition-log-carbs" name="carbs_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Fat (g)
+                    <input id="nutrition-log-fat" name="fat_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Fiber (g)
+                    <input id="nutrition-log-fiber" name="fiber_g" type="number" min="0" step="0.1">
+                  </label>
+                  <label>Sugar (g)
+                    <input id="nutrition-log-sugar" name="sugar_g" type="number" min="0" step="0.1">
+                  </label>
+                  <label>Sodium (mg)
+                    <input id="nutrition-log-sodium" name="sodium_mg" type="number" min="0" step="1">
+                  </label>
+                </div>
+                <label>Notes
+                  <textarea id="nutrition-log-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </label>
+                <div class="form-actions">
+                  <button class="button button-primary" type="submit">Add log entry</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="health-card nutrition-card" aria-labelledby="nutrition-entries-title">
+              <div class="health-card__head">
+                <h4 id="nutrition-entries-title">Logged Entries</h4>
+              </div>
+              <div id="nutrition-log-list" class="nutrition-list"></div>
+            </section>
+
+            <section class="health-card nutrition-card" aria-labelledby="nutrition-foods-title">
+              <div class="health-card__head nutrition-card__head">
+                <h4 id="nutrition-foods-title">Food Library</h4>
+                <label class="nutrition-search">Search
+                  <input id="nutrition-food-search" type="search" placeholder="Filter foods">
+                </label>
+              </div>
+              <form id="nutrition-food-form" class="nutrition-form">
+                <div class="form-grid">
+                  <label>Name
+                    <input id="nutrition-food-name" name="name" maxlength="160" required>
+                  </label>
+                  <label>Brand
+                    <input id="nutrition-food-brand" name="brand" maxlength="120">
+                  </label>
+                  <label>Serving amount
+                    <input id="nutrition-food-serving-amount" name="serving_amount" type="number" min="0.01" step="0.01">
+                  </label>
+                  <label>Serving unit
+                    <input id="nutrition-food-serving-unit" name="serving_unit" maxlength="40" placeholder="serving">
+                  </label>
+                  <label>Calories
+                    <input id="nutrition-food-calories" name="calories" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Protein (g)
+                    <input id="nutrition-food-protein" name="protein_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Carbs (g)
+                    <input id="nutrition-food-carbs" name="carbs_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Fat (g)
+                    <input id="nutrition-food-fat" name="fat_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                </div>
+                <label>Notes
+                  <textarea id="nutrition-food-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </label>
+                <div class="form-actions">
+                  <button class="button button-secondary" type="submit">Save food</button>
+                </div>
+              </form>
+              <div id="nutrition-food-list" class="nutrition-list nutrition-food-list"></div>
+            </section>
+
+            <section class="health-card health-card--wide nutrition-card" aria-labelledby="nutrition-planner-title">
+              <div class="health-card__head">
+                <h4 id="nutrition-planner-title">Meal Planner</h4>
+              </div>
+              <form id="nutrition-plan-form" class="nutrition-form nutrition-plan-form">
+                <div class="form-grid">
+                  <label>Meal
+                    <select id="nutrition-plan-meal-type" name="meal_type">
+                      <option value="breakfast">Breakfast</option>
+                      <option value="lunch">Lunch</option>
+                      <option value="dinner">Dinner</option>
+                      <option value="snack">Snack</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label>Title
+                    <input id="nutrition-plan-title" name="title" maxlength="160" required>
+                  </label>
+                  <label>Item saved food
+                    <select id="nutrition-plan-item-food-select" name="item_food_id">
+                      <option value="">Manual item</option>
+                    </select>
+                  </label>
+                  <label>Item name
+                    <input id="nutrition-plan-item-name" name="item_food_name" maxlength="160" required>
+                  </label>
+                  <label>Quantity
+                    <input id="nutrition-plan-item-quantity" name="item_serving_quantity" type="number" min="0.01" step="0.01" value="1" required>
+                  </label>
+                  <label>Unit
+                    <input id="nutrition-plan-item-unit" name="item_serving_unit" maxlength="40" placeholder="serving">
+                  </label>
+                  <label>Calories
+                    <input id="nutrition-plan-item-calories" name="item_calories" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Protein (g)
+                    <input id="nutrition-plan-item-protein" name="item_protein_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Carbs (g)
+                    <input id="nutrition-plan-item-carbs" name="item_carbs_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                  <label>Fat (g)
+                    <input id="nutrition-plan-item-fat" name="item_fat_g" type="number" min="0" step="0.1" value="0">
+                  </label>
+                </div>
+                <label>Notes
+                  <textarea id="nutrition-plan-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </label>
+                <div class="form-actions">
+                  <button class="button button-primary" type="submit">Create planned meal</button>
+                </div>
+              </form>
+              <div id="nutrition-plan-list" class="nutrition-list nutrition-plan-list"></div>
+            </section>
+          </div>
         </div>
       </section>
 
