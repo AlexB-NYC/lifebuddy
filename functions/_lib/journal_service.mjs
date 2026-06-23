@@ -5,6 +5,7 @@ import {
   use_telegram_link_code,
 } from './auth_repository.mjs';
 import {
+  create_loan_finance_entry,
   create_reconciliation_entry,
   create_simple_finance_entry,
   format_cents_usd,
@@ -94,7 +95,10 @@ function route_log_details(route = {}) {
     normalized_text: route.normalized_text || null,
     entry_kind: parsed.entry_kind || null,
     amount_cents: parsed.amount_cents ?? null,
+    principal_cents: parsed.principal_cents ?? null,
+    due_date: parsed.due_date || null,
     description: parsed.description || null,
+    lender: parsed.lender || null,
     workout_number: parsed.workout_number || null,
     date_time_text: parsed.date_time_text || null,
   };
@@ -133,6 +137,7 @@ function help_text() {
     '- /workouts',
     '- Workout 3 Saturday at 3pm',
     '- spent $5 on pizza',
+    '- Borrowed $5 from Mom until Friday',
     '- list today',
     '- done 1',
     '- delete 1',
@@ -464,7 +469,7 @@ function format_journal_created(entry) {
 }
 
 async function create_finance_from_parsed(db, user_id, parsed, { timezone, source, raw_input, now, logger = null }) {
-  const entry_date = to_local_date_string(now, timezone);
+  const entry_date = parsed.entry_date || to_local_date_string(now, timezone);
   await log_service_event(logger, {
     source: 'finance',
     operation: 'telegram.finance.create.start',
@@ -474,16 +479,33 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
       entry_kind: parsed.entry_kind,
       amount_cents: parsed.amount_cents,
       entry_date,
+      due_date: parsed.due_date || null,
       description: parsed.description,
       account_hint: parsed.account_hint || null,
+      lender: parsed.lender || null,
       tags: parsed.tags || [],
     },
   });
 
   let entry;
+  let loan = null;
   try {
-    entry = parsed.entry_kind === 'reconciliation'
-      ? await create_reconciliation_entry(db, {
+    if (parsed.entry_kind === 'loan') {
+      loan = await create_loan_finance_entry(db, {
+        user_id,
+        principal_cents: parsed.principal_cents ?? parsed.amount_cents,
+        entry_date,
+        due_date: parsed.due_date,
+        lender: parsed.lender,
+        description: parsed.description || 'Loan',
+        charge: parsed.charge,
+        source,
+        raw_input,
+        tags: parsed.tags,
+      }, now);
+      entry = loan.borrowed_entry;
+    } else if (parsed.entry_kind === 'reconciliation') {
+      entry = await create_reconciliation_entry(db, {
         user_id,
         amount_cents: parsed.amount_cents,
         entry_date,
@@ -491,8 +513,9 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
         source,
         raw_input,
         tags: parsed.tags,
-      }, now)
-      : await create_simple_finance_entry(db, {
+      }, now);
+    } else {
+      entry = await create_simple_finance_entry(db, {
         user_id,
         entry_kind: parsed.entry_kind,
         amount_cents: parsed.amount_cents,
@@ -502,6 +525,7 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
         raw_input,
         tags: parsed.tags,
       }, now);
+    }
   } catch (error) {
     await log_service_event(logger, {
       level: 'error',
@@ -525,7 +549,7 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
   }
   const balance = balances?.balances?.[0]?.balance || null;
   const bank_line = (entry.lines || []).find((line) => line.account?.is_bank_account);
-  const account_name = bank_line?.account?.name || balances.account?.name || 'Account';
+  const account_name = loan?.bank_account?.name || bank_line?.account?.name || balances?.account?.name || 'Account';
   const kind_label = entry.entry_kind === 'income'
     ? 'income'
     : entry.entry_kind === 'reconciliation'
@@ -538,14 +562,36 @@ async function create_finance_from_parsed(db, user_id, parsed, { timezone, sourc
     user_id,
     details: {
       id: entry.id,
-      entry_kind: entry.entry_kind,
+      entry_kind: parsed.entry_kind === 'loan' ? 'loan' : entry.entry_kind,
       amount_cents: entry.amount_cents,
       entry_date: entry.entry_date,
+      due_date: loan?.due_date || null,
       description: entry.description,
       account_name,
       account_hint: parsed.account_hint || null,
+      repayment_entry_id: loan?.repayment_entry?.id || null,
     },
   });
+  if (loan) {
+    const charge_line = loan.total_due_cents > loan.principal_cents
+      ? `Fee/interest: ${format_cents_usd(loan.total_due_cents - loan.principal_cents)}`
+      : null;
+    return {
+      entry: loan,
+      text: [
+        'Recorded loan:',
+        `Principal: ${format_cents_usd(loan.principal_cents)}`,
+        `Lender: ${loan.lender || 'Loan'}`,
+        `Borrowed: ${format_short_date(loan.entry_date, { include_year: true })}`,
+        `Due: ${format_short_date(loan.due_date, { include_year: true })}`,
+        charge_line,
+        `Total due: ${format_cents_usd(loan.total_due_cents)}`,
+        `Account: ${account_name}`,
+        entry.tags?.length ? `Tags: ${entry.tags.map((tag) => tag.name).join(', ')}` : null,
+        balance ? `Balance: ${balance}` : null,
+      ].filter(Boolean).join('\n'),
+    };
+  }
   return {
     entry,
     text: [
@@ -1246,7 +1292,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   }
 
   const slash_command = message.channel === 'telegram' ? telegram_slash_command(text) : null;
-  const slash_route = slash_command ? classify_telegram_route(text, { channel: message.channel }) : null;
+  const slash_route = slash_command ? classify_telegram_route(text, { channel: message.channel, timezone, now }) : null;
   if (slash_route?.route === 'command' || slash_route?.route === 'unknown_command') {
     await log_service_event(logger, {
       source: 'telegram',
@@ -1401,7 +1447,7 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
   }
 
   let outgoing;
-  const route = classify_telegram_route(text, { channel: message.channel });
+  const route = classify_telegram_route(text, { channel: message.channel, timezone, now });
   await log_service_event(logger, {
     source: message.channel === 'telegram' ? 'telegram' : 'journal',
     operation: 'telegram.route.selected',
@@ -1442,7 +1488,10 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       details: {
         entry_kind: finance.entry_kind,
         amount_cents: finance.amount_cents,
+        principal_cents: finance.principal_cents || null,
+        due_date: finance.due_date || null,
         description: finance.description,
+        lender: finance.lender || null,
         tags: finance.tags || [],
       },
     });

@@ -28,6 +28,8 @@ LifeBuddy ensures these first-run accounts exist for the current MVP user:
 - `Uncategorized Expense`
 - `Uncategorized Income`
 - `Opening Balances Equity`
+- `Loans Payable`
+- `Loan Fees & Interest`
 
 Only one bank account should be marked as the default for a user. Backend helpers unset other default bank accounts when a new default is selected.
 
@@ -39,6 +41,23 @@ One-off expenses and income are stored as balanced journal entries:
 - Income: debit bank account, credit income account.
 
 Journal entries must balance before they are saved.
+
+## Loans
+
+Loans are stored as two balanced finance journal entries:
+
+- Borrowed date: debit the selected/default bank account and credit `Loans Payable`.
+- Due date: debit `Loans Payable`, debit `Loan Fees & Interest` for any fee or interest, and credit the selected/default bank account for the total repayment.
+
+This means projected balances increase on the borrowed date and decrease on the due date. Loan rows remain Finance records and do not become Journal entries or To-Dos.
+
+The web finance form supports `Loan` as a one-off entry kind. Loans require an amount and due date. The lender defaults to `Loan` when omitted.
+
+Interest / fee input supports:
+
+- Fixed fees: `25`, `$25`, `2.95`
+- Percentage charges: `5%`, `5 percent`, `5 pct`
+- APR: `5% APR`, calculated as simple annual interest over the days between borrowed date and due date
 
 ## Recurring Entries
 
@@ -101,7 +120,7 @@ Recurring generated occurrences are included. Skipped occurrences are excluded.
 
 ## Telegram
 
-Telegram supports one-off finance entries only.
+Telegram supports one-off finance entries and loan creation.
 
 Expense examples:
 
@@ -115,7 +134,18 @@ Income examples:
 - `got 20 from refund`
 - `earned 75 from coaching`
 
-Finance parsing only activates when the message starts with `spent`, `received`, `got`, or `earned` followed by a valid money amount. Other messages continue through workout scheduling and Journal parsing.
+Loan examples:
+
+- `Borrowed $5 from Mom until Friday`
+- `Borrowed $5 from Mom at 5% APR until june 1st`
+- `I borrowed $1000 at $25 until next month`
+
+Borrowed messages without `until` are treated as income:
+
+- `I borrowed $5 from Mom for School`
+- `Borrowed $5 for School`
+
+Finance parsing activates when the message starts with `spent`, `received`, `got`, `earned`, `reconcile checking`, or `borrowed` / `I borrowed` followed by a valid money amount. Other messages continue through workout scheduling and Journal parsing.
 
 ## Web UI
 
@@ -124,6 +154,7 @@ The Finances view includes:
 - Bank account list and add-account form.
 - Default bank account control.
 - One-off income/expense entry form.
+- One-off loan form.
 - Repeat toggle for recurring templates.
 - Journal/upcoming list with generated recurring rows.
 - Recurring occurrence skip checkboxes for the visible window.

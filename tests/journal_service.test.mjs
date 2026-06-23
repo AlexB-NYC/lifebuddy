@@ -780,6 +780,75 @@ test('telegram received message creates one-off income', async () => {
   assert.equal(entries[0].amount_cents, 50000);
 });
 
+test('telegram borrowed message without until creates income with tags', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('I borrowed $5 from Mom for School', 'finance-borrowed-income'),
+    now,
+  });
+
+  assert.equal(response.text, [
+    'Recorded income:',
+    '$5.00 - Mom',
+    'Date: 6/7/2026',
+    'Account: Default Checking',
+    'Tags: School',
+    'Balance: $5.00',
+  ].join('\n'));
+  assert.equal(db.journal_entries.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-07',
+    end_date: '2026-06-07',
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].entry_kind, 'income');
+  assert.equal(entries[0].description, 'Mom');
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['School']);
+});
+
+test('telegram borrowed message with until creates loan finance entries', async () => {
+  const db = new FakeD1();
+  const logs = [];
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Borrowed $100 from Mom at $25 until Friday for School', 'finance-loan'),
+    now: new Date('2026-05-20T12:00:00.000Z'),
+    logger: async (event) => logs.push(event),
+  });
+
+  assert.equal(response.text, [
+    'Recorded loan:',
+    'Principal: $100.00',
+    'Lender: Mom',
+    'Borrowed: 5/20/2026',
+    'Due: 5/22/2026',
+    'Fee/interest: $25.00',
+    'Total due: $125.00',
+    'Account: Default Checking',
+    'Tags: School',
+    'Balance: $100.00',
+  ].join('\n'));
+  assert.equal(db.journal_entries.size, 0);
+  const entries = await list_finance_entries(db, {
+    user_id: 'test-user',
+    start_date: '2026-05-20',
+    end_date: '2026-05-22',
+  });
+  assert.deepEqual(entries.map((entry) => [entry.entry_date, entry.description, entry.entry_kind, entry.amount_cents]), [
+    ['2026-05-20', 'Loan from Mom', 'income', 10000],
+    ['2026-05-22', 'Loan repayment to Mom', 'expense', 12500],
+  ]);
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['School']);
+  assert.deepEqual(entries[1].tags.map((tag) => tag.name), ['School']);
+  const matched = logs.find((event) => event.operation === 'telegram.finance.matched');
+  assert.equal(matched?.details.entry_kind, 'loan');
+  assert.equal(matched?.details.due_date, '2026-05-22');
+});
+
 test('bare telegram /list prompts for list type and accepts journal or expense replies', async () => {
   const db = new FakeD1();
   await handle_incoming_message({ db, env, message: telegram_message('Need to buy milk', 'list-choice-create'), now });

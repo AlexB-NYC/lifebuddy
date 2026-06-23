@@ -299,6 +299,18 @@ async function ensure_non_bank_system_accounts(db, user_id = 'default', now = ne
       account_type: 'equity',
       is_system: 1,
     },
+    {
+      id: system_account_id(user_id, 'loans-payable'),
+      name: 'Loans Payable',
+      account_type: 'liability',
+      is_system: 1,
+    },
+    {
+      id: system_account_id(user_id, 'loan-fees-interest'),
+      name: 'Loan Fees & Interest',
+      account_type: 'expense',
+      is_system: 1,
+    },
   ];
 
   for (const account of system_accounts) {
@@ -773,6 +785,166 @@ export async function create_reconciliation_entry(db, {
     ...(tag_names !== undefined ? { tag_names } : {}),
     lines,
   }, now);
+}
+
+function days_between_dates(start_date, end_date) {
+  const [start_year, start_month, start_day] = String(start_date).split('-').map(Number);
+  const [end_year, end_month, end_day] = String(end_date).split('-').map(Number);
+  const start = Date.UTC(start_year, start_month - 1, start_day, 12, 0, 0);
+  const end = Date.UTC(end_year, end_month - 1, end_day, 12, 0, 0);
+  return Math.max(0, Math.round((end - start) / 86400000));
+}
+
+export function normalize_loan_charge(input = {}, { principal_cents, entry_date, due_date } = {}) {
+  const charge_text = clean_text(
+    typeof input === 'string'
+      ? input
+      : input.charge ?? input.interest_fee ?? input.fee ?? input.interest ?? null,
+  );
+  const principal = normalize_int(principal_cents);
+  const empty = {
+    charge_text: null,
+    fee_cents: 0,
+    interest_cents: 0,
+    total_charge_cents: 0,
+    interest_rate_percent: null,
+    interest_is_apr: false,
+  };
+  if (!charge_text) return empty;
+  if (principal <= 0) throw new Error('Principal amount must be positive.');
+
+  if (/%|\bpct\b|\bpercent\b/i.test(charge_text)) {
+    const match = charge_text.match(/(\d+(?:\.\d+)?)\s*(?:%|\bpct\b|\bpercent\b)/i);
+    if (!match) throw new Error('Interest rate must be a valid percentage.');
+    const rate_percent = Number(match[1]);
+    if (!Number.isFinite(rate_percent) || rate_percent <= 0) throw new Error('Interest rate must be positive.');
+    const is_apr = /\bapr\b/i.test(charge_text);
+    const days = is_apr ? days_between_dates(entry_date, due_date) : 365;
+    const interest_cents = Math.round(principal * (rate_percent / 100) * (days / 365));
+    return {
+      charge_text,
+      fee_cents: 0,
+      interest_cents,
+      total_charge_cents: interest_cents,
+      interest_rate_percent: rate_percent,
+      interest_is_apr: is_apr,
+    };
+  }
+
+  const fee_cents = parse_money_to_cents(charge_text.replace(/\s+/g, ''));
+  return {
+    charge_text,
+    fee_cents,
+    interest_cents: 0,
+    total_charge_cents: fee_cents,
+    interest_rate_percent: null,
+    interest_is_apr: false,
+  };
+}
+
+export async function create_loan_finance_entry(db, {
+  user_id,
+  principal_cents,
+  amount_cents,
+  amount,
+  entry_date,
+  borrowed_date,
+  due_date,
+  lender,
+  description,
+  charge,
+  interest_fee,
+  fee,
+  interest,
+  bank_account_id,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const principal = principal_cents !== undefined && principal_cents !== null
+    ? normalize_int(principal_cents)
+    : amount_cents !== undefined && amount_cents !== null
+      ? normalize_int(amount_cents)
+      : parse_money_to_cents(amount);
+  if (principal <= 0) throw new Error('Principal amount must be positive.');
+  const borrowed = require_date(entry_date || borrowed_date || now_iso(now).slice(0, 10), 'entry_date');
+  const due = require_date(due_date, 'due_date');
+  if (compare_date_strings(due, borrowed) < 0) throw new Error('due_date must be on or after entry_date.');
+
+  await ensure_finance_system_accounts(db, user_id, now);
+  const bank = bank_account_id
+    ? await get_finance_account(db, user_id, bank_account_id)
+    : await get_default_bank_account(db, user_id);
+  if (!bank || !bank.is_bank_account || bank.is_archived) throw new Error('A valid bank account is required.');
+
+  const loans_payable = await get_account_by_name(db, user_id, 'Loans Payable');
+  const fees_account = await get_account_by_name(db, user_id, 'Loan Fees & Interest');
+  if (!loans_payable || loans_payable.account_type !== 'liability') throw new Error('Loans Payable account is not configured.');
+  if (!fees_account || fees_account.account_type !== 'expense') throw new Error('Loan Fees & Interest account is not configured.');
+
+  const charge_summary = normalize_loan_charge({ charge, interest_fee, fee, interest }, {
+    principal_cents: principal,
+    entry_date: borrowed,
+    due_date: due,
+  });
+  const total_due_cents = principal + charge_summary.total_charge_cents;
+  const lender_name = clean_text(lender ?? description);
+  const has_lender = lender_name && lender_name.toLowerCase() !== 'loan';
+  const tag_payload = {
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+  };
+
+  const borrowed_entry = await create_journal_entry(db, {
+    user_id,
+    entry_date: borrowed,
+    description: has_lender ? `Loan from ${lender_name}` : 'Loan',
+    source,
+    raw_input,
+    ...tag_payload,
+    lines: [
+      { account_id: bank.id, debit_cents: principal, credit_cents: 0 },
+      { account_id: loans_payable.id, debit_cents: 0, credit_cents: principal },
+    ],
+  }, now);
+
+  const repayment_lines = [
+    { account_id: loans_payable.id, debit_cents: principal, credit_cents: 0 },
+    ...(charge_summary.total_charge_cents > 0
+      ? [{ account_id: fees_account.id, debit_cents: charge_summary.total_charge_cents, credit_cents: 0 }]
+      : []),
+    { account_id: bank.id, debit_cents: 0, credit_cents: total_due_cents },
+  ];
+  const repayment_entry = await create_journal_entry(db, {
+    user_id,
+    entry_date: due,
+    description: has_lender ? `Loan repayment to ${lender_name}` : 'Loan repayment',
+    source,
+    raw_input,
+    ...tag_payload,
+    lines: repayment_lines,
+  }, now);
+
+  return {
+    entry_kind: 'loan',
+    principal_cents: principal,
+    principal: format_cents_usd(principal),
+    lender: has_lender ? lender_name : null,
+    entry_date: borrowed,
+    due_date: due,
+    fee_cents: charge_summary.fee_cents,
+    interest_cents: charge_summary.interest_cents,
+    total_due_cents,
+    total_due: format_cents_usd(total_due_cents),
+    interest_rate_percent: charge_summary.interest_rate_percent,
+    interest_is_apr: charge_summary.interest_is_apr,
+    charge_text: charge_summary.charge_text,
+    bank_account: bank,
+    borrowed_entry,
+    repayment_entry,
+    entries: [borrowed_entry, repayment_entry],
+  };
 }
 
 async function list_journal_lines_for_entries(db, entry_ids) {
