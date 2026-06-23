@@ -14,6 +14,7 @@ const DAY_TIMELINE_ITEM_GAP = 4;
 const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
 const DAY_TIMELINE_PREVIEW_START_MINUTE = 6 * 60;
 const DAY_TIMELINE_PREVIEW_END_MINUTE = 18 * 60;
+const DATE_ONLY_TODO_PLACEMENT_TIME = '18:00';
 const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
 const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
 const CALENDAR_TIME_ABSTRACTION_STARTS = {
@@ -428,11 +429,21 @@ function journal_card_display_time(entry = {}) {
   return calendar_item_time(entry);
 }
 
+function is_date_only_todo(entry = {}) {
+  return entry.entry_type === 'todo'
+    && Boolean(entry.entry_date || entry.calendar_date)
+    && !normalize_calendar_time(entry.start_time)
+    && !datetime_time(entry.start_at)
+    && !entry.time_abstraction_name
+    && !calendar_time_abstraction_start_time(entry.start_time);
+}
+
 function journal_card_placement_time(entry = {}) {
   if (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time)) {
     return calendar_time_abstraction_start_time(entry.time_abstraction_name || entry.start_time)
       || normalize_calendar_time(entry.start_time);
   }
+  if (is_date_only_todo(entry)) return DATE_ONLY_TODO_PLACEMENT_TIME;
   return normalize_calendar_time(entry.start_time)
     || calendar_item_time(entry)
     || (entry.entry_date ? '06:00' : null);
@@ -697,9 +708,10 @@ export function calendar_card_snippets(day = {}) {
   return [...entries, ...work_shifts, ...workouts, ...journal_items].sort((left, right) => {
     const left_time = left.sort_time || left.start_time;
     const right_time = right.sort_time || right.start_time;
-    if (left_time && right_time && left_time !== right_time) return left_time.localeCompare(right_time);
-    if (left_time) return -1;
-    if (right_time) return 1;
+    if (left_time && right_time) {
+      if (left_time !== right_time) return left_time.localeCompare(right_time);
+    } else if (left_time) return -1;
+    else if (right_time) return 1;
     if (left.type !== right.type) return (type_order[left.type] ?? 99) - (type_order[right.type] ?? 99);
     return left.order - right.order || snippet_text(left).localeCompare(snippet_text(right));
   });

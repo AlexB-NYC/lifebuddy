@@ -611,11 +611,12 @@ test('calendar card snippets hide abstract afternoon evening and night labels', 
   assert.equal(by_label.get('Pack bag').sort_time, '21:00');
 });
 
-test('calendar card snippets place date-only Journal entries at 06:00 without displaying a fake time', () => {
+test('calendar card snippets place date-only To-Dos at 18:00 without displaying a fake time', () => {
   const snippets = calendar_card_snippets({
     journal_entries: [
       {
         title: 'Buy groceries',
+        entry_type: 'todo',
         entry_date: '2026-06-08',
       },
     ],
@@ -625,8 +626,117 @@ test('calendar card snippets place date-only Journal entries at 06:00 without di
   assert.equal(snippets[0].label, 'Buy groceries');
   assert.equal(snippets[0].text, 'Buy groceries');
   assert.equal(snippets[0].display_time, null);
+  assert.equal(snippets[0].sort_time, '18:00');
+  assert.equal(snippets[0].start_minute, 18 * 60);
+});
+
+test('calendar card snippets keep date-only event fallback separate from To-Dos', () => {
+  const snippets = calendar_card_snippets({
+    journal_entries: [
+      {
+        title: 'Date-only event',
+        entry_type: 'event',
+        entry_date: '2026-06-08',
+      },
+    ],
+  });
+
+  assert.equal(snippets.length, 1);
+  assert.equal(snippets[0].label, 'Date-only event');
+  assert.equal(snippets[0].text, 'Date-only event');
+  assert.equal(snippets[0].display_time, null);
   assert.equal(snippets[0].sort_time, '06:00');
   assert.equal(snippets[0].start_minute, 6 * 60);
+});
+
+test('calendar card snippets place date-only To-Dos below morning work shifts', () => {
+  const snippets = calendar_card_snippets({
+    date: '2026-06-26',
+    work_shifts: [
+      {
+        employer_name: 'LifeBuddy',
+        effective_job_title: 'Shift',
+        start_time: '06:30',
+        end_time: '14:30',
+      },
+    ],
+    journal_entries: [
+      {
+        id: 'pay-phone',
+        title: 'pay phone bill',
+        entry_type: 'todo',
+        entry_date: '2026-06-26',
+      },
+      {
+        id: 'domain',
+        title: 'get lifebuddy domain',
+        entry_type: 'todo',
+        entry_date: '2026-06-26',
+      },
+    ],
+  });
+
+  assert.deepEqual(snippets.map((snippet) => snippet.label), [
+    'LifeBuddy - Shift',
+    'pay phone bill',
+    'get lifebuddy domain',
+  ]);
+  const todo_snippets = snippets.filter((snippet) => snippet.type === 'journal');
+  assert.equal(todo_snippets.length, 2);
+  for (const snippet of todo_snippets) {
+    assert.equal(snippet.sort_time, '18:00');
+    assert.equal(snippet.display_time, null);
+    assert.equal(snippet.start_minute, 18 * 60);
+    assert.equal(snippet.text, snippet.label);
+    assert.doesNotMatch(snippet.text, /^18:00\b/);
+  }
+});
+
+test('day timeline layout keeps date-only To-Dos below a morning shift without overlap', () => {
+  const snippets = calendar_card_snippets({
+    date: '2026-06-26',
+    work_shifts: [
+      {
+        employer_name: 'LifeBuddy',
+        effective_job_title: 'Shift',
+        start_time: '06:30',
+        end_time: '14:30',
+      },
+    ],
+    journal_entries: [
+      {
+        id: 'pay-phone',
+        title: 'pay phone bill',
+        entry_type: 'todo',
+        entry_date: '2026-06-26',
+      },
+      {
+        id: 'domain',
+        title: 'get lifebuddy domain',
+        entry_type: 'todo',
+        entry_date: '2026-06-26',
+      },
+    ],
+  });
+  const layout = layoutDayTimelineItems(snippets, {
+    visible_height: 104,
+    current_minute: 12 * 60,
+  });
+
+  assert.deepEqual(layout.items.map((item) => item.label), [
+    'LifeBuddy - Shift',
+    'pay phone bill',
+    'get lifebuddy domain',
+  ]);
+  const shift = layout.items[0];
+  const first_todo = layout.items[1];
+  const second_todo = layout.items[2];
+  assert.ok(first_todo.top >= shift.bottom + 4);
+  assert.ok(second_todo.top >= first_todo.bottom + 4);
+  assert.equal(first_todo.start_minute, 18 * 60);
+  assert.equal(second_todo.start_minute, 18 * 60);
+  assert.equal(layout.viewport_offset, 0);
+  assert.equal(layout.overflow, false);
 });
 
 test('day timeline layout positions sparse items relative to time of day', () => {
