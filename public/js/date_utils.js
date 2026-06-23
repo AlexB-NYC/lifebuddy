@@ -97,6 +97,22 @@ export function format_journal_entry_date_label(entry = {}, now = new Date()) {
   return null;
 }
 
+export function format_journal_schedule_label(entry = {}) {
+  if (entry.time_abstraction_name && entry.due_date) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    return `${date}, ${entry.time_abstraction_name}`;
+  }
+
+  if (entry.due_at) return format_datetime(entry.due_at);
+  if (entry.due_date && entry.due_time) {
+    const date = format_date_only(entry.due_date) || entry.due_date;
+    const time = format_hhmm(entry.due_time) || entry.due_time;
+    return `${date}, ${time}`;
+  }
+  if (entry.due_date) return format_date_only(entry.due_date) || entry.due_date;
+  return null;
+}
+
 export function is_due_soon(iso_value, hours = 48) {
   if (!iso_value) return false;
   const _date = new Date(iso_value);
@@ -159,6 +175,13 @@ function format_time_until_or_ago(iso_value, now = new Date()) {
   return _diff_ms < 0 ? `${_duration} ago` : _duration;
 }
 
+function local_datetime_from_date_time(date_value, time_value) {
+  const date = parse_date_only(date_value);
+  const time = parse_hhmm(time_value);
+  if (!date || !time) return null;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), time.hour, time.minute, 0, 0);
+}
+
 export function format_journal_time_remaining(entry = {}, now = new Date()) {
   const is_event = entry.entry_type !== 'todo';
   const window = journal_window(entry);
@@ -175,4 +198,16 @@ export function format_journal_time_remaining(entry = {}, now = new Date()) {
   const _minutes = Math.max(1, Math.floor((_now.getTime() - window.end.getTime()) / 60000));
   const duration = format_duration_parts(_minutes);
   return is_event ? `${duration} ago` : `Overdue by ${duration}`;
+}
+
+export function format_journal_relative_label(entry = {}, now = new Date()) {
+  const has_start_time = Boolean(parse_hhmm(entry.due_start_time || entry.due_time));
+  const has_window = Boolean(journal_window(entry));
+  if (has_window) return format_journal_time_remaining(entry, now);
+  const local_start = local_datetime_from_date_time(entry.due_date, entry.due_start_time || entry.due_time);
+  if (local_start) return format_time_until_or_ago(local_start, now);
+  if (entry.due_date && !entry.due_at && !has_start_time && !has_window) {
+    return relative_date_only_label(entry.due_date, now);
+  }
+  return format_journal_time_remaining(entry, now);
 }

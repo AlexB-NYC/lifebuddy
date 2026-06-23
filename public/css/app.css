@@ -384,10 +384,11 @@ select { appearance: none; }
 .journal-card__date { color: var(--color-muted); }
 .journal-item__title-line { display: flex; align-items: baseline; gap: .65rem; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .journal-item__name { margin: 0; font-size: 1rem; font-weight: 800; }
-.journal-card__title { font-size: 1.05rem; line-height: 1.3; }
+.journal-card__title-line { justify-content: space-between; }
+.journal-card__title { min-width: 0; font-size: 1.05rem; line-height: 1.3; }
 .journal-countdown { margin-left: auto; color: var(--color-accent); font-size: .82rem; font-weight: 700; white-space: nowrap; }
 .journal-item--completed .journal-item__name { text-decoration: line-through; color: var(--color-muted); }
-.journal-item--completed .journal-countdown { color: var(--color-muted); }
+.journal-item--completed .journal-countdown { color: var(--color-accent); opacity: .72; }
 .journal-card__excerpt { color: var(--color-muted); display: -webkit-box; font-size: .9rem; line-height: 1.45; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .journal-item__details { margin-top: .65rem; display: grid; gap: .55rem; }
 .journal-card__details { margin-top: 0; border-top: 1px solid rgba(202, 216, 237, .1); padding: .85rem .95rem .95rem 4.2rem; }
