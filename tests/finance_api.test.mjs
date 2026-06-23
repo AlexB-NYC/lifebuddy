@@ -167,6 +167,65 @@ test('finance entry delete removes generic finance taggings', async () => {
   assert.equal(db.taggings.size, 0);
 });
 
+test('finance API creates loan entries through composite helper', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+
+  const response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'loan',
+      amount: '100.00',
+      entry_date: '2026-06-01',
+      due_date: '2026-06-03',
+      lender: 'Mom',
+      charge: '$25',
+      bank_account_id: 'checking',
+      tags: 'School',
+    }),
+    env: env(db),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(body.data.entry_kind, 'loan');
+  assert.equal(body.data.principal_cents, 10000);
+  assert.equal(body.data.total_due_cents, 12500);
+  assert.equal(body.data.borrowed_entry.entry_kind, 'income');
+  assert.equal(body.data.repayment_entry.entry_kind, 'expense');
+  assert.deepEqual(body.data.borrowed_entry.tags.map((tag) => tag.name), ['School']);
+
+  const entries_response = await listEntries({
+    request: request('/api/finance/entries?start=2026-06-01&end=2026-06-03'),
+    env: env(db),
+  });
+  const entries_body = await entries_response.json();
+  assert.deepEqual(entries_body.data.map((entry) => [entry.entry_date, entry.description, entry.entry_kind, entry.amount_cents]), [
+    ['2026-06-01', 'Loan from Mom', 'income', 10000],
+    ['2026-06-03', 'Loan repayment to Mom', 'expense', 12500],
+  ]);
+});
+
+test('finance API rejects invalid loan dates', async () => {
+  const db = new FakeD1();
+  const response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'loan',
+      amount: '100.00',
+      entry_date: '2026-06-03',
+      due_date: '2026-06-01',
+    }),
+    env: env(db),
+  });
+  assert.equal(response.status, 400);
+});
+
 test('finance recurring API accepts sorted monthly days and rejects invalid values', async () => {
   const db = new FakeD1();
   await createAccount({

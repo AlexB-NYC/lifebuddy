@@ -19,6 +19,8 @@ test('classifies Telegram command workout finance and journal routes before writ
     ['Spent $5 on BS', 'finance', null],
     ['received $100 from Joe', 'finance', null],
     ['Reconcile checking -8.76', 'finance', null],
+    ['Borrowed $5 from Mom until Friday', 'finance', null],
+    ['I borrowed $5 from Mom for School', 'finance', null],
     ['Workout 3 Saturday at 3pm', 'workout', null],
     ['Do workout #3 Saturday at 3pm', 'workout', null],
     ['Need to test telegram bot at 6pm', 'journal', null],
@@ -47,6 +49,18 @@ test('route classifier exposes parsed finance and workout summaries', () => {
   assert.equal(expense.parsed.entry_kind, 'expense');
   assert.equal(expense.parsed.amount_cents, 500);
   assert.equal(expense.parsed.description, 'BS');
+
+  const loan = classify_telegram_route('Borrowed $5 from Mom until Friday', journal_options);
+  assert.equal(loan.route, 'finance');
+  assert.equal(loan.parsed.entry_kind, 'loan');
+  assert.equal(loan.parsed.principal_cents, 500);
+  assert.equal(loan.parsed.lender, 'Mom');
+
+  const borrowed_income = classify_telegram_route('I borrowed $5 from Mom for School', journal_options);
+  assert.equal(borrowed_income.route, 'finance');
+  assert.equal(borrowed_income.parsed.entry_kind, 'income');
+  assert.equal(borrowed_income.parsed.description, 'Mom');
+  assert.deepEqual(borrowed_income.parsed.tags, ['School']);
 
   const workout = classify_telegram_route('Do workout #3 Saturday at 3pm');
   assert.equal(workout.route, 'workout');

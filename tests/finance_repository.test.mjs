@@ -4,6 +4,7 @@ import test from 'node:test';
 import { FakeD1 } from './fake_d1.mjs';
 import {
   create_finance_account,
+  create_loan_finance_entry,
   create_recurring_template,
   create_simple_finance_entry,
   ensure_finance_system_accounts,
@@ -58,6 +59,70 @@ test('creates balanced expense and income journal entries', async () => {
   assert.equal(income.entry_kind, 'income');
   assert.equal(income.lines.reduce((sum, line) => sum + line.debit_cents, 0), 2000);
   assert.equal(income.lines.reduce((sum, line) => sum + line.credit_cents, 0), 2000);
+});
+
+test('loan creation creates balanced borrow and repayment entries with tags and projections', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+
+  const loan = await create_loan_finance_entry(db, {
+    user_id: 'default',
+    amount: '100.00',
+    entry_date: '2026-06-01',
+    due_date: '2026-06-03',
+    lender: 'Mom',
+    charge: '$25',
+    bank_account_id: 'checking',
+    tags: ['School'],
+  }, new Date('2026-06-01T00:00:00.000Z'));
+
+  assert.equal(loan.entry_kind, 'loan');
+  assert.equal(loan.principal_cents, 10000);
+  assert.equal(loan.fee_cents, 2500);
+  assert.equal(loan.total_due_cents, 12500);
+  assert.equal(loan.borrowed_entry.entry_kind, 'income');
+  assert.equal(loan.borrowed_entry.description, 'Loan from Mom');
+  assert.equal(loan.repayment_entry.entry_kind, 'expense');
+  assert.equal(loan.repayment_entry.description, 'Loan repayment to Mom');
+  assert.deepEqual(loan.borrowed_entry.tags.map((tag) => tag.name), ['School']);
+  assert.deepEqual(loan.repayment_entry.tags.map((tag) => tag.name), ['School']);
+
+  for (const entry of loan.entries) {
+    assert.equal(entry.lines.reduce((sum, line) => sum + line.debit_cents, 0), entry.lines.reduce((sum, line) => sum + line.credit_cents, 0));
+  }
+  assert.equal(loan.borrowed_entry.lines.some((line) => line.account?.name === 'Loans Payable' && line.credit_cents === 10000), true);
+  assert.equal(loan.repayment_entry.lines.some((line) => line.account?.name === 'Loan Fees & Interest' && line.debit_cents === 2500), true);
+
+  const projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-06-03',
+    account_id: 'checking',
+  });
+  assert.deepEqual(projection.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-01', 20000],
+    ['2026-06-02', 20000],
+    ['2026-06-03', 7500],
+  ]);
+});
+
+test('loan APR interest uses days between entry date and due date', async () => {
+  const db = new FakeD1();
+  const loan = await create_loan_finance_entry(db, {
+    user_id: 'default',
+    amount: '1000.00',
+    entry_date: '2026-06-01',
+    due_date: '2026-06-11',
+    charge: '5% APR',
+  }, new Date('2026-06-01T00:00:00.000Z'));
+
+  assert.equal(loan.interest_cents, 137);
+  assert.equal(loan.total_due_cents, 100137);
 });
 
 test('fresh account list ensures system accounts and exactly one fallback bank', async () => {

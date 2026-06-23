@@ -464,6 +464,45 @@ function sync_repeat_fields({ force_monthly_default = false } = {}) {
   update_monthly_days_summary(form);
 }
 
+function sync_finance_entry_kind_fields() {
+  const form = document.getElementById('finance-entry-form');
+  if (!form) return;
+  const kind = form.querySelector('[name="entry_kind"]')?.value || 'expense';
+  const is_loan = kind === 'loan';
+  const description_label = form.querySelector('[data-finance-description-field]');
+  const description_input = form.querySelector('[name="description"]');
+  const lender_input = form.querySelector('[name="lender"]');
+  const due_date_input = form.querySelector('[name="due_date"]');
+  const charge_input = form.querySelector('[name="charge"]');
+  const repeat_toggle = document.getElementById('finance-repeat-toggle');
+  const repeat_control = document.getElementById('finance-repeat-control');
+
+  form.querySelectorAll('[data-finance-loan-field]').forEach((field) => {
+    field.hidden = !is_loan;
+    field.querySelectorAll('input, select, textarea').forEach((control) => {
+      control.disabled = !is_loan;
+    });
+  });
+  if (description_label) description_label.hidden = is_loan;
+  if (description_input) {
+    description_input.disabled = is_loan;
+    description_input.required = !is_loan;
+  }
+  if (lender_input) lender_input.disabled = !is_loan;
+  if (due_date_input) {
+    due_date_input.disabled = !is_loan;
+    due_date_input.required = is_loan;
+    if (is_loan && !due_date_input.value) due_date_input.value = form.querySelector('[name="entry_date"]')?.value || today_string();
+  }
+  if (charge_input) charge_input.disabled = !is_loan;
+  if (repeat_toggle) {
+    if (is_loan) repeat_toggle.checked = false;
+    repeat_toggle.disabled = is_loan;
+  }
+  if (repeat_control) repeat_control.hidden = is_loan;
+  sync_repeat_fields();
+}
+
 function prepare_entry_form() {
   const form = document.getElementById('finance-entry-form');
   if (!form) return;
@@ -471,7 +510,7 @@ function prepare_entry_form() {
   const start_date = form.querySelector('[name="start_date"]');
   if (entry_date && !entry_date.value) entry_date.value = today_string();
   if (start_date && !start_date.value) start_date.value = entry_date?.value || today_string();
-  sync_repeat_fields();
+  sync_finance_entry_kind_fields();
 }
 
 export function wire_finance_controls(store, refresh) {
@@ -486,6 +525,7 @@ export function wire_finance_controls(store, refresh) {
   const range_end = document.getElementById('finance-range-end');
   const repeat_toggle = document.getElementById('finance-repeat-toggle');
   const frequency_select = entry_form?.querySelector('[name="frequency"]');
+  const entry_kind_select = entry_form?.querySelector('[name="entry_kind"]');
   const start_date_input = entry_form?.querySelector('[name="start_date"]');
   const entry_date_input = entry_form?.querySelector('[name="entry_date"]');
   const amount_input = entry_form?.querySelector('[name="amount"]');
@@ -506,11 +546,14 @@ export function wire_finance_controls(store, refresh) {
 
   render_monthly_day_picker();
   repeat_toggle?.addEventListener('change', sync_repeat_fields);
+  entry_kind_select?.addEventListener('change', sync_finance_entry_kind_fields);
   frequency_select?.addEventListener('change', () => sync_repeat_fields({ force_monthly_default: frequency_select.value === 'monthly' }));
   start_date_input?.addEventListener('change', () => {
     if (entry_form?.dataset.monthlyDaysTouched !== 'true') sync_repeat_fields({ force_monthly_default: true });
   });
   entry_date_input?.addEventListener('change', () => {
+    const due_date_input = entry_form?.querySelector('[name="due_date"]');
+    if (entry_kind_select?.value === 'loan' && due_date_input && !due_date_input.value) due_date_input.value = entry_date_input.value;
     if (entry_form?.dataset.monthlyDaysTouched !== 'true' && !start_date_input?.value) sync_repeat_fields({ force_monthly_default: true });
   });
   document.getElementById('finance-monthly-days-grid')?.addEventListener('click', (event) => {
@@ -522,7 +565,7 @@ export function wire_finance_controls(store, refresh) {
     entry_form.dataset.monthlyDaysTouched = 'true';
     update_monthly_days_summary(entry_form);
   });
-  sync_repeat_fields();
+  sync_finance_entry_kind_fields();
 
   refresh_button?.addEventListener('click', async () => {
     store.start_date = range_start?.value || store.start_date;
@@ -562,7 +605,19 @@ export function wire_finance_controls(store, refresh) {
       tags: clean_form_value(entry_form, 'tags'),
     };
     try {
-      if (data.get('repeat') === 'on') {
+      if (common.entry_kind === 'loan') {
+        await finance_api.entries.create({
+          entry_kind: 'loan',
+          amount: common.amount,
+          lender: clean_form_value(entry_form, 'lender') || null,
+          description: clean_form_value(entry_form, 'lender') || 'Loan',
+          entry_date: clean_form_value(entry_form, 'entry_date'),
+          due_date: clean_form_value(entry_form, 'due_date'),
+          charge: clean_form_value(entry_form, 'charge') || null,
+          bank_account_id: common.bank_account_id,
+          tags: common.tags,
+        });
+      } else if (data.get('repeat') === 'on') {
         const frequency = clean_form_value(entry_form, 'frequency');
         const monthly_days = frequency === 'monthly'
           ? selected_monthly_days(entry_form).length
@@ -584,7 +639,7 @@ export function wire_finance_controls(store, refresh) {
       }
       entry_form.reset();
       entry_form.dataset.monthlyDaysTouched = 'false';
-      sync_repeat_fields({ force_monthly_default: true });
+      sync_finance_entry_kind_fields();
       finance_modal?.close();
       await refresh();
       set_status('Finance entry saved.');

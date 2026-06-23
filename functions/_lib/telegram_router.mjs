@@ -37,9 +37,9 @@ export function classify_telegram_command(text) {
   return null;
 }
 
-function finance_route_for_text(text) {
+function finance_route_for_text(text, options = {}) {
   if (!looks_like_finance_message(text)) return null;
-  const parsed = parse_finance_message(text);
+  const parsed = parse_finance_message(text, options);
   if (!parsed) {
     return {
       route: 'finance_parse_failed',
@@ -55,7 +55,7 @@ function finance_route_for_text(text) {
   };
 }
 
-export function classify_telegram_route(text, { channel = 'telegram' } = {}) {
+export function classify_telegram_route(text, { channel = 'telegram', timezone = 'America/Los_Angeles', now = new Date() } = {}) {
   const normalized = clean_text(text);
   if (!normalized) {
     return { route: 'empty', matched: false, reason: 'empty_message' };
@@ -105,7 +105,7 @@ export function classify_telegram_route(text, { channel = 'telegram' } = {}) {
     };
   }
 
-  const finance = finance_route_for_text(normalized);
+  const finance = finance_route_for_text(normalized, { timezone, now });
   if (finance) return finance;
 
   return {

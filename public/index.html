@@ -789,17 +789,24 @@
                 <select name="entry_kind">
                   <option value="expense">Expense</option>
                   <option value="income">Income</option>
+                  <option value="loan">Loan</option>
                 </select>
               </label>
               <label>Amount <input name="amount" required inputmode="decimal" placeholder="$25.00"></label>
             </div>
-            <label>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
+            <label data-finance-description-field>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
+            <label data-finance-loan-field hidden>Borrowed from <input name="lender" maxlength="160" placeholder="Loan" disabled></label>
+            <div class="app-form__row" data-finance-loan-field hidden>
+              <label>Due date <input type="date" name="due_date" disabled></label>
+              <label>Interest / fee <input name="charge" maxlength="80" placeholder="5% APR or $25" disabled></label>
+            </div>
+            <p class="form-hint" data-finance-loan-field hidden>% / pct / percent = percentage. APR annualizes by days. Plain number or $ = fixed fee.</p>
             <label>Tags <input name="tags" maxlength="180" placeholder="Finances, subscriptions"></label>
             <div class="app-form__row">
               <label>Date <input type="date" name="entry_date" required></label>
               <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
             </div>
-            <label class="app-toggle finance-checkbox"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
+            <label class="app-toggle finance-checkbox" id="finance-repeat-control"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
             <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>
               <div class="app-form__row">
                 <label>Beginning <input type="date" name="start_date"></label>

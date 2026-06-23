@@ -1,6 +1,12 @@
 import { get_app_timezone, to_local_date_string } from '../../../_lib/date_utils.mjs';
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
-import { create_reconciliation_entry, create_simple_finance_entry, is_finance_date, list_finance_entries } from '../../../_lib/finance_repository.mjs';
+import {
+  create_loan_finance_entry,
+  create_reconciliation_entry,
+  create_simple_finance_entry,
+  is_finance_date,
+  list_finance_entries,
+} from '../../../_lib/finance_repository.mjs';
 import { current_user_id } from '../../../_lib/auth_repository.mjs';
 
 function has_db(env = {}) {
@@ -50,13 +56,24 @@ export async function onRequestPost(context) {
       tags: body.tags,
       tag_names: body.tag_names,
     };
-    const entry = entry_kind === 'reconciliation'
-      ? await create_reconciliation_entry(context.env.DB, entry_input)
-      : await create_simple_finance_entry(context.env.DB, {
+    let entry;
+    if (entry_kind === 'loan') {
+      entry = await create_loan_finance_entry(context.env.DB, {
+        ...entry_input,
+        principal_cents: body.principal_cents,
+        due_date: body.due_date,
+        lender: body.lender || body.borrowed_from || body.description,
+        charge: body.charge || body.interest_fee || body.fee || body.interest,
+      });
+    } else if (entry_kind === 'reconciliation') {
+      entry = await create_reconciliation_entry(context.env.DB, entry_input);
+    } else {
+      entry = await create_simple_finance_entry(context.env.DB, {
         ...entry_input,
         entry_kind,
         offset_account_id: body.offset_account_id,
       });
+    }
     return json_response({ success: true, data: entry, error: null }, { status: 201 });
   } catch (error) {
     return error_response(error.message, 400);

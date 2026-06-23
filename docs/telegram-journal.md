@@ -9,7 +9,7 @@ Telegram messages are handled in this order:
 1. Slash commands, including unknown slash commands.
 2. Pending follow-up flows such as AM/PM, timezone, list choice, or workout scheduling.
 3. Workout scheduling commands such as `Workout 3 Saturday at 3pm`.
-4. Finance commands such as `spent $5 on pizza`.
+4. Finance commands such as `spent $5 on pizza` or `Borrowed $5 from Mom until Friday`.
 5. Journal parsing.
 
 This order keeps finance ledger entries in Finance and workouts in Fitness. They are not created as Journal entries.
@@ -166,7 +166,7 @@ Replies are accepted by first character: `1`, `2`, `a`, or `p`.
 
 ## Finance
 
-Finance parsing activates only when a message starts with `spent`, `received`, `got`, or `earned` followed by a valid money amount.
+Finance parsing activates only when a message starts with a supported finance phrase followed by a valid money amount.
 
 Examples:
 
@@ -174,6 +174,18 @@ Examples:
 spent $5 on pizza
 received $500 from paycheck
 spent $9 on Bridgit Subscription for Finances
+I borrowed $5 from Mom for School
+Borrowed $5 from Mom at 5% APR until june 1st
+Borrowed $1000 at $25 until next month
+```
+
+Borrowed messages with `until <due date>` create a loan: cash income on the borrowed date and a repayment expense on the due date. Supported due date examples include `Friday`, `next Friday`, `tomorrow`, `next month`, `30 days`, `6/1`, and `june 1st`.
+
+Borrowed messages without `until` are treated as income, not as a loan:
+
+```text
+I borrowed $5 from Mom for School
+Borrowed $5 for School
 ```
 
 Finance records remain ledger entries and do not become Journal records.
