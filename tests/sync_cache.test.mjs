@@ -36,7 +36,7 @@ test('read_lifebuddy_cache reads valid versioned cache and rejects wrong version
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 7 },
     journal: { items: [{ id: 'journal-1', title: 'Pack gear' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: ['2026-06'] },
-    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [], overview: null },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
 
@@ -87,6 +87,7 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
         entries: [],
         recurring: [],
         balances: [{ date: '2026-06-12', balance: '$500.00', balance_cents: 50000 }],
+        overview: { today: '2026-06-12', today_balance: { date: '2026-06-12', balance: '$500.00', balance_cents: 50000 }, balances: [] },
       },
       work: {
         range: { start_date: '2026-06-01', end_date: '2026-06-30' },
@@ -108,6 +109,7 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
   assert.deepEqual(cache.calendar.loaded_months, ['2026-06']);
   assert.equal(cache.finances.initialized, true);
   assert.equal(cache.finances.range.start_date, '2026-06-01');
+  assert.equal(cache.finances.overview.today, '2026-06-12');
   assert.equal(cache.work.initialized, true);
   assert.equal(cache.work.range.start_date, '2026-06-01');
   assert.equal(cache.work.employers[0].name, 'ACME');
@@ -148,6 +150,7 @@ test('cache_from_stores keeps unloaded finance and work snapshots uninitialized'
     entries: [],
     recurring: [],
     balances: [],
+    overview: null,
   });
   assert.deepEqual(cache.work, {
     initialized: false,
@@ -174,6 +177,7 @@ test('cache_from_stores preserves initialized finance and work snapshots', () =>
       entries: [{ id: 'entry-1' }],
       recurring: [{ id: 'recurring-1' }],
       balances: [{ date: '2026-06-01', balance: '$500.00' }],
+      overview: { today: '2026-06-12' },
     },
     work_store: {
       initialized: true,
@@ -188,6 +192,7 @@ test('cache_from_stores preserves initialized finance and work snapshots', () =>
   assert.equal(cache.finances.initialized, true);
   assert.deepEqual(cache.finances.range, { start_date: '2026-06-01', end_date: '2026-08-12' });
   assert.deepEqual(cache.finances.entries, [{ id: 'entry-1' }]);
+  assert.deepEqual(cache.finances.overview, { today: '2026-06-12' });
   assert.equal(cache.work.initialized, true);
   assert.deepEqual(cache.work.range, { start_date: '2026-06-01', end_date: '2026-08-12' });
   assert.deepEqual(cache.work.occurrences, [{ id: 'shift-1:2026-06-01' }]);
@@ -198,7 +203,7 @@ test('apply_sync_changes applies journal snapshots and tombstones', () => {
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
     journal: { items: [{ id: 'journal-1', title: 'Old title' }] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [], overview: null },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
 
@@ -236,7 +241,7 @@ test('apply_sync_changes applies work snapshots and marks calendar dirty', () =>
     meta: { cache_schema_version: CACHE_SCHEMA_VERSION, last_change_id: 1 },
     journal: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [], overview: null },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   }, [
     {

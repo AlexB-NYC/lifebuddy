@@ -1281,6 +1281,14 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('update finance_journal_entries set entry_date =')) {
+      const [entry_date, description, source, raw_input, updated_at, user_id, entry_id] = this.values;
+      const entry = this.db.finance_journal_entries.get(entry_id);
+      if (entry && entry.user_id === user_id) {
+        Object.assign(entry, { entry_date, description, source, raw_input, updated_at });
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('delete from finance_journal_entries')) {
       const [user_id, entry_id] = this.values;
       const entry = this.db.finance_journal_entries.get(entry_id);
@@ -1310,10 +1318,36 @@ class FakeStatement {
       return { success: true };
     }
     if (normalized.startsWith('update finance_recurring_templates set description =')) {
-      const [description, start_date, end_date, frequency, interval, amount_cents, monthly_days, updated_at, user_id, template_id] = this.values;
+      const [
+        description,
+        start_date,
+        end_date,
+        frequency,
+        interval,
+        bank_account_id,
+        offset_account_id,
+        amount_cents,
+        entry_kind,
+        monthly_days,
+        updated_at,
+        user_id,
+        template_id,
+      ] = this.values;
       const template = this.db.finance_recurring_templates.get(template_id);
       if (template && template.user_id === user_id) {
-        Object.assign(template, { description, start_date, end_date, frequency, interval, amount_cents, monthly_days, updated_at });
+        Object.assign(template, {
+          description,
+          start_date,
+          end_date,
+          frequency,
+          interval,
+          bank_account_id,
+          offset_account_id,
+          amount_cents,
+          entry_kind,
+          monthly_days,
+          updated_at,
+        });
       }
       return { success: true };
     }

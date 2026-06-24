@@ -1,10 +1,11 @@
-import { compare_date_strings } from '../../_lib/date_utils.mjs';
+import { compare_date_strings, get_app_timezone, to_local_date_string } from '../../_lib/date_utils.mjs';
 import { error_response, json_response } from '../../_lib/http.mjs';
 import { list_calendar_range } from '../../_lib/calendar_repository.mjs';
 import {
   list_finance_accounts,
   list_finance_entries,
   list_recurring_templates,
+  finance_overview,
   projected_balances,
 } from '../../_lib/finance_repository.mjs';
 import { has_db, list_journal_entries } from '../../_lib/journal_repository.mjs';
@@ -50,11 +51,12 @@ function range_from_params(url, prefix, fallback = default_range()) {
   return { start, end };
 }
 
-async function bootstrap_payload(db, current_user_id, url) {
+async function bootstrap_payload(db, current_user_id, url, env = {}) {
   const calendar_range = range_from_params(url, 'calendar');
   const finance_range = range_from_params(url, 'finance');
   const work_range = range_from_params(url, 'work', calendar_range);
-  const [journal_entries, calendar_days, accounts, entries, recurring, balances, employers, work_templates, work_occurrences, cursor] = await Promise.all([
+  const today = to_local_date_string(new Date(), get_app_timezone(env));
+  const [journal_entries, calendar_days, accounts, entries, recurring, balances, overview, employers, work_templates, work_occurrences, cursor] = await Promise.all([
     list_journal_entries(db, { user_id: current_user_id }),
     list_calendar_range(db, {
       user_id: current_user_id,
@@ -73,6 +75,11 @@ async function bootstrap_payload(db, current_user_id, url) {
       start_date: finance_range.start,
       end_date: finance_range.end,
     }),
+    finance_overview(db, {
+      user_id: current_user_id,
+      today,
+      days: 30,
+    }),
     list_work_employers(db, current_user_id),
     list_work_shift_templates(db, current_user_id),
     list_work_shift_occurrences(db, {
@@ -86,7 +93,7 @@ async function bootstrap_payload(db, current_user_id, url) {
   return {
     server_time: new Date().toISOString(),
     ...cursor,
-    cache_schema_version: 5,
+    cache_schema_version: 6,
     snapshots: {
       journal: journal_entries.filter((entry) => entry.status !== 'cancelled'),
       calendar: {
@@ -102,6 +109,7 @@ async function bootstrap_payload(db, current_user_id, url) {
         entries,
         recurring,
         balances: balances.balances || [],
+        overview,
       },
       work: {
         range: {
@@ -123,7 +131,7 @@ export async function onRequestGet(context) {
   const current_user = current_user_id(context);
   try {
     if (url.searchParams.get('bootstrap') === '1') {
-      return json_response({ success: true, data: await bootstrap_payload(context.env.DB, current_user, url), error: null });
+      return json_response({ success: true, data: await bootstrap_payload(context.env.DB, current_user, url, context.env), error: null });
     }
 
     const since_id = Number(url.searchParams.get('since_id') || 0);

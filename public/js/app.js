@@ -193,6 +193,7 @@ function hydrate_stores_from_cache(cache) {
   finance_store.entries = finances_initialized ? finances.entries || [] : [];
   finance_store.recurring = finances_initialized ? finances.recurring || [] : [];
   finance_store.balances = finances_initialized ? finances.balances || [] : [];
+  finance_store.overview = finances_initialized ? finances.overview || null : null;
   if (finances_initialized) {
     finance_store.start_date = finances.range.start_date;
     finance_store.end_date = finances.range.end_date;

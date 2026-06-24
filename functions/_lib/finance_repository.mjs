@@ -1257,6 +1257,9 @@ export async function list_recurring_templates(db, user_id, options = {}) {
 export async function update_recurring_template(db, user_id, template_id, updates, now = new Date()) {
   const current = await get_recurring_template(db, user_id, template_id);
   if (!current) throw new Error('Recurring template not found.');
+  const entry_kind = Object.prototype.hasOwnProperty.call(updates, 'entry_kind')
+    ? clean_text(updates.entry_kind || updates.kind)
+    : current.entry_kind;
   const next = {
     ...current,
     description: Object.prototype.hasOwnProperty.call(updates, 'description') ? clean_text(updates.description) : current.description,
@@ -1265,26 +1268,43 @@ export async function update_recurring_template(db, user_id, template_id, update
     frequency: Object.prototype.hasOwnProperty.call(updates, 'frequency') ? clean_text(updates.frequency) : current.frequency,
     interval: Object.prototype.hasOwnProperty.call(updates, 'interval') ? Math.max(1, normalize_int(updates.interval) || 1) : current.interval,
     amount_cents: Object.prototype.hasOwnProperty.call(updates, 'amount_cents') ? normalize_int(updates.amount_cents) : Object.prototype.hasOwnProperty.call(updates, 'amount') ? parse_money_to_cents(updates.amount) : current.amount_cents,
+    entry_kind,
     updated_at: now_iso(now),
   };
   next.monthly_days = monthly_days_for_input(updates, next.frequency, current);
   if (!next.description) throw new Error('Description is required.');
   if (!FREQUENCIES.has(next.frequency)) throw new Error('Unknown frequency.');
+  if (!ENTRY_KINDS.has(next.entry_kind)) throw new Error('entry_kind must be expense or income.');
   if (next.end_date && compare_date_strings(next.start_date, next.end_date) > 0) throw new Error('end_date must be on or after start_date.');
   if (next.amount_cents <= 0) throw new Error('Amount must be positive.');
+  const { bank, offset } = await require_bank_and_offset(db, user_id, {
+    entry_kind: next.entry_kind,
+    bank_account_id: Object.prototype.hasOwnProperty.call(updates, 'bank_account_id') ? updates.bank_account_id : current.bank_account_id,
+    offset_account_id: Object.prototype.hasOwnProperty.call(updates, 'offset_account_id')
+      ? updates.offset_account_id
+      : next.entry_kind === current.entry_kind
+        ? current.offset_account_id
+        : null,
+  });
+  next.bank_account_id = bank.id;
+  next.offset_account_id = offset.id;
 
   await db.prepare(`
     UPDATE finance_recurring_templates
     SET description = ?1, start_date = ?2, end_date = ?3, frequency = ?4, interval = ?5,
-      amount_cents = ?6, monthly_days = ?7, updated_at = ?8
-    WHERE user_id = ?9 AND id = ?10
+      bank_account_id = ?6, offset_account_id = ?7, amount_cents = ?8, entry_kind = ?9,
+      monthly_days = ?10, updated_at = ?11
+    WHERE user_id = ?12 AND id = ?13
   `).bind(
     next.description,
     next.start_date,
     next.end_date,
     next.frequency,
     next.interval,
+    next.bank_account_id,
+    next.offset_account_id,
     next.amount_cents,
+    next.entry_kind,
     serialize_monthly_days(next.monthly_days),
     next.updated_at,
     user_id,
@@ -1294,14 +1314,116 @@ export async function update_recurring_template(db, user_id, template_id, update
     await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template_id, tag_input_for(updates));
   }
   const updated = await get_recurring_template(db, user_id, template_id);
+  const skips = await list_recurring_skips(db, [template_id]);
+  const updated_with_skips = {
+    ...updated,
+    skips: [...(skips.get(template_id) || new Set())],
+  };
   const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
   await record_sync_change(db, {
     user_id,
     entity_type: 'finance_recurring_template',
     entity_id: updated.id,
     operation: 'update',
-    record_json: updated,
+    record_json: updated_with_skips,
     scope_json: finance_sync_scope({ start_date: dirty_from }),
+    source: updated.source || 'api',
+  });
+  return updated_with_skips;
+}
+
+function editable_simple_entry_kind(entry) {
+  if (entry?.entry_kind === 'expense' || entry?.entry_kind === 'income') return entry.entry_kind;
+  return null;
+}
+
+export async function update_simple_finance_entry(db, user_id, entry_id, updates, now = new Date()) {
+  const current = await get_journal_entry(db, user_id, entry_id);
+  if (!current) throw new Error('Entry not found.');
+  if (current.recurring_template_id) throw new Error('Generated recurring entries cannot be edited.');
+
+  const current_kind = editable_simple_entry_kind(current);
+  if (!current_kind) throw new Error('Only one-off income and expense entries can be edited here.');
+
+  const next_entry_kind = Object.prototype.hasOwnProperty.call(updates, 'entry_kind')
+    ? clean_text(updates.entry_kind || updates.kind)
+    : current_kind;
+  if (!ENTRY_KINDS.has(next_entry_kind)) throw new Error('entry_kind must be expense or income.');
+
+  const amount_cents = Object.prototype.hasOwnProperty.call(updates, 'amount_cents')
+    ? normalize_int(updates.amount_cents)
+    : Object.prototype.hasOwnProperty.call(updates, 'amount')
+      ? parse_money_to_cents(updates.amount)
+      : current.amount_cents;
+  if (amount_cents <= 0) throw new Error('Amount must be positive.');
+
+  const entry_date = Object.prototype.hasOwnProperty.call(updates, 'entry_date') || Object.prototype.hasOwnProperty.call(updates, 'date')
+    ? require_date(updates.entry_date || updates.date, 'entry_date')
+    : current.entry_date;
+  const description = Object.prototype.hasOwnProperty.call(updates, 'description')
+    ? clean_text(updates.description)
+    : current.description;
+  if (!description) throw new Error('Description is required.');
+
+  const current_bank_line = (current.lines || []).find((line) => line.account?.is_bank_account);
+  const current_offset_line = (current.lines || []).find((line) => !line.account?.is_bank_account);
+  const { bank, offset } = await require_bank_and_offset(db, user_id, {
+    entry_kind: next_entry_kind,
+    bank_account_id: Object.prototype.hasOwnProperty.call(updates, 'bank_account_id') ? updates.bank_account_id : current_bank_line?.account_id,
+    offset_account_id: Object.prototype.hasOwnProperty.call(updates, 'offset_account_id')
+      ? updates.offset_account_id
+      : next_entry_kind === current_kind
+        ? current_offset_line?.account_id
+        : null,
+  });
+
+  const lines = next_entry_kind === 'expense'
+    ? [
+      { account_id: offset.id, debit_cents: amount_cents, credit_cents: 0 },
+      { account_id: bank.id, debit_cents: 0, credit_cents: amount_cents },
+    ]
+    : [
+      { account_id: bank.id, debit_cents: amount_cents, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: amount_cents },
+    ];
+  validate_balanced_lines(lines);
+
+  const timestamp = now_iso(now);
+  await db.prepare(`
+    UPDATE finance_journal_entries
+    SET entry_date = ?1, description = ?2, source = ?3, raw_input = ?4, updated_at = ?5
+    WHERE user_id = ?6 AND id = ?7
+  `).bind(
+    entry_date,
+    description,
+    clean_text(updates.source) || current.source || 'web',
+    updates.raw_input ?? current.raw_input ?? null,
+    timestamp,
+    user_id,
+    entry_id,
+  ).run();
+  await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
+  for (const line of lines) {
+    await db.prepare(`
+      INSERT INTO finance_journal_lines (
+        id, entry_id, account_id, debit_cents, credit_cents, memo, created_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    `).bind(crypto.randomUUID(), entry_id, line.account_id, line.debit_cents, line.credit_cents, null, timestamp).run();
+  }
+  if (has_tag_input(updates)) {
+    await set_entity_tags(db, user_id, FINANCE_ENTRY_TAG_ENTITY, entry_id, tag_input_for(updates));
+  }
+
+  const updated = await get_journal_entry(db, user_id, entry_id);
+  const dirty_from = [current.entry_date, updated.entry_date].filter(Boolean).sort()[0];
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_entry',
+    entity_id: entry_id,
+    operation: 'update',
+    record_json: updated,
+    scope_json: finance_sync_scope({ date: dirty_from }),
     source: updated.source || 'api',
   });
   return updated;
@@ -1684,4 +1806,32 @@ export async function projected_balances(db, { user_id, start_date, end_date, ac
   }
 
   return { account, balances };
+}
+
+export async function finance_overview(db, {
+  user_id,
+  today,
+  days = 30,
+  account_id = null,
+} = {}) {
+  require_date(today, 'today');
+  const window_days = Math.max(2, Math.min(62, normalize_int(days) || 30));
+  // Inclusive window: 30 days means today plus the previous 29 calendar dates.
+  const start_date = add_days_to_date_string(today, -(window_days - 1));
+  const data = await projected_balances(db, {
+    user_id,
+    start_date,
+    end_date: today,
+    account_id,
+  });
+  const today_balance = data.balances[data.balances.length - 1] || null;
+  return {
+    today,
+    start_date,
+    end_date: today,
+    days: window_days,
+    account: data.account,
+    today_balance,
+    balances: data.balances,
+  };
 }

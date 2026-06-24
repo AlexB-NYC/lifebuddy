@@ -4,9 +4,11 @@ import test from 'node:test';
 import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet as listAccounts, onRequestPost as createAccount } from '../functions/api/finance/accounts/index.js';
 import { onRequestGet as listBalances } from '../functions/api/finance/balances.js';
+import { onRequestGet as getOverview } from '../functions/api/finance/overview.js';
 import { onRequestGet as listEntries, onRequestPost as createEntry } from '../functions/api/finance/entries/index.js';
-import { onRequestDelete as deleteEntry } from '../functions/api/finance/entries/[id].js';
+import { onRequestDelete as deleteEntry, onRequestPatch as updateEntry } from '../functions/api/finance/entries/[id].js';
 import { onRequestPost as createRecurring } from '../functions/api/finance/recurring/index.js';
+import { onRequestPatch as updateRecurring, onRequestDelete as deleteRecurring } from '../functions/api/finance/recurring/[id].js';
 import { onRequestPost as setSkip } from '../functions/api/finance/recurring/[id]/skips.js';
 
 function env(db) {
@@ -356,4 +358,183 @@ test('finance balances endpoint uses current default account and calendar displa
     ['2026-06-11', '$495.00'],
     ['2026-06-12', '$595.00'],
   ]);
+});
+
+test('finance overview returns thirty projected balance points ending today', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '500.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '5.00',
+      entry_date: '2026-06-23',
+      description: 'pizza',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+
+  const overview_response = await getOverview({
+    request: request('/api/finance/overview?today=2026-06-24&days=30&account_id=checking'),
+    env: env(db),
+  });
+  const overview_body = await overview_response.json();
+  assert.equal(overview_response.status, 200);
+  assert.equal(overview_body.data.today, '2026-06-24');
+  assert.equal(overview_body.data.start_date, '2026-05-26');
+  assert.equal(overview_body.data.balances.length, 30);
+  assert.deepEqual(overview_body.data.today_balance, {
+    date: '2026-06-24',
+    balance_cents: 49500,
+    balance: '$495.00',
+  });
+
+  const balances_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-05-26&end=2026-06-24&account_id=checking'),
+    env: env(db),
+  });
+  const balances_body = await balances_response.json();
+  assert.deepEqual(overview_body.data.balances, balances_body.data.balances);
+});
+
+test('finance entry update keeps journal balanced and changes projected balances', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  const entry_response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '10.00',
+      entry_date: '2026-06-02',
+      description: 'Lunch',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  const entry_body = await entry_response.json();
+
+  const update_response = await updateEntry({
+    request: json_request(`/api/finance/entries/${entry_body.data.id}`, {
+      entry_kind: 'income',
+      amount: '25.00',
+      entry_date: '2026-06-03',
+      description: 'Refund',
+      bank_account_id: 'checking',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: entry_body.data.id },
+  });
+  const update_body = await update_response.json();
+  assert.equal(update_response.status, 200);
+  assert.equal(update_body.data.entry_kind, 'income');
+  assert.equal(update_body.data.entry_date, '2026-06-03');
+  assert.equal(update_body.data.amount_cents, 2500);
+  assert.equal(update_body.data.lines.reduce((sum, line) => sum + line.debit_cents, 0), 2500);
+  assert.equal(update_body.data.lines.reduce((sum, line) => sum + line.credit_cents, 0), 2500);
+
+  const balances_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-02&end=2026-06-03&account_id=checking'),
+    env: env(db),
+  });
+  const balances_body = await balances_response.json();
+  assert.deepEqual(balances_body.data.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-02', 10000],
+    ['2026-06-03', 12500],
+  ]);
+});
+
+test('finance recurring update and archive change future projections while preserving skips', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  await createRecurring({
+    request: json_request('/api/finance/recurring', {
+      id: 'coffee',
+      entry_kind: 'expense',
+      amount: '5.00',
+      description: 'Coffee',
+      start_date: '2026-06-01',
+      frequency: 'daily',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  await setSkip({
+    request: json_request('/api/finance/recurring/coffee/skips', { occurrence_date: '2026-06-03', skipped: true }),
+    env: env(db),
+    params: { id: 'coffee' },
+  });
+
+  const update_response = await updateRecurring({
+    request: json_request('/api/finance/recurring/coffee', {
+      entry_kind: 'expense',
+      amount: '7.00',
+      description: 'Coffee',
+      start_date: '2026-06-01',
+      frequency: 'daily',
+      bank_account_id: 'checking',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: 'coffee' },
+  });
+  const update_body = await update_response.json();
+  assert.equal(update_response.status, 200);
+  assert.deepEqual(update_body.data.skips, ['2026-06-03']);
+
+  const changed_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-01&end=2026-06-04&account_id=checking'),
+    env: env(db),
+  });
+  const changed_body = await changed_response.json();
+  assert.deepEqual(changed_body.data.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-01', 9300],
+    ['2026-06-02', 8600],
+    ['2026-06-03', 8600],
+    ['2026-06-04', 7900],
+  ]);
+
+  const delete_response = await deleteRecurring({
+    request: request('/api/finance/recurring/coffee'),
+    env: env(db),
+    params: { id: 'coffee' },
+  });
+  assert.equal(delete_response.status, 200);
+  const archived_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-01&end=2026-06-04&account_id=checking'),
+    env: env(db),
+  });
+  const archived_body = await archived_response.json();
+  assert.deepEqual(archived_body.data.balances.map((row) => row.balance_cents), [10000, 10000, 10000, 10000]);
+});
+
+test('finance entry update rejects invalid payloads', async () => {
+  const db = new FakeD1();
+  const response = await updateEntry({
+    request: json_request('/api/finance/entries/missing', { amount: 'nope' }, 'PATCH'),
+    env: env(db),
+    params: { id: 'missing' },
+  });
+  assert.equal(response.status, 404);
 });
