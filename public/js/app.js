@@ -146,7 +146,11 @@ async function refresh_finances() {
     if (calendar_store.initialized) await reload_calendar_data(calendar_store);
     persist_current_cache();
   } catch (error) {
-    document.getElementById('finance-status').textContent = `Unable to load finances: ${error.message}`;
+    finance_store.is_loading = false;
+    finance_store.load_error = error.message || 'Could not load finances.';
+    finance_store.overview_error = finance_store.overview ? null : finance_store.load_error;
+    render_finances(finance_store);
+    document.getElementById('finance-status').textContent = finance_store.load_error;
   }
 }
 
