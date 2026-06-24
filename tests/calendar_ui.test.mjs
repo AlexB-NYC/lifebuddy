@@ -44,6 +44,7 @@ class FakeElement {
     this.scrollTop = 0;
     this.scrollHeight = 0;
     this.clientHeight = 0;
+    this.dataset = {};
     this.classList = {
       add: (...names) => {
         const next = new Set(this.className.split(/\s+/).filter(Boolean));
@@ -385,6 +386,7 @@ test('render_day_finance shows summary, accounts, and posted and scheduled entri
     const body = new FakeElement('div');
     render_day_finance(body, {
       date: '2026-06-10',
+      date_relation: 'future',
       has_accounts: true,
       has_meaningful_balance: true,
       projected_total_balance_cents: 31500,
@@ -405,12 +407,66 @@ test('render_day_finance shows summary, accounts, and posted and scheduled entri
     const text = text_content(body);
     assert.match(text, /Projected balance/);
     assert.match(text, /\$315\.00/);
+    assert.match(text, /Scheduled net/);
+    assert.match(text, /Scheduled in/);
+    assert.match(text, /Scheduled out/);
     assert.match(text, /Checking/);
     assert.match(text, /Savings/);
     assert.match(text, /Posted/);
     assert.match(text, /Scheduled/);
     assert.match(text, /Lunch/);
     assert.match(text, /Paycheck/);
+  } finally {
+    global.document = original_document;
+  }
+});
+
+test('render_day_finance future scheduled entries do not create a posted group', () => {
+  const original_document = global.document;
+  global.document = {
+    createElement: (tagName) => new FakeElement(tagName),
+  };
+  try {
+    const body = new FakeElement('div');
+    render_day_finance(body, {
+      date: '2026-06-10',
+      date_relation: 'future',
+      has_accounts: true,
+      has_meaningful_balance: true,
+      projected_total_balance: '$95.00',
+      day_delta_cents: -500,
+      scheduled_day_delta_cents: -500,
+      money_in_cents: 0,
+      money_out_cents: 500,
+      accounts: [{ id: 'checking', name: 'Checking', projected_balance: '$95.00', day_delta_cents: -500 }],
+      entries: [
+        { id: 'planned', source_kind: 'journal_entry', display_status: 'scheduled', description: 'Pizza', account_name: 'Checking', amount_cents: -500 },
+      ],
+    });
+
+    const text = text_content(body);
+    assert.match(text, /Scheduled/);
+    assert.doesNotMatch(text, /Posted/);
+  } finally {
+    global.document = original_document;
+  }
+});
+
+test('render_day_finance handles no accounts with a clean empty state', () => {
+  const original_document = global.document;
+  global.document = {
+    createElement: (tagName) => new FakeElement(tagName),
+  };
+  try {
+    const body = new FakeElement('div');
+    render_day_finance(body, {
+      date: '2026-06-10',
+      has_accounts: false,
+      accounts: [],
+      entries: [],
+    });
+
+    assert.match(text_content(body), /No finance accounts yet/);
   } finally {
     global.document = original_document;
   }

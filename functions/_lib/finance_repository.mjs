@@ -1,4 +1,4 @@
-import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
+import { add_days_to_date_string, compare_date_strings, to_local_date_string } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 
@@ -1442,7 +1442,16 @@ function account_delta_for_entry(entry = {}, account_id) {
     .reduce((sum, line) => sum + normalize_int(line.debit_cents) - normalize_int(line.credit_cents), 0);
 }
 
-function summarize_finance_entry_for_day(entry = {}, account_map = new Map()) {
+function source_kind_for_entry(entry = {}) {
+  return entry.is_recurring || entry.is_virtual ? 'recurring_occurrence' : 'journal_entry';
+}
+
+function display_status_for_entry(entry = {}, as_of_date) {
+  if (source_kind_for_entry(entry) === 'recurring_occurrence') return 'scheduled';
+  return compare_date_strings(entry.entry_date, as_of_date) <= 0 ? 'posted' : 'scheduled';
+}
+
+function summarize_finance_entry_for_day(entry = {}, account_map = new Map(), { as_of_date }) {
   const visible_lines = (entry.lines || []).filter((line) => account_map.has(line.account_id));
   if (!visible_lines.length) return null;
 
@@ -1450,10 +1459,17 @@ function summarize_finance_entry_for_day(entry = {}, account_map = new Map()) {
     sum + normalize_int(line.debit_cents) - normalize_int(line.credit_cents)
   ), 0);
   const first_account = account_map.get(visible_lines[0].account_id) || visible_lines[0].account || null;
+  const source_kind = source_kind_for_entry(entry);
+  const display_status = display_status_for_entry(entry, as_of_date);
+  const is_actual = display_status === 'posted';
 
   return {
     id: entry.id,
-    kind: entry.is_recurring || entry.is_virtual ? 'scheduled' : 'posted',
+    kind: display_status,
+    source_kind,
+    display_status,
+    is_actual,
+    is_projected: !is_actual,
     description: entry.description,
     account_id: visible_lines.length === 1 ? visible_lines[0].account_id : null,
     account_name: visible_lines.length === 1 ? first_account?.name || null : 'Multiple accounts',
@@ -1465,8 +1481,22 @@ function summarize_finance_entry_for_day(entry = {}, account_map = new Map()) {
   };
 }
 
-export async function finance_day_detail(db, { user_id, date }) {
+function finance_date_relation(date, as_of_date) {
+  if (date === as_of_date) return 'today';
+  return compare_date_strings(date, as_of_date) < 0 ? 'past' : 'future';
+}
+
+export async function finance_day_detail(db, {
+  user_id,
+  date,
+  as_of_date = null,
+  app_timezone = 'America/Los_Angeles',
+  now = new Date(),
+} = {}) {
   require_date(date);
+  const resolved_timezone = app_timezone || 'America/Los_Angeles';
+  const resolved_as_of_date = as_of_date || to_local_date_string(now, resolved_timezone);
+  require_date(resolved_as_of_date, 'as_of_date');
   await ensure_finance_system_accounts(db, user_id);
 
   const accounts = visible_bank_accounts(await list_finance_accounts(db, user_id, { include_archived: true }));
@@ -1474,10 +1504,23 @@ export async function finance_day_detail(db, { user_id, date }) {
   const entries_through_day = accounts.length
     ? await list_finance_entries(db, { user_id, start_date: '0000-01-01', end_date: date })
     : [];
+  const actual_end_date = compare_date_strings(date, resolved_as_of_date) <= 0 ? date : resolved_as_of_date;
+  const actual_entries = accounts.length
+    ? await list_journal_entries(db, { user_id, start_date: '0000-01-01', end_date: actual_end_date })
+    : [];
 
   const balances_by_account = new Map(accounts.map((account) => [account.id, normalize_int(account.initial_balance_cents)]));
+  const actual_balances_by_account = new Map(accounts.map((account) => [account.id, normalize_int(account.initial_balance_cents)]));
   const day_deltas_by_account = new Map(accounts.map((account) => [account.id, 0]));
   const day_entries = [];
+
+  for (const entry of actual_entries) {
+    for (const account of accounts) {
+      const delta = account_delta_for_entry(entry, account.id);
+      if (delta === 0) continue;
+      actual_balances_by_account.set(account.id, (actual_balances_by_account.get(account.id) || 0) + delta);
+    }
+  }
 
   for (const entry of entries_through_day) {
     let has_visible_line = false;
@@ -1491,13 +1534,14 @@ export async function finance_day_detail(db, { user_id, date }) {
       }
     }
     if (entry.entry_date === date && has_visible_line) {
-      const summary = summarize_finance_entry_for_day(entry, account_map);
+      const summary = summarize_finance_entry_for_day(entry, account_map, { as_of_date: resolved_as_of_date });
       if (summary) day_entries.push(summary);
     }
   }
 
   const account_summaries = accounts.map((account) => {
     const projected_balance_cents = normalize_int(balances_by_account.get(account.id));
+    const actual_balance_cents = normalize_int(actual_balances_by_account.get(account.id));
     const day_delta_cents = normalize_int(day_deltas_by_account.get(account.id));
     return {
       id: account.id,
@@ -1505,31 +1549,52 @@ export async function finance_day_detail(db, { user_id, date }) {
       type: account.account_type,
       currency: account.currency || 'USD',
       is_default: Number(account.is_default_bank_account || 0) === 1,
+      is_system: Number(account.is_system || 0) === 1,
       projected_balance_cents,
       projected_balance: format_cents_usd(projected_balance_cents),
+      actual_balance_cents,
+      actual_balance: format_cents_usd(actual_balance_cents),
       day_delta_cents,
       day_delta: format_cents_usd(day_delta_cents),
     };
   });
 
   const projected_total_balance_cents = account_summaries.reduce((sum, account) => sum + account.projected_balance_cents, 0);
+  const actual_total_balance_cents = account_summaries.reduce((sum, account) => sum + account.actual_balance_cents, 0);
   const day_delta_cents = account_summaries.reduce((sum, account) => sum + account.day_delta_cents, 0);
+  const posted_day_delta_cents = day_entries
+    .filter((entry) => entry.display_status === 'posted')
+    .reduce((sum, entry) => sum + entry.amount_cents, 0);
+  const scheduled_day_delta_cents = day_entries
+    .filter((entry) => entry.display_status === 'scheduled')
+    .reduce((sum, entry) => sum + entry.amount_cents, 0);
   const money_in_cents = day_entries.reduce((sum, entry) => sum + Math.max(0, entry.amount_cents), 0);
   const money_out_cents = day_entries.reduce((sum, entry) => sum + Math.max(0, -entry.amount_cents), 0);
   const currencies = new Set(account_summaries.map((account) => account.currency || 'USD'));
   const has_meaningful_balance = account_summaries.some((account) => (
     account.projected_balance_cents !== 0 || account.day_delta_cents !== 0 || normalize_int(account_map.get(account.id)?.initial_balance_cents) !== 0
   ));
+  const has_accounts = account_summaries.some((account) => (
+    !account.is_system || account.projected_balance_cents !== 0 || account.day_delta_cents !== 0
+  ));
 
   return {
     date,
+    as_of_date: resolved_as_of_date,
     currency: currencies.size === 1 ? [...currencies][0] : 'USD',
-    has_accounts: account_summaries.length > 0,
+    date_relation: finance_date_relation(date, resolved_as_of_date),
+    has_accounts,
     has_meaningful_balance,
     projected_total_balance_cents,
     projected_total_balance: format_cents_usd(projected_total_balance_cents),
+    actual_total_balance_cents,
+    actual_total_balance: format_cents_usd(actual_total_balance_cents),
     day_delta_cents,
     day_delta: format_cents_usd(day_delta_cents),
+    posted_day_delta_cents,
+    posted_day_delta: format_cents_usd(posted_day_delta_cents),
+    scheduled_day_delta_cents,
+    scheduled_day_delta: format_cents_usd(scheduled_day_delta_cents),
     money_in_cents,
     money_in: format_cents_usd(money_in_cents),
     money_out_cents,
@@ -1540,7 +1605,7 @@ export async function finance_day_detail(db, { user_id, date }) {
     credits_total: cents_to_decimal(money_in_cents),
     debits_label: money_out_cents > 0 ? `-${format_cents_usd(money_out_cents)}` : null,
     credits_label: money_in_cents > 0 ? `+${format_cents_usd(money_in_cents)}` : null,
-    accounts: account_summaries,
+    accounts: has_accounts ? account_summaries : [],
     entries: day_entries.sort((left, right) => (
       String(left.kind).localeCompare(String(right.kind))
       || String(left.description).localeCompare(String(right.description))

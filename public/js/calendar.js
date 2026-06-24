@@ -1266,6 +1266,20 @@ function finance_amount_class(cents) {
   return 'day-finance-amount day-finance-amount--neutral';
 }
 
+function finance_entry_status(entry = {}) {
+  return entry.display_status || entry.kind || 'posted';
+}
+
+function finance_status_label(status) {
+  return status === 'scheduled' ? 'Scheduled' : 'Posted';
+}
+
+function finance_net_label(finance = {}) {
+  if (finance.date_relation === 'future') return `Scheduled net: ${format_signed_currency_cents(finance.scheduled_day_delta_cents ?? finance.day_delta_cents)}`;
+  if (finance.date_relation === 'past') return `Net: ${format_signed_currency_cents(finance.day_delta_cents)}`;
+  return `Net today: ${format_signed_currency_cents(finance.day_delta_cents)}`;
+}
+
 function add_day_finance_summary(body, finance) {
   const summary = document.createElement('div');
   summary.className = 'day-finance-summary';
@@ -1277,14 +1291,16 @@ function add_day_finance_summary(body, finance) {
   const value = document.createElement('strong');
   value.textContent = finance.projected_total_balance || format_signed_currency_cents(finance.projected_total_balance_cents);
   const meta = document.createElement('small');
-  meta.textContent = `End of day - Net today: ${format_signed_currency_cents(finance.day_delta_cents)}`;
+  meta.textContent = `End of day - ${finance_net_label(finance)}`;
   balance.append(label, value, meta);
 
   const totals = document.createElement('div');
   totals.className = 'day-finance-totals';
+  const in_label = finance.date_relation === 'future' ? 'Scheduled in' : 'Money in';
+  const out_label = finance.date_relation === 'future' ? 'Scheduled out' : 'Money out';
   [
-    ['Money in', finance.money_in_cents],
-    ['Money out', -Number(finance.money_out_cents || 0)],
+    [in_label, finance.money_in_cents],
+    [out_label, -Number(finance.money_out_cents || 0)],
   ].forEach(([name, amount]) => {
     const item = document.createElement('span');
     item.className = finance_amount_class(amount);
@@ -1306,7 +1322,7 @@ function add_day_finance_accounts(body, accounts = []) {
     const main = document.createElement('span');
     main.textContent = account.name || 'Account';
     const meta = document.createElement('small');
-    meta.textContent = `Net today: ${format_signed_currency_cents(account.day_delta_cents)}`;
+    meta.textContent = `${finance_net_label({ ...account, date_relation: body.dataset.financeDateRelation })}`;
     const amount = document.createElement('strong');
     amount.textContent = account.projected_balance || format_signed_currency_cents(account.projected_balance_cents);
     row.append(main, meta, amount);
@@ -1321,28 +1337,27 @@ function add_day_finance_entries(body, entries = []) {
     return;
   }
 
-  const has_posted = entries.some((entry) => entry.kind === 'posted');
-  const has_scheduled = entries.some((entry) => entry.kind === 'scheduled');
-  const show_group_labels = has_posted && has_scheduled;
   const list = document.createElement('div');
   list.className = 'day-finance-entries';
 
   let current_group = null;
   entries.forEach((entry) => {
-    if (show_group_labels && entry.kind !== current_group) {
-      current_group = entry.kind;
+    const status = finance_entry_status(entry);
+    if (status !== current_group) {
+      current_group = status;
       const group = document.createElement('h5');
-      group.textContent = current_group === 'scheduled' ? 'Scheduled' : 'Posted';
+      group.textContent = finance_status_label(current_group);
       list.appendChild(group);
     }
 
     const row = document.createElement('div');
-    row.className = `day-finance-entry day-finance-entry--${entry.kind || 'posted'}`;
+    row.className = `day-finance-entry day-finance-entry--${status}`;
     const main = document.createElement('div');
     const description = document.createElement('strong');
     description.textContent = entry.description || 'Finance entry';
     const detail = document.createElement('span');
-    detail.textContent = [entry.account_name, entry.kind === 'scheduled' ? 'Scheduled' : 'Posted'].filter(Boolean).join(' - ');
+    detail.className = 'day-finance-entry-status';
+    detail.textContent = [entry.account_name, finance_status_label(status)].filter(Boolean).join(' - ');
     main.append(description, detail);
 
     const amount = document.createElement('span');
@@ -1370,7 +1385,13 @@ export function render_day_finance(body, finance = null) {
 
   const entries = Array.isArray(finance.entries) ? finance.entries : [];
   const accounts = Array.isArray(finance.accounts) ? finance.accounts : [];
-  const show_balance = finance.has_meaningful_balance || entries.length > 0;
+  if (finance.has_accounts === false) {
+    add_empty(body, 'No finance accounts yet.');
+    return;
+  }
+
+  body.dataset.financeDateRelation = finance.date_relation || 'today';
+  const show_balance = finance.has_accounts || finance.has_meaningful_balance || entries.length > 0;
 
   if (show_balance) {
     add_day_finance_summary(body, finance);

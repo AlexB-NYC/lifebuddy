@@ -141,13 +141,16 @@ test('fresh account list ensures system accounts and exactly one fallback bank',
 
 test('finance day detail handles no user-created accounts with a clean empty projection', async () => {
   const db = new FakeD1();
-  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-09' });
 
   assert.equal(detail.date, '2026-06-10');
-  assert.equal(detail.has_accounts, true);
+  assert.equal(detail.as_of_date, '2026-06-09');
+  assert.equal(detail.date_relation, 'future');
+  assert.equal(detail.has_accounts, false);
   assert.equal(detail.has_meaningful_balance, false);
   assert.equal(detail.projected_total_balance_cents, 0);
   assert.equal(detail.day_delta_cents, 0);
+  assert.deepEqual(detail.accounts, []);
   assert.deepEqual(detail.entries, []);
 });
 
@@ -160,16 +163,18 @@ test('finance day detail shows balances without activity', async () => {
     is_default_bank_account: true,
   });
 
-  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-09' });
 
+  assert.equal(detail.has_accounts, true);
   assert.equal(detail.has_meaningful_balance, true);
   assert.equal(detail.projected_total_balance_cents, 12345);
+  assert.equal(detail.actual_total_balance_cents, 12345);
   assert.equal(detail.day_delta_cents, 0);
-  assert.deepEqual(detail.accounts.map((account) => [account.id, account.projected_balance_cents]), [['checking', 12345]]);
+  assert.deepEqual(detail.accounts.map((account) => [account.id, account.projected_balance_cents, account.actual_balance_cents]), [['checking', 12345, 12345]]);
   assert.deepEqual(detail.entries, []);
 });
 
-test('finance day detail includes posted entries and projected balance', async () => {
+test('finance day detail classifies future one-off journal entries as scheduled', async () => {
   const db = new FakeD1();
   await create_finance_account(db, 'default', {
     id: 'checking',
@@ -186,14 +191,64 @@ test('finance day detail includes posted entries and projected balance', async (
     bank_account_id: 'checking',
   });
 
-  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-09' });
 
   assert.equal(detail.projected_total_balance_cents, 9500);
+  assert.equal(detail.actual_total_balance_cents, 10000);
   assert.equal(detail.day_delta_cents, -500);
+  assert.equal(detail.posted_day_delta_cents, 0);
+  assert.equal(detail.scheduled_day_delta_cents, -500);
   assert.equal(detail.money_in_cents, 0);
   assert.equal(detail.money_out_cents, 500);
-  assert.deepEqual(detail.entries.map((entry) => [entry.kind, entry.description, entry.account_name, entry.amount_cents]), [
-    ['posted', 'Pizza', 'Checking', -500],
+  assert.deepEqual(detail.entries.map((entry) => [
+    entry.source_kind,
+    entry.display_status,
+    entry.is_actual,
+    entry.is_projected,
+    entry.description,
+    entry.account_name,
+    entry.amount_cents,
+  ]), [
+    ['journal_entry', 'scheduled', false, true, 'Pizza', 'Checking', -500],
+  ]);
+});
+
+test('finance day detail classifies today one-offs as posted while recurring stays scheduled', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-10',
+    description: 'Pizza',
+    bank_account_id: 'checking',
+  });
+  await create_recurring_template(db, 'default', {
+    id: 'coffee',
+    entry_kind: 'expense',
+    amount: '3.00',
+    description: 'Coffee',
+    start_date: '2026-06-10',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-10' });
+
+  assert.equal(detail.date_relation, 'today');
+  assert.equal(detail.projected_total_balance_cents, 9200);
+  assert.equal(detail.actual_total_balance_cents, 9500);
+  assert.equal(detail.posted_day_delta_cents, -500);
+  assert.equal(detail.scheduled_day_delta_cents, -300);
+  assert.deepEqual(detail.entries.map((entry) => [entry.source_kind, entry.display_status, entry.description, entry.amount_cents]), [
+    ['journal_entry', 'posted', 'Pizza', -500],
+    ['recurring_occurrence', 'scheduled', 'Coffee', -300],
   ]);
 });
 
@@ -216,15 +271,45 @@ test('finance day detail includes recurring occurrences and respects skips', asy
   });
   await set_recurring_skip(db, 'default', rent.id, '2026-06-11', true);
 
-  const active = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
-  const skipped = await finance_day_detail(db, { user_id: 'default', date: '2026-06-11' });
+  const active = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-09' });
+  const skipped = await finance_day_detail(db, { user_id: 'default', date: '2026-06-11', as_of_date: '2026-06-09' });
 
   assert.equal(active.projected_total_balance_cents, 8000);
-  assert.deepEqual(active.entries.map((entry) => [entry.kind, entry.description, entry.amount_cents, entry.recurring_entry_id]), [
-    ['scheduled', 'Rent', -2000, 'rent'],
+  assert.equal(active.scheduled_day_delta_cents, -2000);
+  assert.deepEqual(active.entries.map((entry) => [entry.source_kind, entry.display_status, entry.description, entry.amount_cents, entry.recurring_entry_id, entry.id]), [
+    ['recurring_occurrence', 'scheduled', 'Rent', -2000, 'rent', 'rent:2026-06-10'],
   ]);
   assert.equal(skipped.projected_total_balance_cents, 8000);
+  assert.equal(skipped.scheduled_day_delta_cents, 0);
   assert.deepEqual(skipped.entries, []);
+});
+
+test('finance day detail does not auto-post past recurring occurrences', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_recurring_template(db, 'default', {
+    id: 'rent',
+    entry_kind: 'expense',
+    amount: '20.00',
+    description: 'Rent',
+    start_date: '2026-06-10',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-12' });
+
+  assert.equal(detail.date_relation, 'past');
+  assert.equal(detail.actual_total_balance_cents, 10000);
+  assert.equal(detail.projected_total_balance_cents, 8000);
+  assert.deepEqual(detail.entries.map((entry) => [entry.source_kind, entry.display_status, entry.is_actual]), [
+    ['recurring_occurrence', 'scheduled', false],
+  ]);
 });
 
 test('finance day detail summarizes multiple accounts and total projected balance', async () => {
@@ -257,10 +342,13 @@ test('finance day detail summarizes multiple accounts and total projected balanc
     bank_account_id: 'savings',
   });
 
-  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-10' });
 
   assert.equal(detail.projected_total_balance_cents, 31500);
+  assert.equal(detail.actual_total_balance_cents, 31500);
   assert.equal(detail.day_delta_cents, 1500);
+  assert.equal(detail.posted_day_delta_cents, 1500);
+  assert.equal(detail.scheduled_day_delta_cents, 0);
   assert.equal(detail.money_in_cents, 2500);
   assert.equal(detail.money_out_cents, 1000);
   assert.deepEqual(detail.accounts.map((account) => [account.id, account.projected_balance_cents, account.day_delta_cents]), [
