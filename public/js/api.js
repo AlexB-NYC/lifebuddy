@@ -68,6 +68,7 @@ export const finance_api = {
   entries: {
     list: (start_date, end_date) => request_json(`/api/finance/entries?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
     create: (entry) => request_json('/api/finance/entries', { method: 'POST', body: JSON.stringify(entry) }),
+    update: (id, updates) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
     delete: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
   recurring: {
@@ -84,6 +85,11 @@ export const finance_api = {
     const params = new URLSearchParams({ start: start_date, end: end_date });
     if (account_id) params.set('account_id', account_id);
     return request_json(`/api/finance/balances?${params.toString()}`);
+  },
+  overview: (days = 30, account_id = null) => {
+    const params = new URLSearchParams({ days: String(days) });
+    if (account_id) params.set('account_id', account_id);
+    return request_json(`/api/finance/overview?${params.toString()}`);
   },
 };
 

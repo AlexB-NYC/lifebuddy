@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { expand_template_for_ui, finance_amount_class, normalize_monthly_days_input } from '../public/js/finances.js';
+import { expand_template_for_ui, finance_amount_class, normalize_monthly_days_input, render_balance_chart_svg } from '../public/js/finances.js';
 
 test('finance amount class maps expenses to debit and income to credit styling', () => {
   assert.equal(finance_amount_class('expense'), 'finance-amount finance-amount--debit');
@@ -12,6 +12,7 @@ test('finance amount class maps expenses to debit and income to credit styling',
 test('finance markup uses add entry modal and orders journal, recurring, then accounts', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const open_button_index = html.indexOf('id="open-finance-entry-modal"');
+  const overview_index = html.indexOf('id="finance-overview-title"');
   const journal_index = html.indexOf('id="finance-journal-title"');
   const recurring_index = html.indexOf('id="finance-recurring-title"');
   const accounts_index = html.indexOf('id="finance-accounts-title"');
@@ -19,7 +20,8 @@ test('finance markup uses add entry modal and orders journal, recurring, then ac
   const form_index = html.indexOf('id="finance-entry-form"');
 
   assert.ok(open_button_index > -1);
-  assert.ok(journal_index > open_button_index);
+  assert.ok(overview_index > open_button_index);
+  assert.ok(journal_index > overview_index);
   assert.ok(recurring_index > journal_index);
   assert.ok(accounts_index > recurring_index);
   assert.ok(modal_index > accounts_index);
@@ -31,6 +33,16 @@ test('finance markup uses add entry modal and orders journal, recurring, then ac
   assert.match(html, /<label>Tags <input name="tags"/);
   assert.match(html, /<details class="finance-add-account" id="finance-add-account-details">\s*<summary>Add bank account<\/summary>/);
   assert.doesNotMatch(html, /<details class="finance-add-account"[^>]*open/);
+});
+
+test('finance balance chart renderer produces accessible SVG for balance history', () => {
+  const svg = render_balance_chart_svg([
+    { date: '2026-06-23', balance_cents: 10000, balance: '$100.00' },
+    { date: '2026-06-24', balance_cents: 9500, balance: '$95.00' },
+  ]);
+  assert.match(svg, /<svg class="finance-balance-chart__svg"/);
+  assert.match(svg, /aria-label="Projected balance from 2026-06-23 to 2026-06-24/);
+  assert.match(svg, /<polyline class="finance-balance-chart__line"/);
 });
 
 test('finance monthly day UI helpers normalize and expand selected days', () => {
