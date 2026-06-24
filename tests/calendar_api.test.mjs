@@ -227,7 +227,14 @@ test('calendar finance badges exclude reconciliations while projected balances i
     request: calendar_request('/api/calendar/day?date=2026-06-10'),
     env: env(db),
   })).json();
-  assert.deepEqual(detail.data.finance, body.data.days[0].finance);
+  assert.equal(detail.data.finance.date, '2026-06-10');
+  assert.equal(detail.data.finance.projected_total_balance_cents, 10500);
+  assert.equal(detail.data.finance.day_delta_cents, 500);
+  assert.equal(detail.data.finance.money_out_cents, 500);
+  assert.deepEqual(detail.data.finance.entries.map((entry) => [entry.kind, entry.description, entry.amount_cents]), [
+    ['posted', 'lunch', -500],
+    ['posted', 'Reconciliation', 1000],
+  ]);
 
   const projection = await projected_balances(db, {
     user_id: 'test-user',
@@ -490,4 +497,36 @@ test('calendar day detail includes Journal entries and excludes cancelled entrie
   const body = await response.json();
 
   assert.deepEqual(body.data.journal_entries.map((entry) => entry.title), ['Open entry']);
+});
+
+test('calendar day detail keeps finance entries out of Journal todo sections', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'test-user', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '20.00',
+    is_default_bank_account: true,
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'test-user',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-10',
+    description: 'pizza',
+    bank_account_id: 'checking',
+  });
+
+  const response = await getDay({
+    request: calendar_request('/api/calendar/day?date=2026-06-10'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.journal_entries, []);
+  assert.deepEqual(body.data.journal_notes, []);
+  assert.deepEqual(body.data.entries, []);
+  assert.deepEqual(body.data.finance.entries.map((entry) => [entry.kind, entry.description, entry.amount_cents]), [
+    ['posted', 'pizza', -500],
+  ]);
 });

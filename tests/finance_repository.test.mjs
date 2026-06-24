@@ -9,6 +9,7 @@ import {
   create_simple_finance_entry,
   ensure_finance_system_accounts,
   expand_recurring_template,
+  finance_day_detail,
   format_cents_usd,
   get_default_bank_account,
   list_finance_accounts,
@@ -136,6 +137,136 @@ test('fresh account list ensures system accounts and exactly one fallback bank',
   assert.equal(accounts.some((account) => account.name === 'Uncategorized Expense'), true);
   assert.equal(accounts.some((account) => account.name === 'Uncategorized Income'), true);
   assert.equal(accounts.some((account) => account.name === 'Opening Balances Equity'), true);
+});
+
+test('finance day detail handles no user-created accounts with a clean empty projection', async () => {
+  const db = new FakeD1();
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+
+  assert.equal(detail.date, '2026-06-10');
+  assert.equal(detail.has_accounts, true);
+  assert.equal(detail.has_meaningful_balance, false);
+  assert.equal(detail.projected_total_balance_cents, 0);
+  assert.equal(detail.day_delta_cents, 0);
+  assert.deepEqual(detail.entries, []);
+});
+
+test('finance day detail shows balances without activity', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '123.45',
+    is_default_bank_account: true,
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+
+  assert.equal(detail.has_meaningful_balance, true);
+  assert.equal(detail.projected_total_balance_cents, 12345);
+  assert.equal(detail.day_delta_cents, 0);
+  assert.deepEqual(detail.accounts.map((account) => [account.id, account.projected_balance_cents]), [['checking', 12345]]);
+  assert.deepEqual(detail.entries, []);
+});
+
+test('finance day detail includes posted entries and projected balance', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-10',
+    description: 'Pizza',
+    bank_account_id: 'checking',
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+
+  assert.equal(detail.projected_total_balance_cents, 9500);
+  assert.equal(detail.day_delta_cents, -500);
+  assert.equal(detail.money_in_cents, 0);
+  assert.equal(detail.money_out_cents, 500);
+  assert.deepEqual(detail.entries.map((entry) => [entry.kind, entry.description, entry.account_name, entry.amount_cents]), [
+    ['posted', 'Pizza', 'Checking', -500],
+  ]);
+});
+
+test('finance day detail includes recurring occurrences and respects skips', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  const rent = await create_recurring_template(db, 'default', {
+    id: 'rent',
+    entry_kind: 'expense',
+    amount: '20.00',
+    description: 'Rent',
+    start_date: '2026-06-10',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+  });
+  await set_recurring_skip(db, 'default', rent.id, '2026-06-11', true);
+
+  const active = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+  const skipped = await finance_day_detail(db, { user_id: 'default', date: '2026-06-11' });
+
+  assert.equal(active.projected_total_balance_cents, 8000);
+  assert.deepEqual(active.entries.map((entry) => [entry.kind, entry.description, entry.amount_cents, entry.recurring_entry_id]), [
+    ['scheduled', 'Rent', -2000, 'rent'],
+  ]);
+  assert.equal(skipped.projected_total_balance_cents, 8000);
+  assert.deepEqual(skipped.entries, []);
+});
+
+test('finance day detail summarizes multiple accounts and total projected balance', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '200.00',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '10.00',
+    entry_date: '2026-06-10',
+    description: 'Lunch',
+    bank_account_id: 'checking',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'income',
+    amount: '25.00',
+    entry_date: '2026-06-10',
+    description: 'Refund',
+    bank_account_id: 'savings',
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10' });
+
+  assert.equal(detail.projected_total_balance_cents, 31500);
+  assert.equal(detail.day_delta_cents, 1500);
+  assert.equal(detail.money_in_cents, 2500);
+  assert.equal(detail.money_out_cents, 1000);
+  assert.deepEqual(detail.accounts.map((account) => [account.id, account.projected_balance_cents, account.day_delta_cents]), [
+    ['checking', 9000, -1000],
+    ['savings', 22500, 2500],
+  ]);
 });
 
 test('creating first user bank archives unreferenced fallback and makes user bank default', async () => {
