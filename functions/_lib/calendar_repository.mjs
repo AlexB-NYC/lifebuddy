@@ -1,5 +1,5 @@
 import { list_journal_entries_for_calendar } from './journal_repository.mjs';
-import { daily_finance_totals } from './finance_repository.mjs';
+import { daily_finance_totals, finance_day_detail } from './finance_repository.mjs';
 import { list_scheduled_workouts_for_calendar } from './fitness_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { list_work_shift_occurrences } from './work_repository.mjs';
@@ -165,7 +165,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date, i
     list_journal_entries_for_calendar(db, { user_id, start_date, end_date, include_notes: true }),
     list_work_shift_occurrences(db, { user_id, start_date, end_date }),
     list_scheduled_workouts_for_calendar(db, { user_id, start_date, end_date }),
-    daily_finance_totals(db, { user_id, start_date, end_date }),
+    daily_finance_totals(db, { user_id, start_date, end_date }).catch(() => new Map()),
   ]);
 
   const by_date = new Map(days.map((day) => [day.date, day]));
@@ -207,7 +207,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date, i
 export async function get_calendar_day_detail(db, { user_id, date }) {
   const [day] = await list_calendar_range(db, { user_id, start_date: date, end_date: date, include_notes_on_grid: true });
   const location_detail = await get_effective_location_detail(db, { user_id, date });
-  return day || {
+  const detail = day || {
     id: null,
     user_id,
     date,
@@ -225,6 +225,18 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
     work_shifts: [],
     workouts: [],
   };
+  try {
+    detail.finance = await finance_day_detail(db, { user_id, date });
+  } catch {
+    detail.finance = {
+      date,
+      available: false,
+      error: 'Finance data could not be loaded.',
+      accounts: [],
+      entries: [],
+    };
+  }
+  return detail;
 }
 
 export async function upsert_calendar_day(db, day) {
