@@ -9,6 +9,7 @@ import {
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
+import { get_app_timezone } from '../../_lib/date_utils.mjs';
 
 function validate_time_field(body, field) {
   if (body[field] === undefined || body[field] === null || String(body[field]).trim() === '') return undefined;
@@ -39,6 +40,7 @@ export async function onRequestPost(context) {
   if (!title) return error_response('Title is required.', 400);
 
   const user_id = current_user_id(context);
+  const app_timezone = get_app_timezone(context.env);
   const now = new Date().toISOString();
   const day = await create_calendar_entry(context.env.DB, {
     id: crypto.randomUUID(),
@@ -55,7 +57,7 @@ export async function onRequestPost(context) {
     details_json: body.details ? JSON.stringify(body.details) : null,
     created_at: now,
     updated_at: now,
-  });
+  }, { app_timezone });
 
   if (kind === 'lodging') {
     const refreshed = await upsert_calendar_day(context.env.DB, {
@@ -68,9 +70,9 @@ export async function onRequestPost(context) {
       notes: day.notes,
       created_at: now,
       updated_at: now,
-    });
+    }, { app_timezone });
     return json_response({ success: true, data: refreshed, error: null }, { status: 201 });
   }
 
-  return json_response({ success: true, data: await get_calendar_day_detail(context.env.DB, { user_id, date }), error: null }, { status: 201 });
+  return json_response({ success: true, data: await get_calendar_day_detail(context.env.DB, { user_id, date, app_timezone }), error: null }, { status: 201 });
 }

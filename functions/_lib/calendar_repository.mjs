@@ -204,7 +204,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date, i
   return attach_effective_locations(db, user_id, sorted);
 }
 
-export async function get_calendar_day_detail(db, { user_id, date }) {
+export async function get_calendar_day_detail(db, { user_id, date, app_timezone = null, as_of_date = null, now = new Date() }) {
   const [day] = await list_calendar_range(db, { user_id, start_date: date, end_date: date, include_notes_on_grid: true });
   const location_detail = await get_effective_location_detail(db, { user_id, date });
   const detail = day || {
@@ -226,7 +226,7 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
     workouts: [],
   };
   try {
-    detail.finance = await finance_day_detail(db, { user_id, date });
+    detail.finance = await finance_day_detail(db, { user_id, date, app_timezone, as_of_date, now });
   } catch {
     detail.finance = {
       date,
@@ -239,7 +239,7 @@ export async function get_calendar_day_detail(db, { user_id, date }) {
   return detail;
 }
 
-export async function upsert_calendar_day(db, day) {
+export async function upsert_calendar_day(db, day, options = {}) {
   const current = await db.prepare(`
     SELECT ${CALENDAR_FIELDS}
     FROM calendar_days
@@ -267,7 +267,7 @@ export async function upsert_calendar_day(db, day) {
     day.updated_at,
   ).run();
 
-  const updated = await get_calendar_day_detail(db, { user_id: day.user_id, date: day.date });
+  const updated = await get_calendar_day_detail(db, { user_id: day.user_id, date: day.date, ...options });
   await record_sync_change(db, {
     user_id: day.user_id,
     entity_type: 'calendar_day',
@@ -280,7 +280,7 @@ export async function upsert_calendar_day(db, day) {
   return updated;
 }
 
-export async function create_calendar_entry(db, entry) {
+export async function create_calendar_entry(db, entry, options = {}) {
   await db.prepare(`
     INSERT INTO calendar_entries (
       id, user_id, date, kind, title, start_time, end_time, origin, destination, mode,
@@ -304,7 +304,7 @@ export async function create_calendar_entry(db, entry) {
     entry.updated_at,
   ).run();
 
-  const day = await get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date });
+  const day = await get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date, ...options });
   const created_entry = day.entries.find((candidate) => candidate.id === entry.id) || null;
   await record_sync_change(db, {
     user_id: entry.user_id,

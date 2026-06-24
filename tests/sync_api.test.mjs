@@ -153,7 +153,7 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
 
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.data.cache_schema_version, 5);
+  assert.equal(body.data.cache_schema_version, 6);
   assert.equal(body.data.latest_change_id > 0, true);
   assert.deepEqual(body.data.snapshots.journal.map((entry) => entry.title), ['Pack gear']);
   assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
@@ -161,6 +161,7 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
   assert.equal(body.data.snapshots.finances.accounts.some((account) => account.id === 'checking'), true);
   assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
   assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
+  assert.equal(body.data.snapshots.finances.overview.balances.length, 30);
   assert.equal(body.data.snapshots.work.employers[0].name, 'ACME');
   assert.equal(body.data.snapshots.work.employers[0].job_title, 'Server');
   assert.equal(body.data.snapshots.work.templates[0].effective_job_title, 'Server');

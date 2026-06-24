@@ -204,8 +204,11 @@ export function create_finance_store() {
     entries: [],
     recurring: [],
     balances: [],
+    overview: null,
     is_loading: false,
     initialized: false,
+    editing_entry_id: null,
+    editing_recurring_id: null,
     start_date: null,
     end_date: null,
   };
@@ -220,16 +223,18 @@ export async function load_finance_data(store) {
   debug_finances('load_finance_data request', {
     range: { start_date: store.start_date, end_date: store.end_date },
   });
-  const [accounts, entries, recurring, balances] = await Promise.all([
+  const [accounts, entries, recurring, balances, overview] = await Promise.all([
     finance_api.accounts.list(),
     finance_api.entries.list(store.start_date, store.end_date),
     finance_api.recurring.list(),
     finance_api.balances(store.start_date, store.end_date),
+    finance_api.overview(30),
   ]);
   store.accounts = accounts || [];
   store.entries = entries || [];
   store.recurring = recurring || [];
   store.balances = balances?.balances || [];
+  store.overview = overview || null;
   store.is_loading = false;
   store.initialized = true;
   debug_finances('load_finance_data response', {
@@ -238,6 +243,7 @@ export async function load_finance_data(store) {
     entry_count: store.entries.length,
     recurring_count: store.recurring.length,
     balance_count: store.balances.length,
+    overview_count: store.overview?.balances?.length || 0,
   });
   set_status('');
 }
@@ -291,6 +297,79 @@ function render_default_balance(store) {
   target.textContent = bank && ending ? `${bank.name}: ${ending.balance}` : '';
 }
 
+function chart_points_for_balances(balances = []) {
+  const rows = balances.filter((row) => row?.date && Number.isFinite(Number(row.balance_cents)));
+  if (!rows.length) return { points: '', min: 0, max: 0 };
+  const values = rows.map((row) => Number(row.balance_cents));
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    min -= 100;
+    max += 100;
+  }
+  const width = 320;
+  const height = 104;
+  const pad = 12;
+  const span = max - min || 1;
+  const last_index = Math.max(1, rows.length - 1);
+  const points = rows.map((row, index) => {
+    const x = pad + ((width - (pad * 2)) * index / last_index);
+    const y = height - pad - ((height - (pad * 2)) * (Number(row.balance_cents) - min) / span);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return { points, min, max };
+}
+
+export function render_balance_chart_svg(balances = []) {
+  const rows = balances.filter((row) => row?.date && Number.isFinite(Number(row.balance_cents)));
+  if (!rows.length) return '<p class="finance-empty">No balance history yet.</p>';
+  const { points, min, max } = chart_points_for_balances(rows);
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const trend = Number(last.balance_cents) - Number(first.balance_cents);
+  const trend_text = trend === 0 ? 'flat' : trend > 0 ? `up ${format_cents(trend)}` : `down ${format_cents(trend)}`;
+  const label = `Projected balance from ${first.date} to ${last.date}, ${trend_text}. Ending balance ${last.balance}.`;
+  return `
+    <svg class="finance-balance-chart__svg" viewBox="0 0 320 128" role="img" aria-label="${escape_html(label)}" preserveAspectRatio="none">
+      <line class="finance-balance-chart__grid" x1="12" y1="12" x2="12" y2="104"></line>
+      <line class="finance-balance-chart__grid" x1="12" y1="104" x2="308" y2="104"></line>
+      <polyline class="finance-balance-chart__line" points="${escape_html(points)}"></polyline>
+      <circle class="finance-balance-chart__point" cx="${escape_html(points.split(' ').at(-1)?.split(',')[0] || '308')}" cy="${escape_html(points.split(' ').at(-1)?.split(',')[1] || '104')}" r="3"></circle>
+      <text class="finance-balance-chart__label" x="12" y="122">${escape_html(first.date)}</text>
+      <text class="finance-balance-chart__label finance-balance-chart__label--end" x="308" y="122">${escape_html(last.date)}</text>
+      <text class="finance-balance-chart__label" x="14" y="18">${escape_html(format_cents(max))}</text>
+      <text class="finance-balance-chart__label" x="14" y="101">${escape_html(format_cents(min))}</text>
+    </svg>
+  `;
+}
+
+function render_finance_overview(store) {
+  const balance = document.getElementById('finance-overview-balance');
+  const date = document.getElementById('finance-overview-date');
+  const chart = document.getElementById('finance-balance-chart');
+  const message = document.getElementById('finance-overview-message');
+  const overview = store.overview;
+  if (!balance || !date || !chart || !message) return;
+  if (store.is_loading && !overview) {
+    balance.textContent = 'Loading...';
+    date.textContent = '';
+    chart.innerHTML = '';
+    message.textContent = '';
+    return;
+  }
+  if (!overview?.account) {
+    balance.textContent = '$0.00';
+    date.textContent = '';
+    chart.innerHTML = '<p class="finance-empty">No finance accounts yet.</p>';
+    message.textContent = 'Add a bank account to start projecting balances.';
+    return;
+  }
+  balance.textContent = overview.today_balance?.balance || '$0.00';
+  date.textContent = `${overview.account.name} · ${overview.today}`;
+  chart.innerHTML = render_balance_chart_svg(overview.balances || []);
+  message.textContent = overview.balances?.length ? '' : 'No balance history yet.';
+}
+
 export function finance_amount_class(entry_kind) {
   return `finance-amount ${entry_kind === 'income' ? 'finance-amount--credit' : 'finance-amount--debit'}`;
 }
@@ -317,6 +396,52 @@ function finance_tag_badges_html(tags = []) {
   `;
 }
 
+function amount_input_value(entry = {}) {
+  return (Math.abs(Number(entry.amount_cents || 0)) / 100).toFixed(2);
+}
+
+function bank_options_html(store, selected_id = '') {
+  return bank_accounts(store).map((account) => `
+    <option value="${escape_html(account.id)}" ${account.id === selected_id ? 'selected' : ''}>${escape_html(account.name)}</option>
+  `).join('');
+}
+
+function entry_bank_account_id(entry = {}) {
+  return (entry.lines || []).find((line) => line.account?.is_bank_account)?.account_id || '';
+}
+
+function can_edit_entry(entry = {}) {
+  if (entry.is_virtual || entry.recurring_template_id) return false;
+  return entry.entry_kind === 'expense' || entry.entry_kind === 'income';
+}
+
+function render_entry_edit_form(entry, store) {
+  return `
+    <form class="finance-edit-form" data-finance-entry-edit-form="${escape_html(entry.id)}" novalidate>
+      <div class="app-form__row">
+        <label>Date <input name="entry_date" type="date" required value="${escape_html(entry.entry_date)}"></label>
+        <label>Type
+          <select name="entry_kind">
+            <option value="expense" ${entry.entry_kind === 'expense' ? 'selected' : ''}>Expense</option>
+            <option value="income" ${entry.entry_kind === 'income' ? 'selected' : ''}>Income</option>
+          </select>
+        </label>
+        <label>Amount <input name="amount" inputmode="decimal" required value="${escape_html(amount_input_value(entry))}"></label>
+      </div>
+      <div class="app-form__row">
+        <label>Description <input name="description" required maxlength="240" value="${escape_html(entry.description)}"></label>
+        <label>Account
+          <select name="bank_account_id" required>${bank_options_html(store, entry_bank_account_id(entry))}</select>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-primary" type="submit">Save entry</button>
+        <button class="btn-subtle" type="button" data-finance-cancel-edit-entry>Cancel</button>
+      </div>
+    </form>
+  `;
+}
+
 function render_journal(store) {
   const list = document.getElementById('finance-journal-list');
   if (!list) return;
@@ -338,11 +463,50 @@ function render_journal(store) {
       <div class="finance-row__meta">
         <span class="${finance_entry_amount_class(entry)}">${escape_html(finance_entry_amount_label(entry))}</span>
         <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
+        ${can_edit_entry(entry) ? `<button class="btn-subtle" type="button" data-finance-edit-entry="${escape_html(entry.id)}">Edit</button>` : ''}
         ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
       </div>
     `;
+    if (store.editing_entry_id === entry.id) row.insertAdjacentHTML('beforeend', render_entry_edit_form(entry, store));
     list.appendChild(row);
   });
+}
+
+function render_recurring_edit_form(template, store) {
+  const monthly_days = normalize_monthly_days_input(template.monthly_days)?.join(', ') || '';
+  return `
+    <form class="finance-edit-form" data-finance-recurring-edit-form="${escape_html(template.id)}" novalidate>
+      <p class="finance-card__meta">Edits apply to future projected occurrences. Existing skips stay attached to this template.</p>
+      <div class="app-form__row">
+        <label>Start <input name="start_date" type="date" required value="${escape_html(template.start_date)}"></label>
+        <label>End <input name="end_date" type="date" value="${escape_html(template.end_date || '')}"></label>
+        <label>Frequency
+          <select name="frequency">
+            ${Object.entries(FREQUENCY_LABELS).map(([value, label]) => `<option value="${escape_html(value)}" ${template.frequency === value ? 'selected' : ''}>${escape_html(label)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="app-form__row">
+        <label>Type
+          <select name="entry_kind">
+            <option value="expense" ${template.entry_kind === 'expense' ? 'selected' : ''}>Expense</option>
+            <option value="income" ${template.entry_kind === 'income' ? 'selected' : ''}>Income</option>
+          </select>
+        </label>
+        <label>Amount <input name="amount" inputmode="decimal" required value="${escape_html(amount_input_value(template))}"></label>
+        <label>Account <select name="bank_account_id" required>${bank_options_html(store, template.bank_account_id)}</select></label>
+      </div>
+      <div class="app-form__row">
+        <label>Description <input name="description" required maxlength="240" value="${escape_html(template.description)}"></label>
+        <label>Interval <input name="interval" type="number" min="1" step="1" value="${escape_html(template.interval || 1)}"></label>
+        <label>Monthly days <input name="monthly_days" placeholder="1, 15" value="${escape_html(monthly_days)}"></label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-primary" type="submit">Save recurring</button>
+        <button class="btn-subtle" type="button" data-finance-cancel-edit-recurring>Cancel</button>
+      </div>
+    </form>
+  `;
 }
 
 function render_recurring(store) {
@@ -365,7 +529,10 @@ function render_recurring(store) {
         <span>${escape_html(FREQUENCY_LABELS[template.frequency] || template.frequency)}</span>
       </summary>
       <div class="finance-occurrences"></div>
-      <button class="btn-subtle btn-danger" type="button" data-finance-delete-recurring="${escape_html(template.id)}">Archive recurring</button>
+      <div class="finance-recurring-actions">
+        <button class="btn-subtle" type="button" data-finance-edit-recurring="${escape_html(template.id)}">Edit</button>
+        <button class="btn-subtle btn-danger" type="button" data-finance-delete-recurring="${escape_html(template.id)}">Archive recurring</button>
+      </div>
     `;
     const occurrence_box = item.querySelector('.finance-occurrences');
     if (!occurrences.length) {
@@ -381,6 +548,7 @@ function render_recurring(store) {
         occurrence_box.appendChild(label);
       });
     }
+    if (store.editing_recurring_id === template.id) item.insertAdjacentHTML('beforeend', render_recurring_edit_form(template, store));
     list.appendChild(item);
   });
 }
@@ -394,6 +562,7 @@ export function render_finances(store) {
   render_account_list(store);
   render_account_selects(store);
   render_default_balance(store);
+  render_finance_overview(store);
   render_journal(store);
   render_recurring(store);
 
@@ -649,17 +818,94 @@ export function wire_finance_controls(store, refresh) {
   });
 
   document.addEventListener('click', async (event) => {
+    const edit_entry_id = event.target.closest('[data-finance-edit-entry]')?.dataset.financeEditEntry;
+    const cancel_edit_entry = event.target.closest('[data-finance-cancel-edit-entry]');
+    const edit_recurring_id = event.target.closest('[data-finance-edit-recurring]')?.dataset.financeEditRecurring;
+    const cancel_edit_recurring = event.target.closest('[data-finance-cancel-edit-recurring]');
     const default_id = event.target.closest('[data-finance-default-account]')?.dataset.financeDefaultAccount;
     const delete_account_id = event.target.closest('[data-finance-delete-account]')?.dataset.financeDeleteAccount;
     const delete_entry_id = event.target.closest('[data-finance-delete-entry]')?.dataset.financeDeleteEntry;
     const delete_recurring_id = event.target.closest('[data-finance-delete-recurring]')?.dataset.financeDeleteRecurring;
+    if (edit_entry_id) {
+      store.editing_entry_id = edit_entry_id;
+      store.editing_recurring_id = null;
+      render_finances(store);
+      return;
+    }
+    if (cancel_edit_entry) {
+      store.editing_entry_id = null;
+      render_finances(store);
+      return;
+    }
+    if (edit_recurring_id) {
+      store.editing_recurring_id = edit_recurring_id;
+      store.editing_entry_id = null;
+      render_finances(store);
+      return;
+    }
+    if (cancel_edit_recurring) {
+      store.editing_recurring_id = null;
+      render_finances(store);
+      return;
+    }
     if (!default_id && !delete_account_id && !delete_entry_id && !delete_recurring_id) return;
     try {
       if (default_id) await finance_api.accounts.update(default_id, { is_default_bank_account: true });
-      if (delete_account_id) await finance_api.accounts.delete(delete_account_id);
-      if (delete_entry_id) await finance_api.entries.delete(delete_entry_id);
-      if (delete_recurring_id) await finance_api.recurring.delete(delete_recurring_id);
+      if (delete_account_id) {
+        if (!window.confirm('Archive this bank account? Existing journal history will remain.')) return;
+        await finance_api.accounts.delete(delete_account_id);
+      }
+      if (delete_entry_id) {
+        if (!window.confirm('Delete this finance entry? This will remove its journal lines.')) return;
+        await finance_api.entries.delete(delete_entry_id);
+      }
+      if (delete_recurring_id) {
+        if (!window.confirm('Archive this recurring template? Future projected occurrences will be removed.')) return;
+        await finance_api.recurring.delete(delete_recurring_id);
+      }
       await refresh();
+    } catch (error) {
+      set_status(error.message);
+    }
+  });
+
+  document.addEventListener('submit', async (event) => {
+    const entry_edit_form = event.target.closest('[data-finance-entry-edit-form]');
+    const recurring_edit_form = event.target.closest('[data-finance-recurring-edit-form]');
+    if (!entry_edit_form && !recurring_edit_form) return;
+    event.preventDefault();
+    try {
+      if (entry_edit_form) {
+        const id = entry_edit_form.dataset.financeEntryEditForm;
+        set_status('Saving entry...');
+        await finance_api.entries.update(id, {
+          entry_date: clean_form_value(entry_edit_form, 'entry_date'),
+          entry_kind: clean_form_value(entry_edit_form, 'entry_kind'),
+          amount: clean_form_value(entry_edit_form, 'amount'),
+          description: clean_form_value(entry_edit_form, 'description'),
+          bank_account_id: clean_form_value(entry_edit_form, 'bank_account_id') || null,
+        });
+        store.editing_entry_id = null;
+      }
+      if (recurring_edit_form) {
+        const id = recurring_edit_form.dataset.financeRecurringEditForm;
+        const frequency = clean_form_value(recurring_edit_form, 'frequency');
+        set_status('Saving recurring template...');
+        await finance_api.recurring.update(id, {
+          start_date: clean_form_value(recurring_edit_form, 'start_date'),
+          end_date: clean_form_value(recurring_edit_form, 'end_date') || null,
+          frequency,
+          interval: clean_form_value(recurring_edit_form, 'interval') || 1,
+          entry_kind: clean_form_value(recurring_edit_form, 'entry_kind'),
+          amount: clean_form_value(recurring_edit_form, 'amount'),
+          description: clean_form_value(recurring_edit_form, 'description'),
+          bank_account_id: clean_form_value(recurring_edit_form, 'bank_account_id') || null,
+          monthly_days: frequency === 'monthly' ? clean_form_value(recurring_edit_form, 'monthly_days') : null,
+        });
+        store.editing_recurring_id = null;
+      }
+      await refresh();
+      set_status('Finance changes saved.');
     } catch (error) {
       set_status(error.message);
     }

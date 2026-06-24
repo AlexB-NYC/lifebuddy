@@ -1,10 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 5;
+export const CACHE_SCHEMA_VERSION = 6;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v5.meta',
-  journal: 'lifebuddy.cache.v5.journal',
-  calendar: 'lifebuddy.cache.v5.calendar',
-  finances: 'lifebuddy.cache.v5.finances',
-  work: 'lifebuddy.cache.v5.work',
+  meta: 'lifebuddy.cache.v6.meta',
+  journal: 'lifebuddy.cache.v6.journal',
+  calendar: 'lifebuddy.cache.v6.calendar',
+  finances: 'lifebuddy.cache.v6.finances',
+  work: 'lifebuddy.cache.v6.work',
 };
 
 function safe_parse(value) {
@@ -51,7 +51,7 @@ function empty_cache(meta = {}) {
     },
     journal: { items: [] },
     calendar: { days_by_date: {}, finance_balances_by_date: {}, loaded_months: [] },
-    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [] },
+    finances: { initialized: false, range: null, accounts: [], entries: [], recurring: [], balances: [], overview: null },
     work: { initialized: false, range: null, employers: [], templates: [], occurrences: [] },
   };
 }
@@ -125,6 +125,7 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
     entries: snapshots.finances?.entries || [],
     recurring: snapshots.finances?.recurring || [],
     balances: snapshots.finances?.balances || [],
+    overview: snapshots.finances?.overview || null,
   };
   cache.work = {
     initialized: valid_range(snapshots.work?.range),
@@ -161,6 +162,7 @@ export function cache_from_stores({ journal_store, calendar_store, finance_store
     entries: finance_initialized ? finance_store?.entries || [] : [],
     recurring: finance_initialized ? finance_store?.recurring || [] : [],
     balances: finance_initialized ? finance_store?.balances || [] : [],
+    overview: finance_initialized ? finance_store?.overview || null : null,
   };
   cache.work = {
     initialized: work_initialized,

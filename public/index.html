@@ -480,6 +480,18 @@
         <div class="app-states" id="finance-status" aria-live="polite"></div>
 
         <div class="finance-grid">
+          <section class="finance-card finance-card--wide finance-overview-card" aria-labelledby="finance-overview-title">
+            <div class="finance-card__head">
+              <div>
+                <h4 id="finance-overview-title">Today’s Balance</h4>
+                <p class="finance-card__meta" id="finance-overview-date"></p>
+              </div>
+              <strong class="finance-overview-balance" id="finance-overview-balance">Loading...</strong>
+            </div>
+            <div id="finance-balance-chart" class="finance-balance-chart" aria-live="polite"></div>
+            <p class="finance-empty" id="finance-overview-message"></p>
+          </section>
+
           <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
             <div class="finance-card__head">
               <h4 id="finance-journal-title">Journal & Upcoming</h4>

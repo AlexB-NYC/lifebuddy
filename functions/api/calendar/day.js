@@ -3,6 +3,7 @@ import { clean_optional_text, is_calendar_date } from '../../_lib/calendar_valid
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
+import { get_app_timezone } from '../../_lib/date_utils.mjs';
 
 function date_from_request(request) {
   return new URL(request.url).searchParams.get('date');
@@ -21,6 +22,7 @@ export async function onRequestGet(context) {
   const day = await get_calendar_day_detail(context.env.DB, {
     user_id: current_user_id(context),
     date,
+    app_timezone: get_app_timezone(context.env),
   });
 
   return json_response({ success: true, data: day, error: null });
@@ -36,7 +38,8 @@ export async function onRequestPatch(context) {
   if (!body) return error_response('Invalid request payload.', 400);
 
   const user_id = current_user_id(context);
-  const current = await get_calendar_day_detail(context.env.DB, { user_id, date });
+  const app_timezone = get_app_timezone(context.env);
+  const current = await get_calendar_day_detail(context.env.DB, { user_id, date, app_timezone });
   const now = new Date().toISOString();
 
   const day = await upsert_calendar_day(context.env.DB, {
@@ -53,7 +56,7 @@ export async function onRequestPatch(context) {
     notes: has_own(body, 'notes') ? clean_optional_text(body.notes) : current.notes,
     created_at: current.id ? now : now,
     updated_at: now,
-  });
+  }, { app_timezone });
 
   return json_response({ success: true, data: day, error: null });
 }
