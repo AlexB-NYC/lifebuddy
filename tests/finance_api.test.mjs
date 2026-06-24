@@ -33,11 +33,54 @@ function json_request(path, body, method = 'POST') {
 
 test('finance API validates date ranges', async () => {
   const db = new FakeD1();
-  const missing = await listEntries({ request: request('/api/finance/entries'), env: env(db) });
-  assert.equal(missing.status, 400);
+  const missing = await listEntries({ request: request('/api/finance/entries?today=2026-06-24'), env: env(db) });
+  const missing_body = await missing.json();
+  assert.equal(missing.status, 200);
+  assert.equal(missing_body.data.length, 0);
 
   const bad_balance = await listBalances({ request: request('/api/finance/balances?start=2026-06-01&end=nope'), env: env(db) });
   assert.equal(bad_balance.status, 400);
+
+  const reversed = await listBalances({ request: request('/api/finance/balances?start=2026-06-24&end=2026-06-01'), env: env(db) });
+  assert.equal(reversed.status, 400);
+});
+
+test('finance APIs default missing ranges to previous month ending today', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '5.00',
+      entry_date: '2026-06-24',
+      description: 'Pizza',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+
+  const entries_response = await listEntries({ request: request('/api/finance/entries?today=2026-06-24'), env: env(db) });
+  const entries_body = await entries_response.json();
+  assert.equal(entries_response.status, 200);
+  assert.deepEqual(entries_body.data.map((entry) => entry.description), ['Pizza']);
+
+  const balances_response = await listBalances({ request: request('/api/finance/balances?today=2026-06-24&account_id=checking'), env: env(db) });
+  const balances_body = await balances_response.json();
+  assert.equal(balances_response.status, 200);
+  assert.equal(balances_body.data.balances.length, 30);
+  assert.deepEqual(balances_body.data.balances.at(-1), {
+    date: '2026-06-24',
+    balance_cents: 9500,
+    balance: '$95.00',
+  });
 });
 
 test('finance API creates accounts, entries, recurring skips, and projected balances', async () => {

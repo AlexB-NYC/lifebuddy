@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { expand_template_for_ui, finance_amount_class, normalize_monthly_days_input, render_balance_chart_svg } from '../public/js/finances.js';
+import { expand_template_for_ui, finance_amount_class, normalize_finance_range, normalize_monthly_days_input, render_balance_chart_svg } from '../public/js/finances.js';
 
 test('finance amount class maps expenses to debit and income to credit styling', () => {
   assert.equal(finance_amount_class('expense'), 'finance-amount finance-amount--debit');
@@ -43,6 +43,25 @@ test('finance balance chart renderer produces accessible SVG for balance history
   assert.match(svg, /<svg class="finance-balance-chart__svg"/);
   assert.match(svg, /aria-label="Projected balance from 2026-06-23 to 2026-06-24/);
   assert.match(svg, /<polyline class="finance-balance-chart__line"/);
+});
+
+test('finance range helper defaults and validates first-load dates', () => {
+  assert.deepEqual(normalize_finance_range({ today: '2026-06-24' }), {
+    start_date: '2026-05-26',
+    end_date: '2026-06-24',
+  });
+  assert.deepEqual(normalize_finance_range({ end_date: '2026-06-24', today: '2026-06-24' }), {
+    start_date: '2026-05-26',
+    end_date: '2026-06-24',
+  });
+  assert.deepEqual(normalize_finance_range({ start_date: '2026-06-30', today: '2026-06-24' }), {
+    start_date: '2026-06-30',
+    end_date: '2026-06-30',
+  });
+  assert.throws(
+    () => normalize_finance_range({ start_date: '2026-06-24', end_date: '2026-06-01', today: '2026-06-24' }),
+    /end date on or after the start date/,
+  );
 });
 
 test('finance monthly day UI helpers normalize and expand selected days', () => {
