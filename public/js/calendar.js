@@ -208,6 +208,13 @@ function format_currency_cents(cents) {
   return `$${dollars}.${pad2(amount % 100)}`;
 }
 
+function format_signed_currency_cents(cents) {
+  const amount = Number(cents) || 0;
+  if (amount > 0) return `+${format_currency_cents(amount)}`;
+  if (amount < 0) return `-${format_currency_cents(amount)}`;
+  return format_currency_cents(0);
+}
+
 export function calendar_daily_finance_badges(day = {}) {
   const finance = day?.finance || day || {};
   const debits_cents = finance_cents(finance, 'debits_cents', 'debits_total');
@@ -384,7 +391,7 @@ export function day_detail_sections(day = {}) {
     { id: 'whats-going-on', title: "What's going on?", items: whats_going_on_items(day), empty_text: 'Nothing yet' },
     { id: 'travel', title: 'Travel', items: travel_items, empty_text: 'No travel yet', collapsed: true },
     { id: 'notes', title: 'Notes', items: note_items, empty_text: 'No notes yet' },
-    { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'Not active yet', future: true },
+    { id: 'finance', title: 'Finance / Budget', items: [], empty_text: 'No finance activity scheduled for this day.' },
   ];
 }
 
@@ -781,6 +788,7 @@ export function create_calendar_store() {
     saved_scroll_top: null,
     initialized: false,
     selected_day: null,
+    selected_day_request: null,
     settings: normalize_user_settings(),
     on_cache_update: null,
   };
@@ -1251,6 +1259,126 @@ function add_travel_subsection(body, title, action, items, empty_text, formatter
   body.appendChild(subsection);
 }
 
+function finance_amount_class(cents) {
+  const amount = Number(cents) || 0;
+  if (amount > 0) return 'day-finance-amount day-finance-amount--positive';
+  if (amount < 0) return 'day-finance-amount day-finance-amount--negative';
+  return 'day-finance-amount day-finance-amount--neutral';
+}
+
+function add_day_finance_summary(body, finance) {
+  const summary = document.createElement('div');
+  summary.className = 'day-finance-summary';
+
+  const balance = document.createElement('div');
+  balance.className = 'day-finance-balance';
+  const label = document.createElement('span');
+  label.textContent = 'Projected balance';
+  const value = document.createElement('strong');
+  value.textContent = finance.projected_total_balance || format_signed_currency_cents(finance.projected_total_balance_cents);
+  const meta = document.createElement('small');
+  meta.textContent = `End of day - Net today: ${format_signed_currency_cents(finance.day_delta_cents)}`;
+  balance.append(label, value, meta);
+
+  const totals = document.createElement('div');
+  totals.className = 'day-finance-totals';
+  [
+    ['Money in', finance.money_in_cents],
+    ['Money out', -Number(finance.money_out_cents || 0)],
+  ].forEach(([name, amount]) => {
+    const item = document.createElement('span');
+    item.className = finance_amount_class(amount);
+    item.textContent = `${name}: ${format_signed_currency_cents(amount)}`;
+    totals.appendChild(item);
+  });
+
+  summary.append(balance, totals);
+  body.appendChild(summary);
+}
+
+function add_day_finance_accounts(body, accounts = []) {
+  if (accounts.length < 2) return;
+  const list = document.createElement('div');
+  list.className = 'day-finance-accounts';
+  accounts.forEach((account) => {
+    const row = document.createElement('div');
+    row.className = 'day-finance-account';
+    const main = document.createElement('span');
+    main.textContent = account.name || 'Account';
+    const meta = document.createElement('small');
+    meta.textContent = `Net today: ${format_signed_currency_cents(account.day_delta_cents)}`;
+    const amount = document.createElement('strong');
+    amount.textContent = account.projected_balance || format_signed_currency_cents(account.projected_balance_cents);
+    row.append(main, meta, amount);
+    list.appendChild(row);
+  });
+  body.appendChild(list);
+}
+
+function add_day_finance_entries(body, entries = []) {
+  if (!entries.length) {
+    add_empty(body, 'No finance activity scheduled for this day.');
+    return;
+  }
+
+  const has_posted = entries.some((entry) => entry.kind === 'posted');
+  const has_scheduled = entries.some((entry) => entry.kind === 'scheduled');
+  const show_group_labels = has_posted && has_scheduled;
+  const list = document.createElement('div');
+  list.className = 'day-finance-entries';
+
+  let current_group = null;
+  entries.forEach((entry) => {
+    if (show_group_labels && entry.kind !== current_group) {
+      current_group = entry.kind;
+      const group = document.createElement('h5');
+      group.textContent = current_group === 'scheduled' ? 'Scheduled' : 'Posted';
+      list.appendChild(group);
+    }
+
+    const row = document.createElement('div');
+    row.className = `day-finance-entry day-finance-entry--${entry.kind || 'posted'}`;
+    const main = document.createElement('div');
+    const description = document.createElement('strong');
+    description.textContent = entry.description || 'Finance entry';
+    const detail = document.createElement('span');
+    detail.textContent = [entry.account_name, entry.kind === 'scheduled' ? 'Scheduled' : 'Posted'].filter(Boolean).join(' - ');
+    main.append(description, detail);
+
+    const amount = document.createElement('span');
+    amount.className = finance_amount_class(entry.amount_cents);
+    amount.textContent = format_signed_currency_cents(entry.amount_cents);
+    row.append(main, amount);
+    list.appendChild(row);
+  });
+
+  body.appendChild(list);
+}
+
+export function render_day_finance(body, finance = null) {
+  if (!finance) {
+    add_empty(body, 'No finance activity scheduled for this day.');
+    return;
+  }
+  if (finance.available === false) {
+    const error = document.createElement('p');
+    error.className = 'calendar-detail-empty calendar-detail-empty--error';
+    error.textContent = finance.error || 'Unable to load finance data.';
+    body.appendChild(error);
+    return;
+  }
+
+  const entries = Array.isArray(finance.entries) ? finance.entries : [];
+  const accounts = Array.isArray(finance.accounts) ? finance.accounts : [];
+  const show_balance = finance.has_meaningful_balance || entries.length > 0;
+
+  if (show_balance) {
+    add_day_finance_summary(body, finance);
+    add_day_finance_accounts(body, accounts);
+  }
+  add_day_finance_entries(body, entries);
+}
+
 function render_day_detail_body(day) {
   const fragment = document.createDocumentFragment();
   const title = document.getElementById('calendar-day-modal-title');
@@ -1302,9 +1430,9 @@ function render_day_detail_body(day) {
   }
   fragment.appendChild(notes.section);
 
-  const finance = section_shell('future', 'Finance / Budget');
-  finance.section.classList.add('calendar-detail-section--future');
-  add_empty(finance.body, 'Not active yet');
+  const finance = section_shell('finance', 'Finance / Budget');
+  finance.section.classList.add('calendar-detail-section--finance');
+  render_day_finance(finance.body, day.finance);
   fragment.appendChild(finance.section);
 
   return fragment;
@@ -1330,7 +1458,9 @@ function open_day_modal_with_day(day) {
 
 async function open_day_modal(store, date) {
   set_status('Loading day...');
+  store.selected_day_request = date;
   const day = await calendar_api.get_day(date);
+  if (store.selected_day_request !== date) return;
   store_refreshed_day(store, day);
   open_day_modal_with_day(day);
   set_status('');

@@ -22,6 +22,7 @@ import {
   location_source_for_day,
   calendar_day_colors,
   normalize_calendar_time,
+  render_day_finance,
   restore_calendar_scroll_position,
   save_calendar_scroll_position,
   set_calendar_section_loading,
@@ -74,6 +75,11 @@ class FakeElement {
       child.parentNode = this;
       this.children.push(child);
     });
+  }
+
+  appendChild(child) {
+    this.append(child);
+    return child;
   }
 
   prepend(child) {
@@ -363,7 +369,51 @@ test('day_detail_sections combines activities and Journal entries and collapses 
     lodging: { name: 'Cabin', type: 'stay' },
     entries: [{ kind: 'lodging', title: 'Backup hotel' }],
   }).map((item) => item.name || item.title), ['Cabin', 'Backup hotel']);
-  assert.equal(sections.find((section) => section.id === 'finance').future, true);
+  assert.equal(sections.find((section) => section.id === 'finance').empty_text, 'No finance activity scheduled for this day.');
+});
+
+function text_content(node) {
+  return [node.textContent, ...(node.children || []).map(text_content)].filter(Boolean).join(' ');
+}
+
+test('render_day_finance shows summary, accounts, and posted and scheduled entries', () => {
+  const original_document = global.document;
+  global.document = {
+    createElement: (tagName) => new FakeElement(tagName),
+  };
+  try {
+    const body = new FakeElement('div');
+    render_day_finance(body, {
+      date: '2026-06-10',
+      has_accounts: true,
+      has_meaningful_balance: true,
+      projected_total_balance_cents: 31500,
+      projected_total_balance: '$315.00',
+      day_delta_cents: 1500,
+      money_in_cents: 2500,
+      money_out_cents: 1000,
+      accounts: [
+        { id: 'checking', name: 'Checking', projected_balance_cents: 9000, projected_balance: '$90.00', day_delta_cents: -1000 },
+        { id: 'savings', name: 'Savings', projected_balance_cents: 22500, projected_balance: '$225.00', day_delta_cents: 2500 },
+      ],
+      entries: [
+        { id: 'posted', kind: 'posted', description: 'Lunch', account_name: 'Checking', amount_cents: -1000 },
+        { id: 'scheduled', kind: 'scheduled', description: 'Paycheck', account_name: 'Savings', amount_cents: 2500 },
+      ],
+    });
+
+    const text = text_content(body);
+    assert.match(text, /Projected balance/);
+    assert.match(text, /\$315\.00/);
+    assert.match(text, /Checking/);
+    assert.match(text, /Savings/);
+    assert.match(text, /Posted/);
+    assert.match(text, /Scheduled/);
+    assert.match(text, /Lunch/);
+    assert.match(text, /Paycheck/);
+  } finally {
+    global.document = original_document;
+  }
 });
 
 test('finance_balance_for_day returns projected balance metadata by date', () => {
