@@ -21,6 +21,10 @@ function today_string() {
   return date_string(new Date());
 }
 
+function is_finance_date(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+}
+
 function finance_debug_enabled() {
   try {
     if (new URLSearchParams(window.location.search).get('debug_finances') === '1') return true;
@@ -42,6 +46,24 @@ function debug_finances(message, facts = {}) {
 function add_days(date, days) {
   const [year, month, day] = date.split('-').map(Number);
   return date_string(new Date(year, month - 1, day + days));
+}
+
+export function normalize_finance_range({ start_date = null, end_date = null, today = today_string(), days = 30 } = {}) {
+  const window_days = Math.max(2, Math.min(370, Number(days) || 30));
+  let start = start_date || null;
+  let end = end_date || null;
+  if (start && !is_finance_date(start)) throw new Error('Start date must be valid.');
+  if (end && !is_finance_date(end)) throw new Error('End date must be valid.');
+  if (!start && !end) {
+    end = today;
+    start = add_days(end, -(window_days - 1));
+  } else if (!start) {
+    start = add_days(end, -(window_days - 1));
+  } else if (!end) {
+    end = start > today ? start : today;
+  }
+  if (start > end) throw new Error('Choose an end date on or after the start date.');
+  return { start_date: start, end_date: end };
 }
 
 function last_day_of_month(year, month) {
@@ -192,10 +214,23 @@ function bank_accounts(store) {
 }
 
 function set_default_ranges(store) {
-  const today = today_string();
-  const [year, month] = today.split('-');
-  store.start_date = `${year}-${month}-01`;
-  store.end_date = add_days(today, 60);
+  const range = normalize_finance_range();
+  store.start_date = range.start_date;
+  store.end_date = range.end_date;
+}
+
+function sync_range_inputs(store) {
+  const start = document.getElementById('finance-range-start');
+  const end = document.getElementById('finance-range-end');
+  if (start) start.value = store.start_date || '';
+  if (end) end.value = store.end_date || '';
+}
+
+function finance_error_message(error) {
+  if (/end must be on or after start|start must be before|on or after/i.test(error?.message || '')) {
+    return 'Choose an end date on or after the start date.';
+  }
+  return error?.message || 'Could not load finance details.';
 }
 
 export function create_finance_store() {
@@ -205,6 +240,8 @@ export function create_finance_store() {
     recurring: [],
     balances: [],
     overview: null,
+    load_error: null,
+    overview_error: null,
     is_loading: false,
     initialized: false,
     editing_entry_id: null,
@@ -217,24 +254,37 @@ export function create_finance_store() {
 }
 
 export async function load_finance_data(store) {
-  if (!store.start_date || !store.end_date) set_default_ranges(store);
+  const range = normalize_finance_range({
+    start_date: store.start_date,
+    end_date: store.end_date,
+  });
+  store.start_date = range.start_date;
+  store.end_date = range.end_date;
   store.is_loading = true;
+  store.load_error = null;
+  store.overview_error = null;
+  sync_range_inputs(store);
   set_status('Loading finances...');
   debug_finances('load_finance_data request', {
     range: { start_date: store.start_date, end_date: store.end_date },
   });
-  const [accounts, entries, recurring, balances, overview] = await Promise.all([
+  const [accounts, entries, recurring, balances, overview] = await Promise.allSettled([
     finance_api.accounts.list(),
     finance_api.entries.list(store.start_date, store.end_date),
     finance_api.recurring.list(),
     finance_api.balances(store.start_date, store.end_date),
     finance_api.overview(30),
   ]);
-  store.accounts = accounts || [];
-  store.entries = entries || [];
-  store.recurring = recurring || [];
-  store.balances = balances?.balances || [];
-  store.overview = overview || null;
+  if (accounts.status === 'fulfilled') store.accounts = accounts.value || [];
+  if (entries.status === 'fulfilled') store.entries = entries.value || [];
+  if (recurring.status === 'fulfilled') store.recurring = recurring.value || [];
+  if (balances.status === 'fulfilled') store.balances = balances.value?.balances || [];
+  if (overview.status === 'fulfilled') store.overview = overview.value || null;
+  else store.overview_error = finance_error_message(overview.reason);
+  const failures = [accounts, entries, recurring, balances]
+    .filter((result) => result.status === 'rejected')
+    .map((result) => finance_error_message(result.reason));
+  store.load_error = failures[0] || null;
   store.is_loading = false;
   store.initialized = true;
   debug_finances('load_finance_data response', {
@@ -245,7 +295,7 @@ export async function load_finance_data(store) {
     balance_count: store.balances.length,
     overview_count: store.overview?.balances?.length || 0,
   });
-  set_status('');
+  set_status(store.load_error || '');
 }
 
 function render_account_list(store) {
@@ -353,8 +403,15 @@ function render_finance_overview(store) {
   if (store.is_loading && !overview) {
     balance.textContent = 'Loading...';
     date.textContent = '';
-    chart.innerHTML = '';
+    chart.innerHTML = '<p class="finance-empty">Loading balance history...</p>';
     message.textContent = '';
+    return;
+  }
+  if (store.overview_error && !overview) {
+    balance.textContent = 'Unavailable';
+    date.textContent = '';
+    chart.innerHTML = '<p class="finance-empty">Could not load balance history.</p>';
+    message.textContent = store.overview_error;
     return;
   }
   if (!overview?.account) {
@@ -556,8 +613,11 @@ function render_recurring(store) {
 export function render_finances(store) {
   const start = document.getElementById('finance-range-start');
   const end = document.getElementById('finance-range-end');
-  if (start && !start.value) start.value = store.start_date;
-  if (end && !end.value) end.value = store.end_date;
+  if ((!store.start_date || !store.end_date) && !store.load_error) set_default_ranges(store);
+  if (start && !start.value) start.value = store.start_date || '';
+  if (end && !end.value) end.value = store.end_date || '';
+  const refresh = document.getElementById('finance-refresh');
+  if (refresh) refresh.disabled = !!store.is_loading;
 
   render_account_list(store);
   render_account_selects(store);
@@ -739,6 +799,8 @@ export function wire_finance_controls(store, refresh) {
   refresh_button?.addEventListener('click', async () => {
     store.start_date = range_start?.value || store.start_date;
     store.end_date = range_end?.value || store.end_date;
+    store.load_error = null;
+    store.overview_error = null;
     await refresh();
   });
 

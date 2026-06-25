@@ -62,6 +62,30 @@ function require_range(start_date, end_date) {
   if (compare_date_strings(start_date, end_date) > 0) throw new Error('end must be on or after start.');
 }
 
+export function normalize_finance_date_range({
+  start_date = null,
+  end_date = null,
+  today,
+  days = 30,
+} = {}) {
+  const resolved_today = require_date(today, 'today');
+  const window_days = Math.max(2, Math.min(370, normalize_int(days) || 30));
+  let start = start_date || null;
+  let end = end_date || null;
+  if (start && !is_finance_date(start)) throw new Error('start must be YYYY-MM-DD.');
+  if (end && !is_finance_date(end)) throw new Error('end must be YYYY-MM-DD.');
+  if (!start && !end) {
+    end = resolved_today;
+    start = add_days_to_date_string(end, -(window_days - 1));
+  } else if (!start) {
+    start = add_days_to_date_string(end, -(window_days - 1));
+  } else if (!end) {
+    end = compare_date_strings(start, resolved_today) > 0 ? start : resolved_today;
+  }
+  require_range(start, end);
+  return { start_date: start, end_date: end };
+}
+
 function normalize_int(value) {
   const number = Number(value || 0);
   return Number.isFinite(number) ? Math.trunc(number) : 0;
@@ -1816,19 +1840,18 @@ export async function finance_overview(db, {
 } = {}) {
   require_date(today, 'today');
   const window_days = Math.max(2, Math.min(62, normalize_int(days) || 30));
-  // Inclusive window: 30 days means today plus the previous 29 calendar dates.
-  const start_date = add_days_to_date_string(today, -(window_days - 1));
+  const { start_date, end_date } = normalize_finance_date_range({ today, days: window_days });
   const data = await projected_balances(db, {
     user_id,
     start_date,
-    end_date: today,
+    end_date,
     account_id,
   });
   const today_balance = data.balances[data.balances.length - 1] || null;
   return {
     today,
     start_date,
-    end_date: today,
+    end_date,
     days: window_days,
     account: data.account,
     today_balance,
