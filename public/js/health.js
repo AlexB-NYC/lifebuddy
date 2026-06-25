@@ -1605,6 +1605,7 @@ export function scheduled_workout_card_html(item = {}) {
       <div class="fitness-workout-card__actions">
         ${duration ? `<span class="fitness-scheduled-item__duration">${escape_html(duration)}</span>` : ''}
         <button class="btn-subtle" type="button" data-fitness-action="toggle-workout-card" aria-expanded="false" aria-controls="${escape_html(details_id)}">Expand</button>
+        <button class="btn-subtle" type="button" data-fitness-action="delete-scheduled-workout" data-scheduled-workout-id="${escape_html(item.id)}">Delete</button>
       </div>
     </div>
     <div id="${escape_html(details_id)}" class="fitness-workout-card__body fitness-scheduled-item__body" data-fitness-card-body hidden>
@@ -2049,6 +2050,23 @@ async function delete_saved_workout(store, refresh_health, modal_controller, wor
   }
 }
 
+async function delete_scheduled_workout_instance(store, refresh_health, scheduled_workout_id) {
+  if (!scheduled_workout_id) {
+    set_schedule_message('Scheduled workout not found.');
+    return;
+  }
+  const confirmed = window.confirm('Delete this scheduled workout?\n\nThis removes it from your schedule but keeps the saved workout template.');
+  if (!confirmed) return;
+  set_schedule_message('Deleting scheduled workout...');
+  try {
+    await fitness_api.delete_scheduled_workout(scheduled_workout_id);
+    await refresh_health({ refresh_calendar: true });
+    set_schedule_message('Scheduled workout deleted.');
+  } catch (error) {
+    set_schedule_message(error.message);
+  }
+}
+
 async function confirm_workout_delete_reference_action(store, refresh_health, modal_controller, reference_action) {
   const state = store.workout_delete_modal;
   if (!state?.workout_id) return;
@@ -2278,6 +2296,12 @@ export function wire_health_controls(store, refresh_health) {
     if (action === 'delete-workout') {
       const workout_id = event.target.closest('[data-workout-id]')?.dataset.workoutId;
       await delete_saved_workout(store, refresh_health, workout_delete_modal_controller, workout_id);
+      return;
+    }
+
+    if (action === 'delete-scheduled-workout') {
+      const scheduled_workout_id = event.target.closest('[data-scheduled-workout-id]')?.dataset.scheduledWorkoutId;
+      await delete_scheduled_workout_instance(store, refresh_health, scheduled_workout_id);
       return;
     }
 

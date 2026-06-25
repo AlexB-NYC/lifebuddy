@@ -7,6 +7,7 @@ import {
   create_fitness_workout,
   assert_workout_reference_allowed,
   delete_fitness_workout,
+  delete_scheduled_workout,
   ensure_fitness_exercise_config_schema,
   format_scheduled_workout_for_calendar_day_data,
   format_workout_item_target,
@@ -1224,6 +1225,51 @@ test('scheduled workouts format for calendar day payloads', async () => {
     'Bent-Over Row — 4 sets × 10 reps',
   ]);
   assert.equal(calendar_item.blocks.length, 2);
+});
+
+test('deleting a scheduled workout removes only the scheduled occurrence', async () => {
+  const db = new FakeD1();
+  const workout = await seed_workout(db);
+  const scheduled = await schedule_fitness_workout(db, 'test-user', {
+    workout_id: workout.id,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 60,
+  });
+
+  const result = await delete_scheduled_workout(db, 'test-user', scheduled.id);
+  assert.deepEqual(result, {
+    ok: true,
+    id: scheduled.id,
+    scheduled_date: '2026-06-20',
+  });
+
+  const remaining = await list_scheduled_workouts(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-20',
+  });
+  assert.deepEqual(remaining, []);
+  assert.equal((await get_fitness_workout(db, 'test-user', workout.id)).name, 'Push Pull');
+
+  const days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-20',
+  });
+  assert.equal(days.some((day) => day.workouts.length > 0), false);
+
+  const latest_sync = [...db.sync_changes.values()].at(-1);
+  assert.equal(latest_sync.entity_type, 'fitness_scheduled_workout');
+  assert.equal(latest_sync.entity_id, String(scheduled.id));
+  assert.equal(latest_sync.operation, 'delete');
+  assert.equal(JSON.parse(latest_sync.record_json).workout_name, 'Push Pull');
+  assert.deepEqual(JSON.parse(latest_sync.scope_json).dates, ['2026-06-20']);
+
+  await assert.rejects(
+    () => delete_scheduled_workout(db, 'test-user', scheduled.id),
+    /Scheduled workout not found/,
+  );
 });
 
 test('scheduled workout listing handles missing workout templates safely', async () => {
