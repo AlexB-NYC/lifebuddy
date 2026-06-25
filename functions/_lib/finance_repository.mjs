@@ -1473,6 +1473,69 @@ export async function archive_recurring_template(db, user_id, template_id, now =
   return archived;
 }
 
+async function recurring_template_has_journal_entries(db, user_id, template_id) {
+  const row = await db.prepare(`
+    SELECT id
+    FROM finance_journal_entries
+    WHERE user_id = ?1 AND recurring_template_id = ?2
+    LIMIT 1
+  `).bind(user_id, template_id).first();
+  return !!row;
+}
+
+export async function delete_recurring_template(db, user_id, template_id, now = new Date()) {
+  const current = await get_recurring_template(db, user_id, template_id);
+  if (!current) throw new Error('Recurring template not found.');
+
+  const timestamp = now_iso(now);
+  const has_posted_history = await recurring_template_has_journal_entries(db, user_id, template_id);
+  await set_entity_tags(db, user_id, FINANCE_TEMPLATE_TAG_ENTITY, template_id, []);
+  await db.prepare(`
+    DELETE FROM finance_recurring_skips
+    WHERE recurring_template_id = ?1
+  `).bind(template_id).run();
+
+  let deleted;
+  if (has_posted_history) {
+    await db.prepare(`
+      UPDATE finance_recurring_templates
+      SET is_archived = 1, updated_at = ?1
+      WHERE user_id = ?2 AND id = ?3
+    `).bind(timestamp, user_id, template_id).run();
+    deleted = {
+      ...(await get_recurring_template(db, user_id, template_id)),
+      deleted: true,
+      deletion_mode: 'soft',
+      posted_history_preserved: true,
+      skips: [],
+    };
+  } else {
+    await db.prepare(`
+      DELETE FROM finance_recurring_templates
+      WHERE user_id = ?1 AND id = ?2
+    `).bind(user_id, template_id).run();
+    deleted = {
+      ...current,
+      deleted: true,
+      deletion_mode: 'hard',
+      posted_history_preserved: false,
+      skips: [],
+      updated_at: timestamp,
+    };
+  }
+
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'finance_recurring_template',
+    entity_id: template_id,
+    operation: 'delete',
+    record_json: deleted,
+    scope_json: finance_sync_scope({ start_date: current.start_date }),
+    source: current.source || 'api',
+  });
+  return deleted;
+}
+
 export async function list_recurring_skips(db, template_ids = []) {
   if (!template_ids.length) return new Map();
   const placeholders = template_ids.map((_, index) => `?${index + 1}`).join(', ');
@@ -1780,56 +1843,101 @@ export async function delete_journal_entry(db, user_id, entry_id) {
   return existing;
 }
 
-export async function projected_balances(db, { user_id, start_date, end_date, account_id = null }) {
+function balance_row({ date, balance_cents, has_accounts, has_meaningful_balance }) {
+  return {
+    date,
+    balance_cents,
+    balance: format_cents_usd(balance_cents),
+    projected_total_balance_cents: balance_cents,
+    projected_total_balance: format_cents_usd(balance_cents),
+    has_accounts,
+    has_meaningful_balance,
+  };
+}
+
+export async function finance_balance_series(db, { user_id, start_date, end_date, account_id = null }) {
   require_range(start_date, end_date);
   await ensure_finance_system_accounts(db, user_id);
-  const account = account_id ? await get_finance_account(db, user_id, account_id) : await get_default_bank_account(db, user_id);
-  if (!account || !account.is_bank_account || account.is_archived) throw new Error('A valid bank account is required.');
+  const all_accounts = await list_finance_accounts(db, user_id, { include_archived: true });
+  const active_banks = visible_bank_accounts(all_accounts);
+  const selected_accounts = account_id
+    ? [await get_finance_account(db, user_id, account_id)].filter(Boolean)
+    : active_banks;
+  if (account_id && (!selected_accounts[0] || !selected_accounts[0].is_bank_account || selected_accounts[0].is_archived)) {
+    throw new Error('A valid bank account is required.');
+  }
 
-  const entries = await list_journal_entries(db, { user_id, start_date: '0000-01-01', end_date });
-  const one_off_deltas = new Map();
+  const account_ids = new Set(selected_accounts.map((account) => account.id));
+  const balances_by_account = new Map(selected_accounts.map((account) => [account.id, normalize_int(account.initial_balance_cents)]));
+  const deltas_by_date = new Map();
+  const entries = selected_accounts.length
+    ? await list_finance_entries(db, { user_id, start_date: '0000-01-01', end_date })
+    : [];
+
   for (const entry of entries) {
-    for (const line of entry.lines || []) {
-      if (line.account_id !== account.id) continue;
-      one_off_deltas.set(entry.entry_date, (one_off_deltas.get(entry.entry_date) || 0) + line.debit_cents - line.credit_cents);
+    for (const account of selected_accounts) {
+      const delta = account_delta_for_entry(entry, account.id);
+      if (delta === 0) continue;
+      if (compare_date_strings(entry.entry_date, start_date) < 0) {
+        balances_by_account.set(account.id, (balances_by_account.get(account.id) || 0) + delta);
+        continue;
+      }
+      if (!deltas_by_date.has(entry.entry_date)) deltas_by_date.set(entry.entry_date, new Map());
+      const day = deltas_by_date.get(entry.entry_date);
+      day.set(account.id, (day.get(account.id) || 0) + delta);
     }
   }
 
-  const templates = (await list_recurring_templates(db, user_id)).filter((template) => template.bank_account_id === account.id);
-  const skips = await list_recurring_skips(db, templates.map((template) => template.id));
-  const recurring_deltas = new Map();
-  for (const template of templates) {
-    const occurrences = expand_recurring_template(template, {
-      start_date: template.start_date,
-      end_date,
-      skips: skips.get(template.id) || new Set(),
-    });
-    for (const occurrence of occurrences) {
-      const delta = template.entry_kind === 'income' ? template.amount_cents : -template.amount_cents;
-      recurring_deltas.set(occurrence.entry_date, (recurring_deltas.get(occurrence.entry_date) || 0) + delta);
-    }
-  }
-
-  let balance = account.initial_balance_cents;
-  const balances = [];
-  for (let date = '0000-01-01'; date <= end_date; date = date === '0000-01-01' ? start_date : add_days_to_date_string(date, 1)) {
-    if (date !== '0000-01-01') {
-      balance += one_off_deltas.get(date) || 0;
-      balance += recurring_deltas.get(date) || 0;
-      if (compare_date_strings(date, start_date) >= 0) {
-        balances.push({ date, balance_cents: balance, balance: format_cents_usd(balance) });
-      }
-    } else {
-      for (const [delta_date, delta] of one_off_deltas.entries()) {
-        if (compare_date_strings(delta_date, start_date) < 0) balance += delta;
-      }
-      for (const [delta_date, delta] of recurring_deltas.entries()) {
-        if (compare_date_strings(delta_date, start_date) < 0) balance += delta;
+  const rows = [];
+  for (let date = start_date; compare_date_strings(date, end_date) <= 0; date = add_days_to_date_string(date, 1)) {
+    const day = deltas_by_date.get(date);
+    if (day) {
+      for (const [account_id_for_delta, delta] of day.entries()) {
+        if (!account_ids.has(account_id_for_delta)) continue;
+        balances_by_account.set(account_id_for_delta, (balances_by_account.get(account_id_for_delta) || 0) + delta);
       }
     }
+    const total = selected_accounts.reduce((sum, account) => sum + normalize_int(balances_by_account.get(account.id)), 0);
+    const has_meaningful_balance = selected_accounts.some((account) => (
+      normalize_int(balances_by_account.get(account.id)) !== 0
+      || normalize_int(account.initial_balance_cents) !== 0
+    ));
+    const has_accounts = selected_accounts.some((account) => (
+      !account.is_system || normalize_int(balances_by_account.get(account.id)) !== 0 || normalize_int(account.initial_balance_cents) !== 0
+    ));
+    rows.push(balance_row({ date, balance_cents: total, has_accounts, has_meaningful_balance }));
   }
 
-  return { account, balances };
+  const account_summaries = selected_accounts.map((account) => {
+    const projected_balance_cents = normalize_int(balances_by_account.get(account.id));
+    return {
+      id: account.id,
+      name: account.name,
+      type: account.account_type,
+      currency: account.currency || 'USD',
+      is_default: Number(account.is_default_bank_account || 0) === 1,
+      is_system: Number(account.is_system || 0) === 1,
+      projected_balance_cents,
+      projected_balance: format_cents_usd(projected_balance_cents),
+    };
+  });
+  const has_meaningful_balance = rows.some((row) => row.has_meaningful_balance);
+  const has_accounts = rows.some((row) => row.has_accounts);
+  const scope = account_id ? 'account' : 'all_accounts';
+
+  return {
+    scope,
+    account: account_id ? selected_accounts[0] || null : null,
+    accounts: has_accounts || account_id ? account_summaries : [],
+    label: account_id ? selected_accounts[0]?.name || 'Account' : 'All bank accounts',
+    has_accounts,
+    has_meaningful_balance,
+    balances: rows,
+  };
+}
+
+export async function projected_balances(db, { user_id, start_date, end_date, account_id = null }) {
+  return finance_balance_series(db, { user_id, start_date, end_date, account_id });
 }
 
 export async function finance_overview(db, {
@@ -1853,7 +1961,12 @@ export async function finance_overview(db, {
     start_date,
     end_date,
     days: window_days,
+    scope: data.scope,
     account: data.account,
+    accounts: data.accounts,
+    label: data.label,
+    has_accounts: data.has_accounts,
+    has_meaningful_balance: data.has_meaningful_balance,
     today_balance,
     balances: data.balances,
   };

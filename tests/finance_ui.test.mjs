@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { expand_template_for_ui, finance_amount_class, normalize_finance_range, normalize_monthly_days_input, render_balance_chart_svg } from '../public/js/finances.js';
+import {
+  expand_template_for_ui,
+  finance_amount_class,
+  finance_overview_subtitle,
+  normalize_finance_range,
+  normalize_monthly_days_input,
+  render_balance_chart_svg,
+} from '../public/js/finances.js';
 
 test('finance amount class maps expenses to debit and income to credit styling', () => {
   assert.equal(finance_amount_class('expense'), 'finance-amount finance-amount--debit');
@@ -43,6 +50,19 @@ test('finance balance chart renderer produces accessible SVG for balance history
   assert.match(svg, /<svg class="finance-balance-chart__svg"/);
   assert.match(svg, /aria-label="Projected balance from 2026-06-23 to 2026-06-24/);
   assert.match(svg, /<polyline class="finance-balance-chart__line"/);
+});
+
+test('finance overview subtitle supports all-account and account scopes', () => {
+  assert.equal(finance_overview_subtitle({
+    scope: 'all_accounts',
+    label: 'All bank accounts',
+    today: '2026-06-24',
+  }), 'All bank accounts · 2026-06-24');
+  assert.equal(finance_overview_subtitle({
+    scope: 'account',
+    account: { name: 'Checking' },
+    today: '2026-06-24',
+  }), 'Checking · 2026-06-24');
 });
 
 test('finance range helper defaults and validates first-load dates', () => {

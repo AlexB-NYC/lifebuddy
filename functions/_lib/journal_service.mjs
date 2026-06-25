@@ -763,8 +763,8 @@ async function run_finances_command(db, user_id, range, timezone, now) {
       start_date: effective_range.end_date,
       end_date: effective_range.end_date,
     });
-    if (balances.account && balances.balances[0]) {
-      account_line = `${balances.account.name}: ${balances.balances[0].balance}`;
+    if (balances.balances[0]) {
+      account_line = `${balances.label || balances.account?.name || 'All bank accounts'}: ${balances.balances[0].balance}`;
     }
   } catch {
     account_line = null;
