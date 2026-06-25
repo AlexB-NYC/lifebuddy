@@ -1360,6 +1360,12 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('delete from finance_recurring_templates')) {
+      const [user_id, template_id] = this.values;
+      const template = this.db.finance_recurring_templates.get(template_id);
+      if (template?.user_id === user_id) this.db.finance_recurring_templates.delete(template_id);
+      return { success: true };
+    }
     if (normalized.startsWith('insert or ignore into finance_recurring_skips')) {
       const key = `${this.values[1]}:${this.values[2]}`;
       if (!this.db.finance_recurring_skips.has(key)) {
@@ -1373,7 +1379,13 @@ class FakeStatement {
       return { success: true };
     }
     if (normalized.startsWith('delete from finance_recurring_skips')) {
-      this.db.finance_recurring_skips.delete(`${this.values[0]}:${this.values[1]}`);
+      if (this.values.length === 1 || !normalized.includes('occurrence_date')) {
+        for (const [key, skip] of this.db.finance_recurring_skips.entries()) {
+          if (skip.recurring_template_id === this.values[0]) this.db.finance_recurring_skips.delete(key);
+        }
+      } else {
+        this.db.finance_recurring_skips.delete(`${this.values[0]}:${this.values[1]}`);
+      }
       return { success: true };
     }
     if (normalized.startsWith('update todos')) {
@@ -1686,6 +1698,11 @@ class FakeStatement {
       const [user_id, entry_id] = this.values;
       const entry = this.db.finance_journal_entries.get(entry_id);
       return entry?.user_id === user_id ? entry : null;
+    }
+    if (normalized.includes('from finance_journal_entries') && normalized.includes('recurring_template_id = ?2')) {
+      const [user_id, template_id] = this.values;
+      return [...this.db.finance_journal_entries.values()]
+        .find((entry) => entry.user_id === user_id && entry.recurring_template_id === template_id) || null;
     }
     if (normalized.includes('from finance_recurring_templates') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, template_id] = this.values;

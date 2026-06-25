@@ -7,13 +7,17 @@ import {
   create_loan_finance_entry,
   create_recurring_template,
   create_simple_finance_entry,
+  delete_recurring_template,
   ensure_finance_system_accounts,
   expand_recurring_template,
+  finance_balance_series,
   finance_day_detail,
+  finance_overview,
   format_cents_usd,
   get_default_bank_account,
   list_finance_accounts,
   list_finance_entries,
+  list_recurring_templates,
   normalize_default_bank_account,
   normalize_monthly_days,
   parse_money_to_cents,
@@ -643,7 +647,7 @@ test('projected balances include initial balance, one-offs, recurring, and skips
   assert.deepEqual(entries.filter((entry) => entry.is_recurring).map((entry) => entry.entry_date), ['2026-06-04', '2026-06-06']);
 });
 
-test('default projected balances use the user-created default bank and do not cross-contaminate accounts', async () => {
+test('projected balances total all bank accounts by default and support explicit account filtering', async () => {
   const db = new FakeD1();
   await list_finance_accounts(db, 'default');
   await create_finance_account(db, 'default', {
@@ -687,12 +691,29 @@ test('default projected balances use the user-created default bank and do not cr
     start_date: '2026-06-10',
     end_date: '2026-06-13',
   });
-  assert.equal(default_projection.account.id, 'checking');
+  assert.equal(default_projection.scope, 'all_accounts');
+  assert.equal(default_projection.account, null);
+  assert.equal(default_projection.label, 'All bank accounts');
   assert.deepEqual(default_projection.balances.map((row) => [row.date, row.balance, row.balance_cents]), [
-    ['2026-06-10', '$500.00', 50000],
-    ['2026-06-11', '$495.00', 49500],
-    ['2026-06-12', '$595.00', 59500],
-    ['2026-06-13', '$595.00', 59500],
+    ['2026-06-10', '$1,500.00', 150000],
+    ['2026-06-11', '$1,195.00', 119500],
+    ['2026-06-12', '$1,295.00', 129500],
+    ['2026-06-13', '$1,295.00', 129500],
+  ]);
+
+  const checking_projection = await projected_balances(db, {
+    user_id: 'default',
+    start_date: '2026-06-10',
+    end_date: '2026-06-13',
+    account_id: 'checking',
+  });
+  assert.equal(checking_projection.scope, 'account');
+  assert.equal(checking_projection.account.id, 'checking');
+  assert.deepEqual(checking_projection.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-10', 50000],
+    ['2026-06-11', 49500],
+    ['2026-06-12', 59500],
+    ['2026-06-13', 59500],
   ]);
 
   const savings_projection = await projected_balances(db, {
@@ -707,6 +728,107 @@ test('default projected balances use the user-created default bank and do not cr
     ['2026-06-12', 70000],
     ['2026-06-13', 70000],
   ]);
+});
+
+test('finance overview and balance series match day detail projected totals', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '50.00',
+  });
+  await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '10.00',
+    entry_date: '2026-06-10',
+    description: 'Lunch',
+    bank_account_id: 'checking',
+  });
+  const subscription = await create_recurring_template(db, 'default', {
+    id: 'subscription',
+    entry_kind: 'expense',
+    amount: '5.00',
+    description: 'Subscription',
+    start_date: '2026-06-10',
+    frequency: 'daily',
+    bank_account_id: 'savings',
+  });
+  await set_recurring_skip(db, 'default', subscription.id, '2026-06-11', true);
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-11', as_of_date: '2026-06-09' });
+  const overview = await finance_overview(db, { user_id: 'default', today: '2026-06-11', days: 2 });
+  const series = await finance_balance_series(db, {
+    user_id: 'default',
+    start_date: '2026-06-11',
+    end_date: '2026-06-11',
+  });
+
+  assert.equal(detail.projected_total_balance_cents, 13500);
+  assert.equal(overview.today_balance.balance_cents, detail.projected_total_balance_cents);
+  assert.equal(series.balances[0].balance_cents, detail.projected_total_balance_cents);
+  assert.equal(overview.scope, 'all_accounts');
+  assert.equal(overview.label, 'All bank accounts');
+  assert.deepEqual(overview.balances.map((row) => row.date), ['2026-06-10', '2026-06-11']);
+});
+
+test('recurring template delete removes setup, skips, tags, and future projections', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  const template = await create_recurring_template(db, 'default', {
+    id: 'coffee',
+    entry_kind: 'expense',
+    amount: '5.00',
+    description: 'Coffee',
+    start_date: '2026-06-01',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+    tags: 'Caffeine',
+  });
+  await set_recurring_skip(db, 'default', template.id, '2026-06-03', true);
+
+  const before = await list_finance_entries(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-06-04',
+  });
+  assert.deepEqual(before.filter((entry) => entry.is_recurring).map((entry) => entry.entry_date), [
+    '2026-06-01',
+    '2026-06-02',
+    '2026-06-04',
+  ]);
+  assert.equal(db.taggings.size, 1);
+
+  const deleted = await delete_recurring_template(db, 'default', template.id);
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.deletion_mode, 'hard');
+  assert.equal(deleted.posted_history_preserved, false);
+  assert.deepEqual(await list_recurring_templates(db, 'default'), []);
+  assert.equal(db.finance_recurring_templates.has(template.id), false);
+  assert.equal([...db.finance_recurring_skips.values()].some((skip) => skip.recurring_template_id === template.id), false);
+  assert.equal(db.taggings.size, 0);
+
+  const after = await list_finance_entries(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-06-04',
+  });
+  assert.deepEqual(after.filter((entry) => entry.is_recurring), []);
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-02', as_of_date: '2026-06-01' });
+  assert.equal(detail.projected_total_balance_cents, 10000);
+  assert.deepEqual(detail.entries, []);
+  await assert.rejects(() => delete_recurring_template(db, 'default', 'missing'), /not found/i);
 });
 
 test('setting a default bank account unsets the previous default', async () => {

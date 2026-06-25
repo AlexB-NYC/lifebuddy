@@ -342,9 +342,9 @@ function render_account_selects(store) {
 function render_default_balance(store) {
   const target = document.getElementById('finance-default-balance');
   if (!target) return;
-  const bank = default_bank_account(store);
   const ending = store.balances[store.balances.length - 1];
-  target.textContent = bank && ending ? `${bank.name}: ${ending.balance}` : '';
+  const label = store.overview?.label || 'All bank accounts';
+  target.textContent = ending ? `${label}: ${ending.balance}` : '';
 }
 
 function chart_points_for_balances(balances = []) {
@@ -393,6 +393,14 @@ export function render_balance_chart_svg(balances = []) {
   `;
 }
 
+export function finance_overview_subtitle(overview = {}) {
+  if (!overview) return '';
+  const label = overview.scope === 'account'
+    ? overview.account?.name || overview.label || 'Account'
+    : overview.label || 'All bank accounts';
+  return overview.today ? `${label} · ${overview.today}` : label;
+}
+
 function render_finance_overview(store) {
   const balance = document.getElementById('finance-overview-balance');
   const date = document.getElementById('finance-overview-date');
@@ -414,15 +422,15 @@ function render_finance_overview(store) {
     message.textContent = store.overview_error;
     return;
   }
-  if (!overview?.account) {
+  if (!overview?.today_balance) {
     balance.textContent = '$0.00';
     date.textContent = '';
     chart.innerHTML = '<p class="finance-empty">No finance accounts yet.</p>';
-    message.textContent = 'Add a bank account to start projecting balances.';
+    message.textContent = store.overview_error || 'Add a bank account to start projecting balances.';
     return;
   }
   balance.textContent = overview.today_balance?.balance || '$0.00';
-  date.textContent = `${overview.account.name} · ${overview.today}`;
+  date.textContent = finance_overview_subtitle(overview);
   chart.innerHTML = render_balance_chart_svg(overview.balances || []);
   message.textContent = overview.balances?.length ? '' : 'No balance history yet.';
 }
@@ -588,7 +596,7 @@ function render_recurring(store) {
       <div class="finance-occurrences"></div>
       <div class="finance-recurring-actions">
         <button class="btn-subtle" type="button" data-finance-edit-recurring="${escape_html(template.id)}">Edit</button>
-        <button class="btn-subtle btn-danger" type="button" data-finance-delete-recurring="${escape_html(template.id)}">Archive recurring</button>
+        <button class="btn-subtle btn-danger" type="button" data-finance-delete-recurring="${escape_html(template.id)}">Delete recurring</button>
       </div>
     `;
     const occurrence_box = item.querySelector('.finance-occurrences');
@@ -922,8 +930,9 @@ export function wire_finance_controls(store, refresh) {
         await finance_api.entries.delete(delete_entry_id);
       }
       if (delete_recurring_id) {
-        if (!window.confirm('Archive this recurring template? Future projected occurrences will be removed.')) return;
+        if (!window.confirm('Delete this recurring setup? This removes the template and future projected occurrences. It does not change an end date or delete posted one-off history.')) return;
         await finance_api.recurring.delete(delete_recurring_id);
+        if (store.editing_recurring_id === delete_recurring_id) store.editing_recurring_id = null;
       }
       await refresh();
     } catch (error) {
