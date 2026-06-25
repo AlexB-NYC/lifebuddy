@@ -72,7 +72,7 @@ test('cache helpers survive localStorage read and write errors', () => {
   assert.doesNotThrow(() => clear_lifebuddy_cache(throwing_storage));
 });
 
-test('cache_from_bootstrap stores module snapshots and finance balances by date', () => {
+test('cache_from_bootstrap stores module snapshots and calendar-specific finance balances by date', () => {
   const cache = cache_from_bootstrap({
     latest_change_id: 12,
     server_time: '2026-06-12T12:00:00.000Z',
@@ -80,6 +80,10 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
       journal: [{ id: 'journal-1', title: 'Call Adam' }],
       calendar: {
         days: [{ date: '2026-06-12', entries: [], journal_entries: [], journal_notes: [] }],
+        finance_balances: [
+          { date: '2026-06-12', balance: '$500.00', balance_cents: 50000 },
+          { date: '2026-07-02', balance: '$475.00', balance_cents: 47500 },
+        ],
       },
       finances: {
         range: { start_date: '2026-06-01', end_date: '2026-06-30' },
@@ -106,14 +110,48 @@ test('cache_from_bootstrap stores module snapshots and finance balances by date'
     balance: '$500.00',
     balance_cents: 50000,
   });
+  assert.deepEqual(cache.calendar.finance_balances_by_date['2026-07-02'], {
+    date: '2026-07-02',
+    balance: '$475.00',
+    balance_cents: 47500,
+  });
   assert.deepEqual(cache.calendar.loaded_months, ['2026-06']);
   assert.equal(cache.finances.initialized, true);
   assert.equal(cache.finances.range.start_date, '2026-06-01');
+  assert.deepEqual(cache.finances.balances, [{ date: '2026-06-12', balance: '$500.00', balance_cents: 50000 }]);
   assert.equal(cache.finances.overview.today, '2026-06-12');
   assert.equal(cache.work.initialized, true);
   assert.equal(cache.work.range.start_date, '2026-06-01');
   assert.equal(cache.work.employers[0].name, 'ACME');
   assert.equal(cache.work.occurrences[0].date, '2026-06-12');
+});
+
+test('cache_from_bootstrap does not backfill calendar balances from finance page range', () => {
+  const cache = cache_from_bootstrap({
+    latest_change_id: 12,
+    server_time: '2026-06-12T12:00:00.000Z',
+    snapshots: {
+      journal: [],
+      calendar: {
+        days: [],
+        finance_balances: [{ date: '2026-07-02', balance: '$475.00', balance_cents: 47500 }],
+      },
+      finances: {
+        range: { start_date: '2026-05-27', end_date: '2026-06-25' },
+        accounts: [{ id: 'checking' }],
+        entries: [],
+        recurring: [],
+        balances: [{ date: '2026-06-25', balance: '$495.00', balance_cents: 49500 }],
+        overview: null,
+      },
+      work: {},
+    },
+  }, { calendar_loaded_months: ['2026-06', '2026-07'] });
+
+  assert.deepEqual(Object.keys(cache.calendar.finance_balances_by_date), ['2026-07-02']);
+  assert.equal(cache.calendar.finance_balances_by_date['2026-06-25'], undefined);
+  assert.deepEqual(cache.finances.balances, [{ date: '2026-06-25', balance: '$495.00', balance_cents: 49500 }]);
+  assert.deepEqual(cache.calendar.loaded_months, ['2026-06', '2026-07']);
 });
 
 test('cache_from_stores keeps unloaded finance and work snapshots uninitialized', () => {
