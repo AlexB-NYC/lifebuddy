@@ -10,6 +10,7 @@ import { onRequestDelete as deleteEntry, onRequestPatch as updateEntry } from '.
 import { onRequestPost as createRecurring } from '../functions/api/finance/recurring/index.js';
 import { onRequestPatch as updateRecurring, onRequestDelete as deleteRecurring } from '../functions/api/finance/recurring/[id].js';
 import { onRequestPost as setSkip } from '../functions/api/finance/recurring/[id]/skips.js';
+import { finance_day_detail } from '../functions/_lib/finance_repository.mjs';
 
 function env(db) {
   return {
@@ -76,11 +77,9 @@ test('finance APIs default missing ranges to previous month ending today', async
   const balances_body = await balances_response.json();
   assert.equal(balances_response.status, 200);
   assert.equal(balances_body.data.balances.length, 30);
-  assert.deepEqual(balances_body.data.balances.at(-1), {
-    date: '2026-06-24',
-    balance_cents: 9500,
-    balance: '$95.00',
-  });
+  assert.equal(balances_body.data.balances.at(-1).date, '2026-06-24');
+  assert.equal(balances_body.data.balances.at(-1).balance_cents, 9500);
+  assert.equal(balances_body.data.balances.at(-1).balance, '$95.00');
 });
 
 test('finance API creates accounts, entries, recurring skips, and projected balances', async () => {
@@ -339,7 +338,7 @@ test('finance recurring API accepts sorted monthly days and rejects invalid valu
   assert.equal(weekly_body.data.monthly_days, null);
 });
 
-test('finance balances endpoint uses current default account and calendar display shape', async () => {
+test('finance balances endpoint totals all accounts by default and preserves account filtering', async () => {
   const db = new FakeD1();
   await listAccounts({ request: request('/api/finance/accounts'), env: env(db) });
   const account_response = await createAccount({
@@ -352,22 +351,32 @@ test('finance balances endpoint uses current default account and calendar displa
   });
   const account_body = await account_response.json();
   assert.equal(account_body.data.is_default_bank_account, 1);
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'savings',
+      name: 'Savings',
+      initial_balance: '200.00',
+    }),
+    env: env(db),
+  });
 
   const accounts_response = await listAccounts({ request: request('/api/finance/accounts'), env: env(db) });
   const accounts_body = await accounts_response.json();
   const active_banks = accounts_body.data.filter((account) => account.is_bank_account && !account.is_archived);
-  assert.deepEqual(active_banks.map((account) => account.id), ['checking']);
+  assert.deepEqual(active_banks.map((account) => account.id), ['checking', 'savings']);
 
   const initial_response = await listBalances({
     request: request('/api/finance/balances?start=2026-06-10&end=2026-06-12'),
     env: env(db),
   });
   const initial_body = await initial_response.json();
-  assert.equal(initial_body.data.account.id, 'checking');
+  assert.equal(initial_body.data.scope, 'all_accounts');
+  assert.equal(initial_body.data.account, null);
+  assert.equal(initial_body.data.label, 'All bank accounts');
   assert.deepEqual(initial_body.data.balances.map((row) => [row.date, row.balance, row.balance_cents]), [
-    ['2026-06-10', '$500.00', 50000],
-    ['2026-06-11', '$500.00', 50000],
-    ['2026-06-12', '$500.00', 50000],
+    ['2026-06-10', '$700.00', 70000],
+    ['2026-06-11', '$700.00', 70000],
+    ['2026-06-12', '$700.00', 70000],
   ]);
 
   await createEntry({
@@ -397,13 +406,26 @@ test('finance balances endpoint uses current default account and calendar displa
   });
   const changed_body = await changed_response.json();
   assert.deepEqual(changed_body.data.balances.map((row) => [row.date, row.balance]), [
+    ['2026-06-10', '$700.00'],
+    ['2026-06-11', '$695.00'],
+    ['2026-06-12', '$795.00'],
+  ]);
+
+  const filtered_response = await listBalances({
+    request: request('/api/finance/balances?start=2026-06-10&end=2026-06-12&account_id=checking'),
+    env: env(db),
+  });
+  const filtered_body = await filtered_response.json();
+  assert.equal(filtered_body.data.scope, 'account');
+  assert.equal(filtered_body.data.account.id, 'checking');
+  assert.deepEqual(filtered_body.data.balances.map((row) => [row.date, row.balance]), [
     ['2026-06-10', '$500.00'],
     ['2026-06-11', '$495.00'],
     ['2026-06-12', '$595.00'],
   ]);
 });
 
-test('finance overview returns thirty projected balance points ending today', async () => {
+test('finance overview returns calendar-compatible total balance points ending today', async () => {
   const db = new FakeD1();
   await createAccount({
     request: json_request('/api/finance/accounts', {
@@ -411,6 +433,14 @@ test('finance overview returns thirty projected balance points ending today', as
       name: 'Checking',
       initial_balance: '500.00',
       is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'savings',
+      name: 'Savings',
+      initial_balance: '200.00',
     }),
     env: env(db),
   });
@@ -424,24 +454,41 @@ test('finance overview returns thirty projected balance points ending today', as
     }),
     env: env(db),
   });
+  await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'income',
+      amount: '25.00',
+      entry_date: '2026-06-24',
+      description: 'refund',
+      bank_account_id: 'savings',
+    }),
+    env: env(db),
+  });
 
   const overview_response = await getOverview({
-    request: request('/api/finance/overview?today=2026-06-24&days=30&account_id=checking'),
+    request: request('/api/finance/overview?today=2026-06-24&days=30'),
     env: env(db),
   });
   const overview_body = await overview_response.json();
   assert.equal(overview_response.status, 200);
   assert.equal(overview_body.data.today, '2026-06-24');
   assert.equal(overview_body.data.start_date, '2026-05-26');
+  assert.equal(overview_body.data.scope, 'all_accounts');
+  assert.equal(overview_body.data.label, 'All bank accounts');
   assert.equal(overview_body.data.balances.length, 30);
-  assert.deepEqual(overview_body.data.today_balance, {
+  assert.equal(overview_body.data.today_balance.date, '2026-06-24');
+  assert.equal(overview_body.data.today_balance.balance_cents, 72000);
+  assert.equal(overview_body.data.today_balance.balance, '$720.00');
+
+  const detail = await finance_day_detail(db, {
+    user_id: 'test-user',
     date: '2026-06-24',
-    balance_cents: 49500,
-    balance: '$495.00',
+    as_of_date: '2026-06-24',
   });
+  assert.equal(overview_body.data.today_balance.balance_cents, detail.projected_total_balance_cents);
 
   const balances_response = await listBalances({
-    request: request('/api/finance/balances?start=2026-05-26&end=2026-06-24&account_id=checking'),
+    request: request('/api/finance/balances?start=2026-05-26&end=2026-06-24'),
     env: env(db),
   });
   const balances_body = await balances_response.json();
@@ -501,7 +548,7 @@ test('finance entry update keeps journal balanced and changes projected balances
   ]);
 });
 
-test('finance recurring update and archive change future projections while preserving skips', async () => {
+test('finance recurring update and delete change future projections while preserving end-date semantics', async () => {
   const db = new FakeD1();
   await createAccount({
     request: json_request('/api/finance/accounts', {
@@ -563,13 +610,24 @@ test('finance recurring update and archive change future projections while prese
     env: env(db),
     params: { id: 'coffee' },
   });
+  const delete_body = await delete_response.json();
   assert.equal(delete_response.status, 200);
+  assert.equal(delete_body.data.deleted, true);
+  assert.equal(delete_body.data.deletion_mode, 'hard');
+  assert.equal(delete_body.data.end_date, null);
   const archived_response = await listBalances({
     request: request('/api/finance/balances?start=2026-06-01&end=2026-06-04&account_id=checking'),
     env: env(db),
   });
   const archived_body = await archived_response.json();
   assert.deepEqual(archived_body.data.balances.map((row) => row.balance_cents), [10000, 10000, 10000, 10000]);
+
+  const missing_delete = await deleteRecurring({
+    request: request('/api/finance/recurring/missing'),
+    env: env(db),
+    params: { id: 'missing' },
+  });
+  assert.equal(missing_delete.status, 404);
 });
 
 test('finance entry update rejects invalid payloads', async () => {

@@ -1010,7 +1010,7 @@ test('/finances summarizes income expenses net and account balance', async () =>
   assert.match(response.text, /Income: \$100\.00/);
   assert.match(response.text, /Expenses: \$30\.00/);
   assert.match(response.text, /Net: \$70\.00/);
-  assert.match(response.text, /Accounts:\nDefault Checking: \$70\.00/);
+  assert.match(response.text, /Accounts:\nAll bank accounts: \$70\.00/);
 });
 
 test('date parser resolves omitted years in the configured timezone', () => {
