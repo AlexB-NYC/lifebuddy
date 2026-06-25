@@ -4,7 +4,12 @@ import test from 'node:test';
 
 import { FakeD1 } from './fake_d1.mjs';
 import { onRequestGet } from '../functions/api/sync/index.js';
-import { create_finance_account, create_simple_finance_entry } from '../functions/_lib/finance_repository.mjs';
+import {
+  create_finance_account,
+  create_recurring_template,
+  create_simple_finance_entry,
+  set_recurring_skip,
+} from '../functions/_lib/finance_repository.mjs';
 import { record_sync_change } from '../functions/_lib/sync_repository.mjs';
 import { create_journal_entry } from '../functions/_lib/journal_repository.mjs';
 import { create_work_employer, create_work_shift_template } from '../functions/_lib/work_repository.mjs';
@@ -130,6 +135,16 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
     description: 'pizza',
     bank_account_id: 'checking',
   });
+  const recurring = await create_recurring_template(db, 'test-user', {
+    id: 'coffee',
+    entry_kind: 'expense',
+    amount: '10.00',
+    description: 'Coffee',
+    start_date: '2026-07-01',
+    frequency: 'daily',
+    bank_account_id: 'checking',
+  });
+  await set_recurring_skip(db, 'test-user', recurring.id, '2026-07-03', true);
   const employer = await create_work_employer(db, 'test-user', {
     id: 'employer-1',
     name: 'ACME',
@@ -146,21 +161,28 @@ test('sync bootstrap returns bounded module snapshots and cursor metadata', asyn
   });
 
   const response = await onRequestGet({
-    request: request('/api/sync?bootstrap=1&calendar_start=2026-06-01&calendar_end=2026-06-30&finance_start=2026-06-01&finance_end=2026-06-30&work_start=2026-06-01&work_end=2026-06-30'),
+    request: request('/api/sync?bootstrap=1&calendar_start=2026-06-01&calendar_end=2026-07-31&finance_start=2026-05-27&finance_end=2026-06-25&work_start=2026-06-01&work_end=2026-06-30'),
     env: env(db),
   });
   const body = await response.json();
 
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.data.cache_schema_version, 6);
+  assert.equal(body.data.cache_schema_version, 7);
   assert.equal(body.data.latest_change_id > 0, true);
   assert.deepEqual(body.data.snapshots.journal.map((entry) => entry.title), ['Pack gear']);
   assert.equal(body.data.snapshots.calendar.range.start, '2026-06-01');
+  assert.equal(body.data.snapshots.calendar.range.end, '2026-07-31');
   assert.equal(body.data.snapshots.calendar.days.some((day) => day.date === '2026-06-12' && day.journal_entries[0].title === 'Pack gear'), true);
+  assert.equal(body.data.snapshots.calendar.finance_balances.length, 61);
+  assert.equal(body.data.snapshots.calendar.finance_balances.find((row) => row.date === '2026-07-02')?.balance, '$475.00');
+  assert.equal(body.data.snapshots.calendar.finance_balances.find((row) => row.date === '2026-07-03')?.balance, '$475.00');
+  assert.equal(body.data.snapshots.calendar.finance_balances.find((row) => row.date === '2026-07-31')?.balance_cents, 19500);
   assert.equal(body.data.snapshots.finances.accounts.some((account) => account.id === 'checking'), true);
   assert.equal(body.data.snapshots.finances.entries.some((entry) => entry.description === 'pizza'), true);
+  assert.equal(body.data.snapshots.finances.range.end_date, '2026-06-25');
   assert.equal(body.data.snapshots.finances.balances.find((row) => row.date === '2026-06-12')?.balance, '$495.00');
+  assert.equal(body.data.snapshots.finances.balances.some((row) => row.date === '2026-07-02'), false);
   assert.equal(body.data.snapshots.finances.overview.balances.length, 30);
   assert.equal(body.data.snapshots.work.employers[0].name, 'ACME');
   assert.equal(body.data.snapshots.work.employers[0].job_title, 'Server');

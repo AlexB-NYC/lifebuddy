@@ -28,6 +28,24 @@ const CALENDAR_TIME_ABSTRACTION_STARTS = {
   'lunch time': '12:00',
 };
 
+function calendar_finance_debug_enabled() {
+  try {
+    if (new URLSearchParams(window.location.search).get('debug_finances') === '1') return true;
+  } catch {
+    // Ignore URL parsing errors.
+  }
+  try {
+    return window.localStorage?.getItem('lifebuddy.debug.finances') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function debug_calendar_finances(message, facts = {}) {
+  if (!calendar_finance_debug_enabled()) return;
+  console.info('[lifebuddy:calendar-finances]', message, facts);
+}
+
 function pad2(value) {
   return String(value).padStart(2, '0');
 }
@@ -980,11 +998,21 @@ async function fetch_month_range(store, first_month, last_month) {
   const range = calendar_range_for_months(months[0], months[months.length - 1]);
   const [payload, balances] = await Promise.all([
     calendar_api.list_range(range.start, range.end),
-    finance_api.balances(range.start, range.end).catch(() => null),
+    finance_api.balances(range.start, range.end).catch((error) => {
+      debug_calendar_finances('balance fetch failed', { range, message: error?.message || String(error) });
+      return null;
+    }),
   ]);
   (payload.days || []).forEach((day) => store.day_data_by_date.set(day.date, day));
   (balances?.balances || []).forEach((balance) => store.finance_balances_by_date.set(balance.date, balance));
-  months.forEach((month) => store.loaded_months.add(month_key(month)));
+  const balance_fetch_succeeded = Array.isArray(balances?.balances);
+  debug_calendar_finances('balance fetch complete', {
+    range,
+    returned_balance_count: balances?.balances?.length || 0,
+    balance_fetch_succeeded,
+    loaded_months: months.map(month_key),
+  });
+  if (balance_fetch_succeeded) months.forEach((month) => store.loaded_months.add(month_key(month)));
   store.on_cache_update?.(store);
 }
 

@@ -253,6 +253,12 @@ async function bootstrap_cache_from_server() {
     work_start: work_store.start_date,
     work_end: work_store.end_date,
   });
+  debug_finances('bootstrap ranges', {
+    calendar_range,
+    finance_range: { start_date: finance_store.start_date, end_date: finance_store.end_date },
+    calendar_balance_count: data?.snapshots?.calendar?.finance_balances?.length || 0,
+    finance_balance_count: data?.snapshots?.finances?.balances?.length || 0,
+  });
   const cache = cache_from_bootstrap(data, { calendar_loaded_months: calendar_loaded_months() });
   write_lifebuddy_cache(cache, cache_storage);
   hydrate_stores_from_cache(cache);

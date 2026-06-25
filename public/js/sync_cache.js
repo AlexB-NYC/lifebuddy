@@ -1,10 +1,10 @@
-export const CACHE_SCHEMA_VERSION = 6;
+export const CACHE_SCHEMA_VERSION = 7;
 export const CACHE_KEYS = {
-  meta: 'lifebuddy.cache.v6.meta',
-  journal: 'lifebuddy.cache.v6.journal',
-  calendar: 'lifebuddy.cache.v6.calendar',
-  finances: 'lifebuddy.cache.v6.finances',
-  work: 'lifebuddy.cache.v6.work',
+  meta: 'lifebuddy.cache.v7.meta',
+  journal: 'lifebuddy.cache.v7.journal',
+  calendar: 'lifebuddy.cache.v7.calendar',
+  finances: 'lifebuddy.cache.v7.finances',
+  work: 'lifebuddy.cache.v7.work',
 };
 
 function safe_parse(value) {
@@ -116,7 +116,7 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
   const snapshots = data?.snapshots || {};
   cache.journal.items = snapshots.journal || [];
   cache.calendar.days_by_date = Object.fromEntries((snapshots.calendar?.days || []).map((day) => [day.date, day]));
-  cache.calendar.finance_balances_by_date = {};
+  cache.calendar.finance_balances_by_date = Object.fromEntries((snapshots.calendar?.finance_balances || []).map((balance) => [balance.date, balance]));
   cache.calendar.loaded_months = calendar_loaded_months;
   cache.finances = {
     initialized: valid_range(snapshots.finances?.range),
@@ -134,7 +134,6 @@ export function cache_from_bootstrap(data, { calendar_loaded_months = [] } = {})
     templates: snapshots.work?.templates || [],
     occurrences: snapshots.work?.occurrences || [],
   };
-  cache.calendar.finance_balances_by_date = Object.fromEntries(cache.finances.balances.map((balance) => [balance.date, balance]));
   return cache;
 }
 
