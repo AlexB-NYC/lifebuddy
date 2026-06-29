@@ -1965,3 +1965,30 @@ export async function update_scheduled_workout(db, user_id, scheduled_workout_id
   });
   return updated;
 }
+
+export async function delete_scheduled_workout(db, user_id, scheduled_workout_id, now = new Date()) {
+  const id = validate_positive_integer(scheduled_workout_id, 'scheduled_workout_id');
+  const current = await get_scheduled_workout(db, user_id, id);
+  if (!current) throw new Error('Scheduled workout not found.');
+
+  await db.prepare(`
+    DELETE FROM fitness_scheduled_workouts
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, id).run();
+
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'fitness_scheduled_workout',
+    entity_id: id,
+    operation: 'delete',
+    record_json: current,
+    scope_json: calendar_sync_scope(current.scheduled_date),
+    source: 'api',
+  });
+
+  return {
+    ok: true,
+    id,
+    scheduled_date: current.scheduled_date,
+  };
+}

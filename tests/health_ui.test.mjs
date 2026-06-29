@@ -361,6 +361,8 @@ test('scheduled workout card renders collapsed with formatted workout details', 
   assert.match(html, /2026-06-20 · 09:00-12:00/);
   assert.match(html, /Bring water/);
   assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /data-fitness-action="delete-scheduled-workout"/);
+  assert.match(html, /data-scheduled-workout-id="7"/);
   assert.match(html, /data-fitness-card-body hidden/);
   assert.match(html, /Road Run — 8 km/);
   assert.match(html, /Calisthenics/);

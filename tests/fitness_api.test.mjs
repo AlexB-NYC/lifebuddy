@@ -4,7 +4,7 @@ import test from 'node:test';
 import { onRequestGet as listExercises, onRequestPost as createExercise } from '../functions/api/fitness/exercises/index.js';
 import { onRequestPatch as updateExercise } from '../functions/api/fitness/exercises/[id].js';
 import { onRequestGet as listScheduled, onRequestPost as scheduleWorkout } from '../functions/api/fitness/scheduled-workouts/index.js';
-import { onRequestPatch as updateScheduledWorkout } from '../functions/api/fitness/scheduled-workouts/[id].js';
+import { onRequestDelete as deleteScheduledWorkout, onRequestPatch as updateScheduledWorkout } from '../functions/api/fitness/scheduled-workouts/[id].js';
 import { onRequestGet as listWorkouts, onRequestPost as createWorkout } from '../functions/api/fitness/workouts/index.js';
 import { onRequestDelete as deleteWorkout, onRequestPatch as updateWorkout } from '../functions/api/fitness/workouts/[id].js';
 import { onRequestPost as confirmDeleteWorkout } from '../functions/api/fitness/workouts/[id]/delete.js';
@@ -218,6 +218,60 @@ test('fitness scheduled API moves a scheduled workout date without changing timi
   assert.equal(latest_sync.entity_type, 'fitness_scheduled_workout');
   assert.equal(latest_sync.operation, 'update');
   assert.deepEqual(JSON.parse(latest_sync.scope_json).dates, ['2026-06-20', '2026-06-22']);
+});
+
+test('fitness scheduled API deletes only the scheduled workout instance', async () => {
+  const db = new FakeD1();
+  const run_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Road Run', show_distance: true, default_distance_unit: 'km' }), env: env(db) });
+  const run = (await run_response.json()).data;
+  const workout_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Morning Run',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: run.id, distance_value: 5, distance_unit: 'km' }] }],
+    }),
+    env: env(db),
+  });
+  const workout = (await workout_response.json()).data;
+  const schedule_response = await scheduleWorkout({
+    request: request('/api/fitness/scheduled-workouts', {
+      workout_id: workout.id,
+      scheduled_date: '2026-06-20',
+      start_time: '07:30',
+      duration_minutes: 75,
+      notes: 'Keep easy',
+    }),
+    env: env(db),
+  });
+  const scheduled = (await schedule_response.json()).data;
+
+  const delete_response = await deleteScheduledWorkout({
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, null, 'DELETE'),
+    env: env(db),
+    params: { id: String(scheduled.id) },
+  });
+  const delete_body = await delete_response.json();
+  assert.equal(delete_response.status, 200);
+  assert.deepEqual(delete_body.data, {
+    ok: true,
+    id: scheduled.id,
+    scheduled_date: '2026-06-20',
+  });
+
+  const scheduled_body = await (await listScheduled({
+    request: request('/api/fitness/scheduled-workouts?start_date=2026-06-20&end_date=2026-06-20'),
+    env: env(db),
+  })).json();
+  assert.deepEqual(scheduled_body.data, []);
+
+  const workouts_body = await (await listWorkouts({ request: request('/api/fitness/workouts'), env: env(db) })).json();
+  assert.deepEqual(workouts_body.data.map((item) => item.name), ['Morning Run']);
+
+  const missing_response = await deleteScheduledWorkout({
+    request: request('/api/fitness/scheduled-workouts/999', null, 'DELETE'),
+    env: env(db),
+    params: { id: '999' },
+  });
+  assert.equal(missing_response.status, 404);
 });
 
 test('fitness API creates, lists, and schedules composite workout references', async () => {

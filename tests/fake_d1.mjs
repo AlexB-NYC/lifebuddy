@@ -1110,6 +1110,12 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('delete from fitness_scheduled_workouts')) {
+      const [user_id, scheduled_workout_id] = this.values;
+      const workout = this.db.fitness_scheduled_workouts.get(Number(scheduled_workout_id));
+      if (workout?.user_id === user_id) this.db.fitness_scheduled_workouts.delete(Number(scheduled_workout_id));
+      return { success: true };
+    }
     if (normalized.startsWith('update fitness_workouts set archived_at =')) {
       const [archived_at, user_id, workout_id] = this.values;
       const workout = this.db.fitness_workouts.get(Number(workout_id));
