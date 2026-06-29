@@ -18,7 +18,10 @@ export async function onRequestPatch(context) {
     return json_response({ success: true, data: workout, error: null });
   } catch (error) {
     const status = /not found/i.test(error?.message || '') ? 404 : 400;
-    return error_response(error.message, status);
+    const message = /d1_error|sqlite|database/i.test(error?.message || '')
+      ? 'Unable to update scheduled workout.'
+      : error.message;
+    return error_response(status === 404 ? 'Scheduled workout not found.' : message, status);
   }
 }
 

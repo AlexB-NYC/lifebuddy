@@ -401,6 +401,8 @@ export function create_health_store() {
     workout_delete_modal: null,
     editing_workout_id: null,
     editing_workout_name: null,
+    editing_scheduled_workout_id: null,
+    editing_scheduled_original_date: null,
   };
 }
 
@@ -1604,6 +1606,7 @@ export function scheduled_workout_card_html(item = {}) {
       </div>
       <div class="fitness-workout-card__actions">
         ${duration ? `<span class="fitness-scheduled-item__duration">${escape_html(duration)}</span>` : ''}
+        <button class="btn-subtle" type="button" data-fitness-action="edit-scheduled-workout" data-scheduled-workout-id="${escape_html(item.id)}">Edit</button>
         <button class="btn-subtle" type="button" data-fitness-action="toggle-workout-card" aria-expanded="false" aria-controls="${escape_html(details_id)}">Expand</button>
         <button class="btn-subtle" type="button" data-fitness-action="delete-scheduled-workout" data-scheduled-workout-id="${escape_html(item.id)}">Delete</button>
       </div>
@@ -1657,6 +1660,8 @@ function render_schedule_form(store) {
   const date = document.getElementById('fitness-schedule-date');
   const time = document.getElementById('fitness-schedule-time');
   const duration = document.getElementById('fitness-schedule-duration');
+  const submit = document.getElementById('fitness-schedule-submit');
+  const cancel = document.getElementById('fitness-schedule-cancel-edit');
   if (select) {
     const current = select.value;
     select.innerHTML = '';
@@ -1679,6 +1684,11 @@ function render_schedule_form(store) {
   if (date && !date.value) date.value = today_string();
   if (time && !time.value) time.value = '07:00';
   if (duration && !duration.value) duration.value = '60';
+  const editing = Boolean(store.editing_scheduled_workout_id);
+  if (select) select.disabled = editing;
+  if (duration) duration.readOnly = editing;
+  if (submit) submit.textContent = editing ? 'Update schedule' : 'Save schedule';
+  if (cancel) cancel.hidden = !editing;
 }
 
 function render_scheduled_workouts(store) {
@@ -2050,6 +2060,38 @@ async function delete_saved_workout(store, refresh_health, modal_controller, wor
   }
 }
 
+function scheduled_workout_by_id(store, scheduled_workout_id) {
+  return (store.scheduled || []).find((item) => String(item.id) === String(scheduled_workout_id)) || null;
+}
+
+function clear_schedule_edit_mode(store, form) {
+  store.editing_scheduled_workout_id = null;
+  store.editing_scheduled_original_date = null;
+  form?.reset?.();
+  const date = document.getElementById('fitness-schedule-date');
+  const time = document.getElementById('fitness-schedule-time');
+  const duration = document.getElementById('fitness-schedule-duration');
+  if (date) date.value = today_string();
+  if (time) time.value = '07:00';
+  if (duration) duration.value = '60';
+  render_schedule_form(store);
+}
+
+function populate_schedule_form_for_edit(store, form, scheduled) {
+  if (!scheduled) return;
+  store.editing_scheduled_workout_id = scheduled.id;
+  store.editing_scheduled_original_date = scheduled.scheduled_date || null;
+  const workout = form?.elements?.workout_id;
+  const date = form?.elements?.scheduled_date;
+  const time = form?.elements?.start_time;
+  const duration = form?.elements?.duration_minutes;
+  if (workout) workout.value = scheduled.workout_id || '';
+  if (date) date.value = scheduled.scheduled_date || '';
+  if (time) time.value = scheduled.start_time || '';
+  if (duration) duration.value = scheduled.duration_minutes || '';
+  render_schedule_form(store);
+}
+
 async function delete_scheduled_workout_instance(store, refresh_health, scheduled_workout_id) {
   if (!scheduled_workout_id) {
     set_schedule_message('Scheduled workout not found.');
@@ -2299,6 +2341,20 @@ export function wire_health_controls(store, refresh_health) {
       return;
     }
 
+    if (action === 'edit-scheduled-workout') {
+      const scheduled_workout_id = event.target.closest('[data-scheduled-workout-id]')?.dataset.scheduledWorkoutId;
+      const scheduled = scheduled_workout_by_id(store, scheduled_workout_id);
+      if (!scheduled) {
+        set_schedule_message('Scheduled workout not found.');
+        return;
+      }
+      populate_schedule_form_for_edit(store, schedule_form, scheduled);
+      set_schedule_message('');
+      schedule_form?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      document.getElementById('fitness-schedule-date')?.focus?.();
+      return;
+    }
+
     if (action === 'delete-scheduled-workout') {
       const scheduled_workout_id = event.target.closest('[data-scheduled-workout-id]')?.dataset.scheduledWorkoutId;
       await delete_scheduled_workout_instance(store, refresh_health, scheduled_workout_id);
@@ -2462,15 +2518,34 @@ export function wire_health_controls(store, refresh_health) {
     }
   });
 
+  document.getElementById('fitness-schedule-cancel-edit')?.addEventListener('click', () => {
+    clear_schedule_edit_mode(store, schedule_form);
+    set_schedule_message('');
+  });
+
   schedule_form?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    set_schedule_message('Scheduling workout...');
+    const editing_scheduled_workout_id = store.editing_scheduled_workout_id;
+    set_schedule_message(editing_scheduled_workout_id ? 'Updating scheduled workout...' : 'Scheduling workout...');
     try {
       const payload = schedule_payload(schedule_form);
-      await fitness_api.schedule_workout(payload);
-      include_scheduled_date(store, payload.scheduled_date);
-      await refresh_health({ refresh_calendar: true });
-      set_schedule_message('Workout scheduled.');
+      if (editing_scheduled_workout_id) {
+        const original_date = store.editing_scheduled_original_date;
+        await fitness_api.update_scheduled_workout(editing_scheduled_workout_id, {
+          scheduled_date: payload.scheduled_date,
+          start_time: payload.start_time,
+        });
+        include_scheduled_date(store, original_date);
+        include_scheduled_date(store, payload.scheduled_date);
+        clear_schedule_edit_mode(store, schedule_form);
+        await refresh_health({ refresh_calendar: true });
+        set_schedule_message('Scheduled workout updated.');
+      } else {
+        await fitness_api.schedule_workout(payload);
+        include_scheduled_date(store, payload.scheduled_date);
+        await refresh_health({ refresh_calendar: true });
+        set_schedule_message('Workout scheduled.');
+      }
     } catch (error) {
       set_schedule_message(error.message);
     }

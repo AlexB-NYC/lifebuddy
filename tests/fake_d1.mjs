@@ -1102,10 +1102,16 @@ class FakeStatement {
       return { success: true, meta: { last_row_id: id } };
     }
     if (normalized.startsWith('update fitness_scheduled_workouts set scheduled_date =')) {
-      const [scheduled_date, updated_at, user_id, scheduled_workout_id] = this.values;
+      const has_start_time = normalized.includes('start_time =');
+      const [scheduled_date, maybe_start_time, maybe_updated_at, maybe_user_id, maybe_scheduled_workout_id] = this.values;
+      const start_time = has_start_time ? maybe_start_time : null;
+      const updated_at = has_start_time ? maybe_updated_at : maybe_start_time;
+      const user_id = has_start_time ? maybe_user_id : maybe_updated_at;
+      const scheduled_workout_id = has_start_time ? maybe_scheduled_workout_id : maybe_user_id;
       const workout = this.db.fitness_scheduled_workouts.get(Number(scheduled_workout_id));
       if (workout && workout.user_id === user_id) {
         workout.scheduled_date = scheduled_date;
+        if (has_start_time) workout.start_time = start_time;
         workout.updated_at = updated_at;
       }
       return { success: true };

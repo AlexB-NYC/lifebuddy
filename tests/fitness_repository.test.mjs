@@ -22,6 +22,7 @@ import {
   normalize_exercise_config,
   schedule_fitness_workout,
   scheduled_workout_end_time,
+  update_scheduled_workout,
   update_fitness_workout,
   update_fitness_exercise,
   would_create_workout_cycle,
@@ -1225,6 +1226,81 @@ test('scheduled workouts format for calendar day payloads', async () => {
     'Bent-Over Row — 4 sets × 10 reps',
   ]);
   assert.equal(calendar_item.blocks.length, 2);
+});
+
+
+test('updating a scheduled workout changes date and start time only for the occurrence', async () => {
+  const db = new FakeD1();
+  const workout = await seed_workout(db);
+  const scheduled = await schedule_fitness_workout(db, 'test-user', {
+    workout_id: workout.id,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 60,
+  });
+
+  const updated = await update_scheduled_workout(db, 'test-user', scheduled.id, {
+    scheduled_date: '2026-06-22',
+    start_time: '10:30',
+  }, new Date('2026-06-02T00:00:00Z'));
+
+  assert.equal(updated.scheduled_date, '2026-06-22');
+  assert.equal(updated.start_time, '10:30');
+  assert.equal(updated.end_time, '11:30');
+  assert.equal(updated.duration_minutes, 60);
+  assert.equal(updated.workout_id, workout.id);
+  assert.equal(updated.workout_name, 'Push Pull');
+  assert.equal((await get_fitness_workout(db, 'test-user', workout.id)).name, 'Push Pull');
+
+  const listed = await list_scheduled_workouts(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-22',
+  });
+  assert.deepEqual(listed.map((item) => [item.scheduled_date, item.start_time, item.end_time]), [
+    ['2026-06-22', '10:30', '11:30'],
+  ]);
+
+  const days = await list_calendar_range(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-20',
+    end_date: '2026-06-22',
+  });
+  assert.equal(days.find((day) => day.date === '2026-06-20')?.workouts.length || 0, 0);
+  assert.equal(days.find((day) => day.date === '2026-06-22').workouts[0].start_time, '10:30');
+
+  const latest_sync = [...db.sync_changes.values()].at(-1);
+  assert.equal(latest_sync.entity_type, 'fitness_scheduled_workout');
+  assert.equal(latest_sync.operation, 'update');
+  assert.deepEqual(JSON.parse(latest_sync.scope_json).dates, ['2026-06-20', '2026-06-22']);
+});
+
+test('updating a scheduled workout validates payloads and rejects missing occurrences', async () => {
+  const db = new FakeD1();
+  const workout = await seed_workout(db);
+  const scheduled = await schedule_fitness_workout(db, 'test-user', {
+    workout_id: workout.id,
+    scheduled_date: '2026-06-20',
+    start_time: '07:00',
+    duration_minutes: 90,
+  });
+
+  await assert.rejects(
+    () => update_scheduled_workout(db, 'test-user', scheduled.id, { scheduled_date: '2026-02-31', start_time: '08:00' }),
+    /valid calendar date/,
+  );
+  await assert.rejects(
+    () => update_scheduled_workout(db, 'test-user', scheduled.id, { scheduled_date: '2026-06-21', start_time: '8:00' }),
+    /start_time must be HH:MM/,
+  );
+  await assert.rejects(
+    () => update_scheduled_workout(db, 'test-user', scheduled.id, { scheduled_date: '2026-06-21', start_time: '23:30' }),
+    /end before midnight/,
+  );
+  await assert.rejects(
+    () => update_scheduled_workout(db, 'test-user', 999, { scheduled_date: '2026-06-21', start_time: '08:00' }),
+    /Scheduled workout not found/,
+  );
 });
 
 test('deleting a scheduled workout removes only the scheduled occurrence', async () => {

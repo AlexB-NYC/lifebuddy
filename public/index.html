@@ -197,7 +197,10 @@
                   <label>Start <input id="fitness-schedule-time" name="start_time" type="time" required></label>
                 </div>
                 <label>Duration minutes <input id="fitness-schedule-duration" name="duration_minutes" type="number" min="1" max="1439" step="1" value="60" required></label>
-                <button class="btn-primary" type="submit">Save schedule</button>
+                <div class="app-form__actions">
+                  <button class="btn-primary" type="submit" id="fitness-schedule-submit">Save schedule</button>
+                  <button class="btn-subtle" type="button" id="fitness-schedule-cancel-edit" hidden>Cancel edit</button>
+                </div>
                 <p class="form-message" id="fitness-schedule-message" aria-live="polite"></p>
               </form>
               <div id="fitness-scheduled-list" class="fitness-scheduled-list"></div>
