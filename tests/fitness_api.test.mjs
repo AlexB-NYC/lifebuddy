@@ -192,15 +192,15 @@ test('fitness scheduled API moves a scheduled workout date without changing timi
   const scheduled = (await schedule_response.json()).data;
 
   const update_response = await updateScheduledWorkout({
-    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { scheduled_date: '2026-06-22' }, 'PATCH'),
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { scheduled_date: '2026-06-22', start_time: '09:15' }, 'PATCH'),
     env: env(db),
     params: { id: String(scheduled.id) },
   });
   const updated = (await update_response.json()).data;
   assert.equal(update_response.status, 200);
   assert.equal(updated.scheduled_date, '2026-06-22');
-  assert.equal(updated.start_time, '07:30');
-  assert.equal(updated.end_time, '08:45');
+  assert.equal(updated.start_time, '09:15');
+  assert.equal(updated.end_time, '10:30');
   assert.equal(updated.duration_minutes, 75);
   assert.equal(updated.notes, 'Keep easy');
   assert.equal(updated.workout_id, workout.id);
@@ -211,7 +211,7 @@ test('fitness scheduled API moves a scheduled workout date without changing timi
     env: env(db),
   })).json();
   assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.duration_minutes, item.workout_name]), [
-    ['2026-06-22', '07:30', '08:45', 75, 'Morning Run'],
+    ['2026-06-22', '09:15', '10:30', 75, 'Morning Run'],
   ]);
 
   const latest_sync = [...db.sync_changes.values()].at(-1);

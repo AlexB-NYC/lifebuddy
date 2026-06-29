@@ -1936,17 +1936,23 @@ export async function schedule_fitness_workout(db, user_id, input, now = new Dat
 export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input, now = new Date()) {
   const current = await get_scheduled_workout(db, user_id, scheduled_workout_id);
   if (!current) throw new Error('Scheduled workout not found.');
+
   const scheduled_date = validate_fitness_date(input?.scheduled_date, 'scheduled_date');
-  if (scheduled_date === current.scheduled_date) return current;
+  const start_time = validate_fitness_time(input?.start_time, 'start_time');
+  scheduled_workout_end_time(start_time, current.duration_minutes);
+
+  if (scheduled_date === current.scheduled_date && start_time === current.start_time) return current;
 
   const timestamp = now_iso(now);
   await db.prepare(`
     UPDATE fitness_scheduled_workouts
     SET scheduled_date = ?1,
-        updated_at = ?2
-    WHERE user_id = ?3 AND id = ?4
+        start_time = ?2,
+        updated_at = ?3
+    WHERE user_id = ?4 AND id = ?5
   `).bind(
     scheduled_date,
+    start_time,
     timestamp,
     user_id,
     Number(scheduled_workout_id),
