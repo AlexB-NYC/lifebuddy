@@ -56,9 +56,14 @@ async function bootstrap_payload(db, current_user_id, url, env = {}) {
   const finance_range = range_from_params(url, 'finance');
   const work_range = range_from_params(url, 'work', calendar_range);
   const today = to_local_date_string(new Date(), get_app_timezone(env));
-  const [journal_entries, calendar_days, accounts, entries, recurring, balances, overview, employers, work_templates, work_occurrences, cursor] = await Promise.all([
+  const [journal_entries, calendar_days, calendar_balances, accounts, entries, recurring, balances, overview, employers, work_templates, work_occurrences, cursor] = await Promise.all([
     list_journal_entries(db, { user_id: current_user_id }),
     list_calendar_range(db, {
+      user_id: current_user_id,
+      start_date: calendar_range.start,
+      end_date: calendar_range.end,
+    }),
+    projected_balances(db, {
       user_id: current_user_id,
       start_date: calendar_range.start,
       end_date: calendar_range.end,
@@ -93,12 +98,13 @@ async function bootstrap_payload(db, current_user_id, url, env = {}) {
   return {
     server_time: new Date().toISOString(),
     ...cursor,
-    cache_schema_version: 6,
+    cache_schema_version: 7,
     snapshots: {
       journal: journal_entries.filter((entry) => entry.status !== 'cancelled'),
       calendar: {
         range: calendar_range,
         days: calendar_days,
+        finance_balances: calendar_balances.balances || [],
       },
       finances: {
         range: {
