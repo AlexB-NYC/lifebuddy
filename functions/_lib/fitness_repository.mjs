@@ -1933,12 +1933,18 @@ export async function schedule_fitness_workout(db, user_id, input, now = new Dat
   return created;
 }
 
-export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input, now = new Date()) {
+export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input = {}, now = new Date()) {
   const current = await get_scheduled_workout(db, user_id, scheduled_workout_id);
   if (!current) throw new Error('Scheduled workout not found.');
 
-  const scheduled_date = validate_fitness_date(input?.scheduled_date, 'scheduled_date');
-  const start_time = validate_fitness_time(input?.start_time, 'start_time');
+  const has_scheduled_date = Object.prototype.hasOwnProperty.call(input || {}, 'scheduled_date');
+  const has_start_time = Object.prototype.hasOwnProperty.call(input || {}, 'start_time');
+  const scheduled_date = has_scheduled_date
+    ? validate_fitness_date(input.scheduled_date, 'scheduled_date')
+    : current.scheduled_date;
+  const start_time = has_start_time
+    ? validate_fitness_time(input.start_time, 'start_time')
+    : current.start_time;
   scheduled_workout_end_time(start_time, current.duration_minutes);
 
   if (scheduled_date === current.scheduled_date && start_time === current.start_time) return current;
