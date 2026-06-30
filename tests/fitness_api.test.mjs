@@ -192,15 +192,15 @@ test('fitness scheduled API moves a scheduled workout date without changing timi
   const scheduled = (await schedule_response.json()).data;
 
   const update_response = await updateScheduledWorkout({
-    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { scheduled_date: '2026-06-22', start_time: '09:15' }, 'PATCH'),
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { scheduled_date: '2026-06-22' }, 'PATCH'),
     env: env(db),
     params: { id: String(scheduled.id) },
   });
   const updated = (await update_response.json()).data;
   assert.equal(update_response.status, 200);
   assert.equal(updated.scheduled_date, '2026-06-22');
-  assert.equal(updated.start_time, '09:15');
-  assert.equal(updated.end_time, '10:30');
+  assert.equal(updated.start_time, '07:30');
+  assert.equal(updated.end_time, '08:45');
   assert.equal(updated.duration_minutes, 75);
   assert.equal(updated.notes, 'Keep easy');
   assert.equal(updated.workout_id, workout.id);
@@ -211,13 +211,78 @@ test('fitness scheduled API moves a scheduled workout date without changing timi
     env: env(db),
   })).json();
   assert.deepEqual(scheduled_body.data.map((item) => [item.scheduled_date, item.start_time, item.end_time, item.duration_minutes, item.workout_name]), [
-    ['2026-06-22', '09:15', '10:30', 75, 'Morning Run'],
+    ['2026-06-22', '07:30', '08:45', 75, 'Morning Run'],
   ]);
 
   const latest_sync = [...db.sync_changes.values()].at(-1);
   assert.equal(latest_sync.entity_type, 'fitness_scheduled_workout');
   assert.equal(latest_sync.operation, 'update');
   assert.deepEqual(JSON.parse(latest_sync.scope_json).dates, ['2026-06-20', '2026-06-22']);
+});
+
+
+test('fitness scheduled API updates only scheduled workout time and rejects explicitly empty start time', async () => {
+  const db = new FakeD1();
+  const exercise_response = await createExercise({ request: request('/api/fitness/exercises', { name: 'Road Run', show_duration: true }), env: env(db) });
+  const exercise = (await exercise_response.json()).data;
+  const workout_response = await createWorkout({
+    request: request('/api/fitness/workouts', {
+      name: 'Evening Run',
+      blocks: [{ block_type: 'single', items: [{ exercise_id: exercise.id, duration_seconds: 1800 }] }],
+    }),
+    env: env(db),
+  });
+  const workout = (await workout_response.json()).data;
+  const schedule_response = await scheduleWorkout({
+    request: request('/api/fitness/scheduled-workouts', {
+      workout_id: workout.id,
+      scheduled_date: '2026-06-23',
+      start_time: '18:00',
+      duration_minutes: 45,
+      notes: 'Tempo',
+    }),
+    env: env(db),
+  });
+  const scheduled = (await schedule_response.json()).data;
+
+  const sync_count_after_create = db.sync_changes.size;
+  const no_op_response = await updateScheduledWorkout({
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { scheduled_date: '2026-06-23' }, 'PATCH'),
+    env: env(db),
+    params: { id: String(scheduled.id) },
+  });
+  const no_op = (await no_op_response.json()).data;
+  assert.equal(no_op_response.status, 200);
+  assert.equal(no_op.scheduled_date, '2026-06-23');
+  assert.equal(no_op.start_time, '18:00');
+  assert.equal(db.sync_changes.size, sync_count_after_create);
+
+  const empty_time_response = await updateScheduledWorkout({
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { start_time: '' }, 'PATCH'),
+    env: env(db),
+    params: { id: String(scheduled.id) },
+  });
+  assert.equal(empty_time_response.status, 400);
+
+  const update_response = await updateScheduledWorkout({
+    request: request(`/api/fitness/scheduled-workouts/${scheduled.id}`, { start_time: '19:15' }, 'PATCH'),
+    env: env(db),
+    params: { id: String(scheduled.id) },
+  });
+  const updated = (await update_response.json()).data;
+  assert.equal(update_response.status, 200);
+  assert.equal(updated.scheduled_date, '2026-06-23');
+  assert.equal(updated.start_time, '19:15');
+  assert.equal(updated.end_time, '20:00');
+  assert.equal(updated.duration_minutes, 45);
+  assert.equal(updated.notes, 'Tempo');
+  assert.equal(updated.workout_id, workout.id);
+  assert.equal(updated.workout_name, 'Evening Run');
+
+  const latest_sync = [...db.sync_changes.values()].at(-1);
+  assert.equal(latest_sync.entity_type, 'fitness_scheduled_workout');
+  assert.equal(latest_sync.operation, 'update');
+  assert.deepEqual(JSON.parse(latest_sync.scope_json).dates, ['2026-06-23']);
 });
 
 test('fitness scheduled API deletes only the scheduled workout instance', async () => {
