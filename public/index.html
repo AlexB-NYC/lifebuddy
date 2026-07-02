@@ -520,6 +520,12 @@
               <form id="finance-account-form" class="finance-form" novalidate>
                 <div class="app-form__row">
                   <label>Name <input name="name" required maxlength="120" placeholder="Checking"></label>
+                  <label>Type
+                    <select name="bank_account_type">
+                      <option value="checking">Checking</option>
+                      <option value="savings">Savings</option>
+                    </select>
+                  </label>
                   <label>Initial balance <input name="initial_balance" inputmode="decimal" placeholder="$0.00"></label>
                 </div>
                 <div class="app-form__row">
@@ -804,6 +810,9 @@
                 <select name="entry_kind">
                   <option value="expense">Expense</option>
                   <option value="income">Income</option>
+                  <option value="transfer">Checking/Savings Transfer</option>
+                  <option value="savings_deposit">Savings Deposit</option>
+                  <option value="savings_withdrawal">Savings Withdrawal</option>
                   <option value="loan">Loan</option>
                 </select>
               </label>
@@ -820,6 +829,10 @@
             <div class="app-form__row">
               <label>Date <input type="date" name="entry_date" required></label>
               <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
+            </div>
+            <div class="app-form__row" data-finance-transfer-field hidden>
+              <label>From <select name="source_account_id" id="finance-transfer-source" disabled></select></label>
+              <label>To <select name="destination_account_id" id="finance-transfer-destination" disabled></select></label>
             </div>
             <label class="app-toggle finance-checkbox" id="finance-repeat-control"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
             <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>

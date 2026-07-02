@@ -3,7 +3,7 @@ import { record_sync_change } from './sync_repository.mjs';
 import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 
 const ACCOUNT_FIELDS = `
-  id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
+  id, user_id, name, account_type, bank_account_type, currency, initial_balance_cents, is_bank_account,
   is_default_bank_account, is_system, is_archived, created_at, updated_at
 `;
 
@@ -20,6 +20,7 @@ const TEMPLATE_FIELDS = `
 `;
 
 const ACCOUNT_TYPES = new Set(['asset', 'liability', 'equity', 'income', 'expense']);
+const BANK_ACCOUNT_TYPES = new Set(['checking', 'savings']);
 const FREQUENCIES = new Set(['daily', 'weekly', 'biweekly', 'monthly', 'yearly']);
 const ENTRY_KINDS = new Set(['expense', 'income']);
 const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
@@ -144,6 +145,7 @@ function normalize_account(row) {
   return {
     ...row,
     user_id: row.user_id || 'default',
+    bank_account_type: BANK_ACCOUNT_TYPES.has(row.bank_account_type) ? row.bank_account_type : 'checking',
     initial_balance_cents: normalize_int(row.initial_balance_cents),
     is_bank_account: Number(row.is_bank_account || 0) ? 1 : 0,
     is_default_bank_account: Number(row.is_default_bank_account || 0) ? 1 : 0,
@@ -276,15 +278,16 @@ export async function get_finance_account(db, user_id, account_id) {
 async function insert_account(db, account) {
   await db.prepare(`
     INSERT OR IGNORE INTO finance_accounts (
-      id, user_id, name, account_type, currency, initial_balance_cents, is_bank_account,
+      id, user_id, name, account_type, bank_account_type, currency, initial_balance_cents, is_bank_account,
       is_default_bank_account, is_system, is_archived, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
   `).bind(
     account.id,
     account.user_id,
     account.name,
     account.account_type,
+    account.bank_account_type || 'checking',
     account.currency || 'USD',
     account.initial_balance_cents || 0,
     account.is_bank_account ? 1 : 0,
@@ -303,36 +306,42 @@ async function ensure_non_bank_system_accounts(db, user_id = 'default', now = ne
       id: system_account_id(user_id, 'uncategorized-expense'),
       name: 'Uncategorized Expense',
       account_type: 'expense',
+      bank_account_type: 'checking',
       is_system: 1,
     },
     {
       id: system_account_id(user_id, 'uncategorized-income'),
       name: 'Uncategorized Income',
       account_type: 'income',
+      bank_account_type: 'checking',
       is_system: 1,
     },
     {
       id: system_account_id(user_id, 'opening-balances-equity'),
       name: 'Opening Balances Equity',
       account_type: 'equity',
+      bank_account_type: 'checking',
       is_system: 1,
     },
     {
       id: system_account_id(user_id, 'reconciliation-adjustments'),
       name: 'Reconciliation Adjustments',
       account_type: 'equity',
+      bank_account_type: 'checking',
       is_system: 1,
     },
     {
       id: system_account_id(user_id, 'loans-payable'),
       name: 'Loans Payable',
       account_type: 'liability',
+      bank_account_type: 'checking',
       is_system: 1,
     },
     {
       id: system_account_id(user_id, 'loan-fees-interest'),
       name: 'Loan Fees & Interest',
       account_type: 'expense',
+      bank_account_type: 'checking',
       is_system: 1,
     },
   ];
@@ -420,6 +429,7 @@ export async function normalize_default_bank_account(db, user_id = 'default', no
       user_id,
       name: 'Default Checking',
       account_type: 'asset',
+      bank_account_type: 'checking',
       currency: 'USD',
       initial_balance_cents: 0,
       is_bank_account: 1,
@@ -505,8 +515,10 @@ export async function create_finance_account(db, user_id, input, now = new Date(
   await ensure_non_bank_system_accounts(db, user_id, now);
   const name = clean_text(input.name);
   if (!name) throw new Error('Account name is required.');
-  const account_type = clean_text(input.account_type || 'asset');
+  const requested_bank_type = clean_text(input.bank_account_type || input.account_kind || input.account_category || (['checking', 'savings'].includes(input.account_type) ? input.account_type : null));
+  const account_type = clean_text(['checking', 'savings'].includes(input.account_type) ? 'asset' : input.account_type || 'asset');
   if (!ACCOUNT_TYPES.has(account_type)) throw new Error('Unknown account type.');
+  const bank_account_type = BANK_ACCOUNT_TYPES.has(requested_bank_type) ? requested_bank_type : 'checking';
 
   const timestamp = now_iso(now);
   const account = {
@@ -514,6 +526,7 @@ export async function create_finance_account(db, user_id, input, now = new Date(
     user_id,
     name,
     account_type,
+    bank_account_type,
     currency: clean_text(input.currency) || 'USD',
     initial_balance_cents: input.initial_balance_cents ?? parse_balance_to_cents(input.initial_balance),
     is_bank_account: input.is_bank_account || account_type === 'asset' ? 1 : 0,
@@ -747,6 +760,97 @@ export async function create_simple_finance_entry(db, {
   }, now);
 }
 
+function require_transfer_bank_account(account, label) {
+  if (!account || !account.is_bank_account || account.is_archived) throw new Error(`${label} must be an active bank account.`);
+  if (!BANK_ACCOUNT_TYPES.has(account.bank_account_type || 'checking')) throw new Error(`${label} must be checking or savings.`);
+  return account;
+}
+
+export async function create_finance_transfer(db, {
+  user_id,
+  amount_cents,
+  amount,
+  entry_date,
+  date,
+  source_account_id,
+  destination_account_id,
+  description = 'Transfer',
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
+  if (parsed_amount <= 0) throw new Error('Amount must be positive.');
+  if (!source_account_id || !destination_account_id) throw new Error('Source and destination accounts are required.');
+  if (source_account_id === destination_account_id) throw new Error('Source and destination accounts must be different.');
+  await ensure_finance_system_accounts(db, user_id, now);
+  const source_account = require_transfer_bank_account(await get_finance_account(db, user_id, source_account_id), 'Source account');
+  const destination_account = require_transfer_bank_account(await get_finance_account(db, user_id, destination_account_id), 'Destination account');
+  const resolved_description = clean_text(description)
+    || `Transfer from ${source_account.name} to ${destination_account.name}`;
+  return create_journal_entry(db, {
+    user_id,
+    entry_date: entry_date || date,
+    description: resolved_description,
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines: [
+      { account_id: destination_account.id, debit_cents: parsed_amount, credit_cents: 0, memo: 'Transfer in' },
+      { account_id: source_account.id, debit_cents: 0, credit_cents: parsed_amount, memo: 'Transfer out' },
+    ],
+  }, now);
+}
+
+export async function create_external_savings_entry(db, {
+  user_id,
+  direction,
+  amount_cents,
+  amount,
+  entry_date,
+  date,
+  savings_account_id,
+  bank_account_id,
+  description,
+  source = 'web',
+  raw_input = null,
+  tags,
+  tag_names,
+}, now = new Date()) {
+  const parsed_amount = amount_cents ?? parse_money_to_cents(amount);
+  if (parsed_amount <= 0) throw new Error('Amount must be positive.');
+  const normalized_direction = clean_text(direction);
+  if (!['deposit', 'withdrawal'].includes(normalized_direction)) throw new Error('Savings direction must be deposit or withdrawal.');
+  await ensure_finance_system_accounts(db, user_id, now);
+  const savings = require_transfer_bank_account(await get_finance_account(db, user_id, savings_account_id || bank_account_id), 'Savings account');
+  if (savings.bank_account_type !== 'savings') throw new Error('Savings account must be a savings account.');
+  const entry_kind = normalized_direction === 'deposit' ? 'income' : 'expense';
+  const offset = await get_system_offset_account(db, user_id, entry_kind);
+  const resolved_description = clean_text(description)
+    || (normalized_direction === 'deposit' ? `Savings deposit to ${savings.name}` : `Savings withdrawal from ${savings.name}`);
+  const lines = normalized_direction === 'deposit'
+    ? [
+      { account_id: savings.id, debit_cents: parsed_amount, credit_cents: 0 },
+      { account_id: offset.id, debit_cents: 0, credit_cents: parsed_amount },
+    ]
+    : [
+      { account_id: offset.id, debit_cents: parsed_amount, credit_cents: 0 },
+      { account_id: savings.id, debit_cents: 0, credit_cents: parsed_amount },
+    ];
+  return create_journal_entry(db, {
+    user_id,
+    entry_date: entry_date || date,
+    description: resolved_description,
+    source,
+    raw_input,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(tag_names !== undefined ? { tag_names } : {}),
+    lines,
+  }, now);
+}
+
 export async function create_reconciliation_entry(db, {
   user_id,
   amount_cents,
@@ -779,6 +883,7 @@ export async function create_reconciliation_entry(db, {
     account_type: 'equity',
     currency: bank.currency || 'USD',
     initial_balance_cents: 0,
+    bank_account_type: 'checking',
     is_bank_account: 0,
     is_default_bank_account: 0,
     is_system: 1,
@@ -1006,13 +1111,20 @@ export async function get_journal_entry(db, user_id, entry_id) {
 
 function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
   const normalized_lines = lines.map((line) => normalize_line(line, account_map.get(line.account_id)));
-  const bank_line = normalized_lines.find((line) => line.account?.is_bank_account);
+  const bank_lines = normalized_lines.filter((line) => line.account?.is_bank_account);
+  const bank_line = bank_lines[0];
   let entry_kind = 'journal';
   let amount_cents = normalized_lines.reduce((sum, line) => sum + line.debit_cents, 0);
-  if (bank_line) {
+  if (bank_lines.length >= 2 && bank_lines.some((line) => line.debit_cents > 0) && bank_lines.some((line) => line.credit_cents > 0)) {
+    entry_kind = 'transfer';
+    amount_cents = Math.max(...bank_lines.map((line) => line.debit_cents || line.credit_cents));
+  } else if (bank_line) {
     if (entry.description === 'Reconciliation') {
       entry_kind = 'reconciliation';
       amount_cents = bank_line.debit_cents - bank_line.credit_cents;
+    } else if (bank_line.account?.bank_account_type === 'savings') {
+      entry_kind = bank_line.debit_cents > 0 ? 'savings_deposit' : 'savings_withdrawal';
+      amount_cents = bank_line.credit_cents || bank_line.debit_cents;
     } else {
       entry_kind = bank_line.credit_cents > 0 ? 'expense' : 'income';
       amount_cents = bank_line.credit_cents || bank_line.debit_cents;
@@ -1682,6 +1794,7 @@ function summarize_finance_entry_for_day(entry = {}, account_map = new Map(), { 
     description: entry.description,
     account_id: visible_lines.length === 1 ? visible_lines[0].account_id : null,
     account_name: visible_lines.length === 1 ? first_account?.name || null : 'Multiple accounts',
+    account_type: visible_lines.length === 1 ? first_account?.bank_account_type || 'checking' : 'multiple',
     amount_cents,
     amount: format_cents_usd(amount_cents),
     date: entry.entry_date,
@@ -1756,6 +1869,7 @@ export async function finance_day_detail(db, {
       id: account.id,
       name: account.name,
       type: account.account_type,
+      bank_account_type: account.bank_account_type || 'checking',
       currency: account.currency || 'USD',
       is_default: Number(account.is_default_bank_account || 0) === 1,
       is_system: Number(account.is_system || 0) === 1,
@@ -1769,6 +1883,12 @@ export async function finance_day_detail(db, {
   });
 
   const projected_total_balance_cents = account_summaries.reduce((sum, account) => sum + account.projected_balance_cents, 0);
+  const checking_projected_balance_cents = account_summaries
+    .filter((account) => account.bank_account_type === 'checking')
+    .reduce((sum, account) => sum + account.projected_balance_cents, 0);
+  const savings_projected_balance_cents = account_summaries
+    .filter((account) => account.bank_account_type === 'savings')
+    .reduce((sum, account) => sum + account.projected_balance_cents, 0);
   const actual_total_balance_cents = account_summaries.reduce((sum, account) => sum + account.actual_balance_cents, 0);
   const day_delta_cents = account_summaries.reduce((sum, account) => sum + account.day_delta_cents, 0);
   const posted_day_delta_cents = day_entries
@@ -1796,6 +1916,10 @@ export async function finance_day_detail(db, {
     has_meaningful_balance,
     projected_total_balance_cents,
     projected_total_balance: format_cents_usd(projected_total_balance_cents),
+    checking_projected_balance_cents,
+    checking_projected_balance: format_cents_usd(checking_projected_balance_cents),
+    savings_projected_balance_cents,
+    savings_projected_balance: format_cents_usd(savings_projected_balance_cents),
     actual_total_balance_cents,
     actual_total_balance: format_cents_usd(actual_total_balance_cents),
     day_delta_cents,
@@ -1855,6 +1979,12 @@ function balance_row({ date, balance_cents, has_accounts, has_meaningful_balance
   };
 }
 
+function balance_cents_for_type(accounts, balances_by_account, bank_account_type) {
+  return accounts
+    .filter((account) => (account.bank_account_type || 'checking') === bank_account_type)
+    .reduce((sum, account) => sum + normalize_int(balances_by_account.get(account.id)), 0);
+}
+
 export async function finance_balance_series(db, { user_id, start_date, end_date, account_id = null }) {
   require_range(start_date, end_date);
   await ensure_finance_system_accounts(db, user_id);
@@ -1898,6 +2028,8 @@ export async function finance_balance_series(db, { user_id, start_date, end_date
       }
     }
     const total = selected_accounts.reduce((sum, account) => sum + normalize_int(balances_by_account.get(account.id)), 0);
+    const checking_balance_cents = balance_cents_for_type(selected_accounts, balances_by_account, 'checking');
+    const savings_balance_cents = balance_cents_for_type(selected_accounts, balances_by_account, 'savings');
     const has_meaningful_balance = selected_accounts.some((account) => (
       normalize_int(balances_by_account.get(account.id)) !== 0
       || normalize_int(account.initial_balance_cents) !== 0
@@ -1905,7 +2037,13 @@ export async function finance_balance_series(db, { user_id, start_date, end_date
     const has_accounts = selected_accounts.some((account) => (
       !account.is_system || normalize_int(balances_by_account.get(account.id)) !== 0 || normalize_int(account.initial_balance_cents) !== 0
     ));
-    rows.push(balance_row({ date, balance_cents: total, has_accounts, has_meaningful_balance }));
+    rows.push({
+      ...balance_row({ date, balance_cents: total, has_accounts, has_meaningful_balance }),
+      checking_balance_cents,
+      checking_balance: format_cents_usd(checking_balance_cents),
+      savings_balance_cents,
+      savings_balance: format_cents_usd(savings_balance_cents),
+    });
   }
 
   const account_summaries = selected_accounts.map((account) => {
@@ -1914,6 +2052,7 @@ export async function finance_balance_series(db, { user_id, start_date, end_date
       id: account.id,
       name: account.name,
       type: account.account_type,
+      bank_account_type: account.bank_account_type || 'checking',
       currency: account.currency || 'USD',
       is_default: Number(account.is_default_bank_account || 0) === 1,
       is_system: Number(account.is_system || 0) === 1,

@@ -562,6 +562,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__location { flex: 1 1 auto; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .day-card-finance-balance { flex: 0 0 auto; margin-left: auto; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.day-card-finance-balance--savings { position: absolute; left: 50%; transform: translateX(-50%); margin-left: 0; color: #86efac; text-align: center; }
 .calendar-line { display: block; color: var(--calendar-day-foreground, rgba(243, 247, 253, .9)); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--draggable { cursor: grab; touch-action: manipulation; }
 .calendar-line--draggable.calendar-line--is-dragging { cursor: grabbing; opacity: .68; }
@@ -854,6 +855,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-balance-chart__svg { display: block; width: 100%; height: 8rem; }
 .finance-balance-chart__grid { stroke: rgba(202, 216, 237, .18); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .finance-balance-chart__line { fill: none; stroke: var(--color-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.finance-balance-chart__line--savings { stroke: #86efac; }
 .finance-balance-chart__point { fill: var(--color-accent-2); stroke: rgba(4, 12, 24, .9); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .finance-balance-chart__label { fill: var(--color-muted); font-size: .62rem; }
 .finance-balance-chart__label--end { text-anchor: end; }
@@ -875,6 +877,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-amount { font-weight: 800; }
 .finance-amount--debit { color: var(--color-accent-2) !important; }
 .finance-amount--credit { color: #86efac !important; }
+.finance-amount--neutral { color: var(--color-muted) !important; }
 .finance-pill { border: 1px solid rgba(76, 201, 240, .35); border-radius: 999px; color: var(--color-accent) !important; padding: .13rem .48rem; font-size: .72rem !important; font-weight: 800; text-transform: uppercase; }
 .finance-repeat-fields { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .finance-monthly-days { display: grid; gap: .55rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .32); padding: var(--space-2); }
