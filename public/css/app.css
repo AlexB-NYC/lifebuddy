@@ -562,7 +562,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-day__location { grid-column: 2 / 3; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
 .day-card-finance-balance { grid-column: 3 / 4; justify-self: end; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.day-card-finance-balance--savings { grid-column: 2 / 3; justify-self: center; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #86efac; text-align: center; }
+.day-card-finance-balance--savings { grid-column: 2 / 3; justify-self: right; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #86efac; text-align: center; }
 .calendar-line { display: block; color: var(--calendar-day-foreground, rgba(243, 247, 253, .9)); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--draggable { cursor: grab; touch-action: manipulation; }
 .calendar-line--draggable.calendar-line--is-dragging { cursor: grabbing; opacity: .68; }
