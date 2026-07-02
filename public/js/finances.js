@@ -9,6 +9,8 @@ const FREQUENCY_LABELS = {
   monthly: 'Monthly',
   yearly: 'Yearly',
 };
+const FINANCE_ENTRY_SORT_KEY = 'lifebuddy.finance.entriesSort';
+const FINANCE_ENTRY_SORT_DIRECTIONS = new Set(['desc', 'asc']);
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -216,6 +218,70 @@ function savings_accounts(store) {
   return bank_accounts(store).filter((account) => account.bank_account_type === 'savings');
 }
 
+function first_bank_account_by_type(store, account_type) {
+  const accounts = bank_accounts(store);
+  return accounts.find((account) => account.is_default_bank_account && (account.bank_account_type || 'checking') === account_type)
+    || accounts.find((account) => (account.bank_account_type || 'checking') === account_type)
+    || null;
+}
+
+export function transfer_default_account_ids(accounts = []) {
+  const store = { accounts };
+  return {
+    source_account_id: first_bank_account_by_type(store, 'checking')?.id || '',
+    destination_account_id: first_bank_account_by_type(store, 'savings')?.id || '',
+  };
+}
+
+export function build_transfer_description(source_account, destination_account) {
+  const source = source_account?.name || '';
+  const destination = destination_account?.name || '';
+  if (!source || !destination) return '';
+  return `${source} xfer to ${destination}`;
+}
+
+function account_for_select_value(store, select_id) {
+  const value = document.getElementById(select_id)?.value || '';
+  return bank_accounts(store).find((account) => account.id === value) || null;
+}
+
+function normalized_entry_sort_direction(value) {
+  return FINANCE_ENTRY_SORT_DIRECTIONS.has(value) ? value : 'desc';
+}
+
+function read_entry_sort_direction() {
+  try {
+    return normalized_entry_sort_direction(window.localStorage?.getItem(FINANCE_ENTRY_SORT_KEY));
+  } catch {
+    return 'desc';
+  }
+}
+
+function write_entry_sort_direction(value) {
+  try {
+    window.localStorage?.setItem(FINANCE_ENTRY_SORT_KEY, normalized_entry_sort_direction(value));
+  } catch {
+    // Ignore storage failures; the in-memory selection still applies.
+  }
+}
+
+function entry_sort_key(entry = {}) {
+  return String(entry.updated_at || entry.created_at || entry.id || '');
+}
+
+export function sort_finance_entries(entries = [], direction = 'desc') {
+  const multiplier = normalized_entry_sort_direction(direction) === 'asc' ? 1 : -1;
+  return [...entries].map((entry, index) => ({ entry, index })).sort((left, right) => {
+    const left_date = String(left.entry.entry_date || '');
+    const right_date = String(right.entry.entry_date || '');
+    const date_order = left_date.localeCompare(right_date);
+    if (date_order) return date_order * multiplier;
+    const secondary_order = entry_sort_key(left.entry).localeCompare(entry_sort_key(right.entry));
+    if (secondary_order) return secondary_order * multiplier;
+    return left.index - right.index;
+  }).map((row) => row.entry);
+}
+
 function set_default_ranges(store) {
   const range = normalize_finance_range();
   store.start_date = range.start_date;
@@ -251,6 +317,7 @@ export function create_finance_store() {
     editing_recurring_id: null,
     start_date: null,
     end_date: null,
+    entry_sort_direction: read_entry_sort_direction(),
   };
   set_default_ranges(store);
   return store;
@@ -351,6 +418,7 @@ function render_account_selects(store) {
     )).join('');
     transfer_select.value = transfer_current || transfer_select.options[0]?.value || '';
   });
+  apply_transfer_defaults(store);
 }
 
 function render_default_balance(store) {
@@ -559,7 +627,7 @@ function render_journal(store) {
     return;
   }
   list.innerHTML = '';
-  store.entries.forEach((entry) => {
+  sort_finance_entries(store.entries, store.entry_sort_direction).forEach((entry) => {
     const row = document.createElement('article');
     row.className = `finance-row finance-row--${entry.entry_kind || 'journal'} ${entry.is_recurring ? 'finance-row--recurring' : ''}`;
     row.innerHTML = `
@@ -670,6 +738,8 @@ export function render_finances(store) {
   if (end && !end.value) end.value = store.end_date || '';
   const refresh = document.getElementById('finance-refresh');
   if (refresh) refresh.disabled = !!store.is_loading;
+  const sort_select = document.getElementById('finance-entry-sort');
+  if (sort_select) sort_select.value = normalized_entry_sort_direction(store.entry_sort_direction);
 
   render_account_list(store);
   render_account_selects(store);
@@ -798,7 +868,44 @@ function sync_finance_entry_kind_fields() {
       if (savings.length) form.querySelector('[name="bank_account_id"]').value = savings[0].id;
     }
   }
+  if (is_transfer) {
+    apply_transfer_defaults({ accounts: window.lifebuddyFinanceAccounts || [] });
+    sync_transfer_description({ accounts: window.lifebuddyFinanceAccounts || [] });
+  } else if (description_input && description_input.value && description_input.value === form.dataset.lastAutoTransferDescription) {
+    description_input.value = '';
+    form.dataset.lastAutoTransferDescription = '';
+  }
   sync_repeat_fields();
+}
+
+function apply_transfer_defaults(store) {
+  const form = document.getElementById('finance-entry-form');
+  const source_select = document.getElementById('finance-transfer-source');
+  const destination_select = document.getElementById('finance-transfer-destination');
+  if (!form || !source_select || !destination_select) return;
+  const defaults = transfer_default_account_ids(store.accounts || []);
+  if (defaults.source_account_id && (!source_select.value || source_select.value === destination_select.value)) {
+    source_select.value = defaults.source_account_id;
+  }
+  if (defaults.destination_account_id && (!destination_select.value || destination_select.value === source_select.value)) {
+    destination_select.value = defaults.destination_account_id;
+  }
+}
+
+function sync_transfer_description(store) {
+  const form = document.getElementById('finance-entry-form');
+  const description_input = form?.querySelector('[name="description"]');
+  if (!form || !description_input) return;
+  if (form.querySelector('[name="entry_kind"]')?.value !== 'transfer') return;
+  const next_description = build_transfer_description(
+    account_for_select_value(store, 'finance-transfer-source'),
+    account_for_select_value(store, 'finance-transfer-destination'),
+  );
+  const previous_auto = form.dataset.lastAutoTransferDescription || '';
+  if (next_description && (!description_input.value || description_input.value === previous_auto)) {
+    description_input.value = next_description;
+    form.dataset.lastAutoTransferDescription = next_description;
+  }
 }
 
 function prepare_entry_form() {
@@ -824,6 +931,9 @@ export function wire_finance_controls(store, refresh) {
   const repeat_toggle = document.getElementById('finance-repeat-toggle');
   const frequency_select = entry_form?.querySelector('[name="frequency"]');
   const entry_kind_select = entry_form?.querySelector('[name="entry_kind"]');
+  const entry_sort_select = document.getElementById('finance-entry-sort');
+  const transfer_source_select = document.getElementById('finance-transfer-source');
+  const transfer_destination_select = document.getElementById('finance-transfer-destination');
   const start_date_input = entry_form?.querySelector('[name="start_date"]');
   const entry_date_input = entry_form?.querySelector('[name="entry_date"]');
   const amount_input = entry_form?.querySelector('[name="amount"]');
@@ -845,6 +955,14 @@ export function wire_finance_controls(store, refresh) {
   render_monthly_day_picker();
   repeat_toggle?.addEventListener('change', sync_repeat_fields);
   entry_kind_select?.addEventListener('change', sync_finance_entry_kind_fields);
+  [transfer_source_select, transfer_destination_select].forEach((select) => {
+    select?.addEventListener('change', () => sync_transfer_description(store));
+  });
+  entry_sort_select?.addEventListener('change', () => {
+    store.entry_sort_direction = normalized_entry_sort_direction(entry_sort_select.value);
+    write_entry_sort_direction(store.entry_sort_direction);
+    render_finances(store);
+  });
   frequency_select?.addEventListener('change', () => sync_repeat_fields({ force_monthly_default: frequency_select.value === 'monthly' }));
   start_date_input?.addEventListener('change', () => {
     if (entry_form?.dataset.monthlyDaysTouched !== 'true') sync_repeat_fields({ force_monthly_default: true });
@@ -919,13 +1037,18 @@ export function wire_finance_controls(store, refresh) {
           tags: common.tags,
         });
       } else if (common.entry_kind === 'transfer') {
+        const source_account_id = clean_form_value(entry_form, 'source_account_id');
+        const destination_account_id = clean_form_value(entry_form, 'destination_account_id');
+        if (!source_account_id || !destination_account_id || source_account_id === destination_account_id) {
+          throw new Error('Choose two different accounts for a transfer.');
+        }
         await finance_api.entries.create({
           entry_kind: 'transfer',
           amount: common.amount,
           description: common.description || 'Transfer',
           entry_date: clean_form_value(entry_form, 'entry_date'),
-          source_account_id: clean_form_value(entry_form, 'source_account_id'),
-          destination_account_id: clean_form_value(entry_form, 'destination_account_id'),
+          source_account_id,
+          destination_account_id,
           tags: common.tags,
         });
       } else if (common.entry_kind === 'savings_deposit' || common.entry_kind === 'savings_withdrawal') {

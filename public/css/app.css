@@ -848,6 +848,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-card--wide { grid-column: 1 / -1; }
 .finance-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .finance-card__head h4 { margin: 0; font-size: .98rem; }
+.finance-sort-control { display: inline-flex; align-items: center; gap: .45rem; color: var(--color-muted); font-size: .84rem; }
+.finance-sort-control select { min-width: 8.5rem; }
 .finance-card__meta, .finance-empty { color: var(--color-muted); font-size: .86rem; }
 .finance-overview-card { gap: var(--space-2); }
 .finance-overview-balance { display: grid; gap: .28rem; min-width: min(100%, 18rem); color: var(--color-text); font-size: 1rem; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
