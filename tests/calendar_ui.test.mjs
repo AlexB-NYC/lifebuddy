@@ -391,12 +391,13 @@ test('render_day_finance shows summary, accounts, and posted and scheduled entri
       has_meaningful_balance: true,
       projected_total_balance_cents: 31500,
       projected_total_balance: '$315.00',
+      savings_projected_balance_cents: 22550,
       day_delta_cents: 1500,
       money_in_cents: 2500,
       money_out_cents: 1000,
       accounts: [
         { id: 'checking', name: 'Checking', projected_balance_cents: 9000, projected_balance: '$90.00', day_delta_cents: -1000 },
-        { id: 'savings', name: 'Savings', projected_balance_cents: 22500, projected_balance: '$225.00', day_delta_cents: 2500 },
+        { id: 'savings', name: 'Savings', bank_account_type: 'savings', projected_balance_cents: 22550, projected_balance: '$225.50', day_delta_cents: 2500 },
       ],
       entries: [
         { id: 'posted', kind: 'posted', description: 'Lunch', account_name: 'Checking', amount_cents: -1000 },
@@ -407,6 +408,8 @@ test('render_day_finance shows summary, accounts, and posted and scheduled entri
     const text = text_content(body);
     assert.match(text, /Projected balance/);
     assert.match(text, /\$315\.00/);
+    assert.match(text, /Savings: \+\$226/);
+    assert.doesNotMatch(text, /Savings: \+\$225\.50/);
     assert.match(text, /Scheduled net/);
     assert.match(text, /Scheduled in/);
     assert.match(text, /Scheduled out/);
