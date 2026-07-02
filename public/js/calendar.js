@@ -881,7 +881,7 @@ function apply_day_data(container, store) {
     const top = cell.querySelector('.calendar-day__top');
     const body = cell.querySelector('.calendar-day__body');
     top.querySelector('.calendar-day__location')?.remove();
-    top.querySelector('.day-card-finance-balance')?.remove();
+    top.querySelectorAll('.day-card-finance-balance').forEach((node) => node.remove());
     cell.querySelector('.calendar-day__finance')?.remove();
     body.innerHTML = '';
     const cell_location = calendar_card_location(data, store.settings);
@@ -905,9 +905,15 @@ function apply_day_data(container, store) {
     }
 
     if (balance) {
+      if (Number(balance.savings_balance_cents || 0) !== 0 || balance.savings_balance) {
+        const savings_node = document.createElement('span');
+        savings_node.className = 'day-card-finance-balance day-card-finance-balance--savings';
+        savings_node.textContent = balance.savings_balance || format_currency_cents(balance.savings_balance_cents);
+        top.appendChild(savings_node);
+      }
       const balance_node = document.createElement('span');
       balance_node.className = 'day-card-finance-balance';
-      balance_node.textContent = balance.balance;
+      balance_node.textContent = balance.checking_balance || balance.balance;
       top.appendChild(balance_node);
     }
 
@@ -1315,11 +1321,11 @@ function add_day_finance_summary(body, finance) {
   const balance = document.createElement('div');
   balance.className = 'day-finance-balance';
   const label = document.createElement('span');
-  label.textContent = 'Projected balance';
+  label.textContent = 'Projected balance (checking)';
   const value = document.createElement('strong');
-  value.textContent = finance.projected_total_balance || format_signed_currency_cents(finance.projected_total_balance_cents);
+  value.textContent = finance.checking_projected_balance || finance.projected_total_balance || format_signed_currency_cents(finance.projected_total_balance_cents);
   const meta = document.createElement('small');
-  meta.textContent = `End of day - ${finance_net_label(finance)}`;
+  meta.textContent = `Savings: ${finance.savings_projected_balance || format_signed_currency_cents(finance.savings_projected_balance_cents || 0)} · ${finance_net_label(finance)}`;
   balance.append(label, value, meta);
 
   const totals = document.createElement('div');
@@ -1385,7 +1391,14 @@ function add_day_finance_entries(body, entries = []) {
     description.textContent = entry.description || 'Finance entry';
     const detail = document.createElement('span');
     detail.className = 'day-finance-entry-status';
-    detail.textContent = [entry.account_name, finance_status_label(status)].filter(Boolean).join(' - ');
+    const kind_label = {
+      expense: 'Checking activity',
+      income: 'Checking activity',
+      savings_deposit: 'Savings deposit',
+      savings_withdrawal: 'Savings withdrawal',
+      transfer: 'Checking/Savings transfer',
+    }[entry.entry_kind] || entry.entry_kind || null;
+    detail.textContent = [kind_label, entry.account_name, finance_status_label(status)].filter(Boolean).join(' - ');
     main.append(description, detail);
 
     const amount = document.createElement('span');

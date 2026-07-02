@@ -2,6 +2,8 @@ import { get_app_timezone, to_local_date_string } from '../../../_lib/date_utils
 import { error_response, json_response, read_json } from '../../../_lib/http.mjs';
 import {
   create_loan_finance_entry,
+  create_external_savings_entry,
+  create_finance_transfer,
   create_reconciliation_entry,
   create_simple_finance_entry,
   is_finance_date,
@@ -73,6 +75,18 @@ export async function onRequestPost(context) {
       });
     } else if (entry_kind === 'reconciliation') {
       entry = await create_reconciliation_entry(context.env.DB, entry_input);
+    } else if (entry_kind === 'transfer') {
+      entry = await create_finance_transfer(context.env.DB, {
+        ...entry_input,
+        source_account_id: body.source_account_id,
+        destination_account_id: body.destination_account_id,
+      });
+    } else if (entry_kind === 'savings_deposit' || entry_kind === 'savings_withdrawal') {
+      entry = await create_external_savings_entry(context.env.DB, {
+        ...entry_input,
+        direction: entry_kind === 'savings_deposit' ? 'deposit' : 'withdrawal',
+        savings_account_id: body.savings_account_id || body.bank_account_id,
+      });
     } else {
       entry = await create_simple_finance_entry(context.env.DB, {
         ...entry_input,

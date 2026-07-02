@@ -267,14 +267,15 @@ function finance_account_from_binds(values) {
     user_id: values[1],
     name: values[2],
     account_type: values[3],
-    currency: values[4],
-    initial_balance_cents: values[5],
-    is_bank_account: values[6],
-    is_default_bank_account: values[7],
-    is_system: values[8],
-    is_archived: values[9],
-    created_at: values[10],
-    updated_at: values[11],
+    bank_account_type: values.length >= 13 ? values[4] : 'checking',
+    currency: values.length >= 13 ? values[5] : values[4],
+    initial_balance_cents: values.length >= 13 ? values[6] : values[5],
+    is_bank_account: values.length >= 13 ? values[7] : values[6],
+    is_default_bank_account: values.length >= 13 ? values[8] : values[7],
+    is_system: values.length >= 13 ? values[9] : values[8],
+    is_archived: values.length >= 13 ? values[10] : values[9],
+    created_at: values.length >= 13 ? values[11] : values[10],
+    updated_at: values.length >= 13 ? values[12] : values[11],
   };
 }
 

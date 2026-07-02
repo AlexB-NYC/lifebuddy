@@ -205,12 +205,17 @@ function escape_html(value) {
 }
 
 function default_bank_account(store) {
-  return store.accounts.find((account) => account.is_default_bank_account && account.is_bank_account)
+  return store.accounts.find((account) => account.is_default_bank_account && account.is_bank_account && (account.bank_account_type || 'checking') === 'checking')
+    || store.accounts.find((account) => account.is_bank_account && (account.bank_account_type || 'checking') === 'checking')
     || store.accounts.find((account) => account.is_bank_account);
 }
 
 function bank_accounts(store) {
   return store.accounts.filter((account) => account.is_bank_account && !account.is_archived);
+}
+
+function savings_accounts(store) {
+  return bank_accounts(store).filter((account) => account.bank_account_type === 'savings');
 }
 
 function set_default_ranges(store) {
@@ -313,7 +318,7 @@ function render_account_list(store) {
     item.innerHTML = `
       <div>
         <strong>${escape_html(account.name)}</strong>
-        <span>${escape_html(account.currency || 'USD')} initial ${format_cents(account.initial_balance_cents)}</span>
+        <span>${escape_html(account.bank_account_type || 'checking')} · ${escape_html(account.currency || 'USD')} initial ${format_cents(account.initial_balance_cents)}</span>
       </div>
       <div class="finance-account__actions">
         ${account.is_default_bank_account ? '<span class="finance-pill">Default</span>' : `<button class="btn-subtle" type="button" data-finance-default-account="${escape_html(account.id)}">Set default</button>`}
@@ -325,6 +330,7 @@ function render_account_list(store) {
 }
 
 function render_account_selects(store) {
+  window.lifebuddyFinanceAccounts = store.accounts;
   const select = document.getElementById('finance-entry-bank');
   if (!select) return;
   const current = select.value;
@@ -337,6 +343,16 @@ function render_account_selects(store) {
   });
   const default_bank = default_bank_account(store);
   select.value = current || default_bank?.id || select.options[0]?.value || '';
+
+  ['finance-transfer-source', 'finance-transfer-destination'].forEach((id) => {
+    const transfer_select = document.getElementById(id);
+    if (!transfer_select) return;
+    const transfer_current = transfer_select.value;
+    transfer_select.innerHTML = bank_accounts(store).map((account) => (
+      `<option value="${escape_html(account.id)}">${escape_html(account.name)} (${escape_html(account.bank_account_type || 'checking')})</option>`
+    )).join('');
+    transfer_select.value = transfer_current || transfer_select.options[0]?.value || '';
+  });
 }
 
 function render_default_balance(store) {
@@ -374,6 +390,8 @@ export function render_balance_chart_svg(balances = []) {
   const rows = balances.filter((row) => row?.date && Number.isFinite(Number(row.balance_cents)));
   if (!rows.length) return '<p class="finance-empty">No balance history yet.</p>';
   const { points, min, max } = chart_points_for_balances(rows);
+  const savings_rows = rows.map((row) => ({ ...row, balance_cents: row.savings_balance_cents, balance: row.savings_balance })).filter((row) => Number.isFinite(Number(row.balance_cents)));
+  const savings = chart_points_for_balances(savings_rows);
   const first = rows[0];
   const last = rows[rows.length - 1];
   const trend = Number(last.balance_cents) - Number(first.balance_cents);
@@ -384,11 +402,14 @@ export function render_balance_chart_svg(balances = []) {
       <line class="finance-balance-chart__grid" x1="12" y1="12" x2="12" y2="104"></line>
       <line class="finance-balance-chart__grid" x1="12" y1="104" x2="308" y2="104"></line>
       <polyline class="finance-balance-chart__line" points="${escape_html(points)}"></polyline>
+      ${savings_rows.length ? `<polyline class="finance-balance-chart__line finance-balance-chart__line--savings" points="${escape_html(savings.points)}"></polyline>` : ''}
       <circle class="finance-balance-chart__point" cx="${escape_html(points.split(' ').at(-1)?.split(',')[0] || '308')}" cy="${escape_html(points.split(' ').at(-1)?.split(',')[1] || '104')}" r="3"></circle>
       <text class="finance-balance-chart__label" x="12" y="122">${escape_html(first.date)}</text>
       <text class="finance-balance-chart__label finance-balance-chart__label--end" x="308" y="122">${escape_html(last.date)}</text>
       <text class="finance-balance-chart__label" x="14" y="18">${escape_html(format_cents(max))}</text>
       <text class="finance-balance-chart__label" x="14" y="101">${escape_html(format_cents(min))}</text>
+      <text class="finance-balance-chart__label" x="220" y="18">Checking</text>
+      <text class="finance-balance-chart__label finance-balance-chart__label--savings" x="220" y="30">Savings</text>
     </svg>
   `;
 }
@@ -440,6 +461,7 @@ export function finance_amount_class(entry_kind) {
 }
 
 function finance_entry_amount_class(entry = {}) {
+  if (entry.entry_kind === 'transfer') return 'finance-amount finance-amount--neutral';
   if (entry.entry_kind === 'reconciliation') {
     return `finance-amount ${Number(entry.amount_cents || 0) >= 0 ? 'finance-amount--credit' : 'finance-amount--debit'}`;
   }
@@ -447,6 +469,9 @@ function finance_entry_amount_class(entry = {}) {
 }
 
 function finance_entry_amount_label(entry = {}) {
+  if (entry.entry_kind === 'transfer') return entry.amount || '';
+  if (entry.entry_kind === 'savings_deposit') return `+${entry.amount || ''}`;
+  if (entry.entry_kind === 'savings_withdrawal') return `-${entry.amount || ''}`;
   if (entry.entry_kind === 'reconciliation') return entry.amount || '';
   return `${entry.entry_kind === 'expense' ? '-' : '+'}${entry.amount || ''}`;
 }
@@ -478,6 +503,18 @@ function entry_bank_account_id(entry = {}) {
 function can_edit_entry(entry = {}) {
   if (entry.is_virtual || entry.recurring_template_id) return false;
   return entry.entry_kind === 'expense' || entry.entry_kind === 'income';
+}
+
+function entry_kind_label(kind) {
+  return {
+    expense: 'Expense',
+    income: 'Income',
+    transfer: 'Transfer',
+    savings_deposit: 'Savings deposit',
+    savings_withdrawal: 'Savings withdrawal',
+    reconciliation: 'Reconciliation',
+    loan: 'Loan',
+  }[kind] || kind || 'Journal';
 }
 
 function render_entry_edit_form(entry, store) {
@@ -523,7 +560,7 @@ function render_journal(store) {
         <span class="finance-row__date">${escape_html(entry.entry_date)}</span>
         <strong>${escape_html(entry.description)}</strong>
         ${finance_tag_badges_html(entry.tags)}
-        <span>${escape_html(entry.is_recurring ? 'Recurring' : entry.source || 'web')}</span>
+        <span>${escape_html(entry_kind_label(entry.entry_kind))}${entry.is_recurring ? ' · Recurring' : ` · ${escape_html(entry.source || 'web')}`}</span>
       </div>
       <div class="finance-row__meta">
         <span class="${finance_entry_amount_class(entry)}">${escape_html(finance_entry_amount_label(entry))}</span>
@@ -706,6 +743,8 @@ function sync_finance_entry_kind_fields() {
   if (!form) return;
   const kind = form.querySelector('[name="entry_kind"]')?.value || 'expense';
   const is_loan = kind === 'loan';
+  const is_transfer = kind === 'transfer';
+  const is_savings_external = kind === 'savings_deposit' || kind === 'savings_withdrawal';
   const description_label = form.querySelector('[data-finance-description-field]');
   const description_input = form.querySelector('[name="description"]');
   const lender_input = form.querySelector('[name="lender"]');
@@ -718,6 +757,12 @@ function sync_finance_entry_kind_fields() {
     field.hidden = !is_loan;
     field.querySelectorAll('input, select, textarea').forEach((control) => {
       control.disabled = !is_loan;
+    });
+  });
+  form.querySelectorAll('[data-finance-transfer-field]').forEach((field) => {
+    field.hidden = !is_transfer;
+    field.querySelectorAll('input, select, textarea').forEach((control) => {
+      control.disabled = !is_transfer;
     });
   });
   if (description_label) description_label.hidden = is_loan;
@@ -733,10 +778,19 @@ function sync_finance_entry_kind_fields() {
   }
   if (charge_input) charge_input.disabled = !is_loan;
   if (repeat_toggle) {
-    if (is_loan) repeat_toggle.checked = false;
-    repeat_toggle.disabled = is_loan;
+    if (is_loan || is_transfer || is_savings_external) repeat_toggle.checked = false;
+    repeat_toggle.disabled = is_loan || is_transfer || is_savings_external;
   }
-  if (repeat_control) repeat_control.hidden = is_loan;
+  if (repeat_control) repeat_control.hidden = is_loan || is_transfer || is_savings_external;
+  const bank_label = form.querySelector('[name="bank_account_id"]')?.closest('label');
+  if (bank_label) {
+    bank_label.hidden = is_transfer;
+    form.querySelector('[name="bank_account_id"]').disabled = is_transfer;
+    if (is_savings_external) {
+      const savings = savings_accounts({ accounts: window.lifebuddyFinanceAccounts || [] });
+      if (savings.length) form.querySelector('[name="bank_account_id"]').value = savings[0].id;
+    }
+  }
   sync_repeat_fields();
 }
 
@@ -818,6 +872,7 @@ export function wire_finance_controls(store, refresh) {
     try {
       await finance_api.accounts.create({
         name: clean_form_value(account_form, 'name'),
+        bank_account_type: clean_form_value(account_form, 'bank_account_type') || 'checking',
         initial_balance: clean_form_value(account_form, 'initial_balance') || '0',
         currency: clean_form_value(account_form, 'currency') || 'USD',
         is_default_bank_account: new FormData(account_form).get('is_default') === 'on',
@@ -855,6 +910,22 @@ export function wire_finance_controls(store, refresh) {
           charge: clean_form_value(entry_form, 'charge') || null,
           bank_account_id: common.bank_account_id,
           tags: common.tags,
+        });
+      } else if (common.entry_kind === 'transfer') {
+        await finance_api.entries.create({
+          entry_kind: 'transfer',
+          amount: common.amount,
+          description: common.description || 'Transfer',
+          entry_date: clean_form_value(entry_form, 'entry_date'),
+          source_account_id: clean_form_value(entry_form, 'source_account_id'),
+          destination_account_id: clean_form_value(entry_form, 'destination_account_id'),
+          tags: common.tags,
+        });
+      } else if (common.entry_kind === 'savings_deposit' || common.entry_kind === 'savings_withdrawal') {
+        await finance_api.entries.create({
+          ...common,
+          entry_date: clean_form_value(entry_form, 'entry_date'),
+          savings_account_id: common.bank_account_id,
         });
       } else if (data.get('repeat') === 'on') {
         const frequency = clean_form_value(entry_form, 'frequency');

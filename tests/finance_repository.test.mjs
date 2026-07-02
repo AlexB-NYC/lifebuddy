@@ -4,6 +4,8 @@ import test from 'node:test';
 import { FakeD1 } from './fake_d1.mjs';
 import {
   create_finance_account,
+  create_external_savings_entry,
+  create_finance_transfer,
   create_loan_finance_entry,
   create_recurring_template,
   create_simple_finance_entry,
@@ -64,6 +66,80 @@ test('creates balanced expense and income journal entries', async () => {
   assert.equal(income.entry_kind, 'income');
   assert.equal(income.lines.reduce((sum, line) => sum + line.debit_cents, 0), 2000);
   assert.equal(income.lines.reduce((sum, line) => sum + line.credit_cents, 0), 2000);
+});
+
+test('creates savings accounts, transfers, direct savings entries, and typed projections', async () => {
+  const db = new FakeD1();
+  const checking = await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    bank_account_type: 'checking',
+    is_default_bank_account: true,
+  });
+  const savings = await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '25.00',
+    bank_account_type: 'savings',
+  });
+  assert.equal(checking.bank_account_type, 'checking');
+  assert.equal(savings.bank_account_type, 'savings');
+
+  const transfer = await create_finance_transfer(db, {
+    user_id: 'default',
+    entry_date: '2026-07-01',
+    amount: '10.00',
+    source_account_id: checking.id,
+    destination_account_id: savings.id,
+    description: 'Move to savings',
+  });
+  assert.equal(transfer.entry_kind, 'transfer');
+  assert.equal(transfer.lines.reduce((sum, line) => sum + line.debit_cents, 0), transfer.lines.reduce((sum, line) => sum + line.credit_cents, 0));
+
+  await assert.rejects(() => create_finance_transfer(db, {
+    user_id: 'default',
+    entry_date: '2026-07-01',
+    amount: '1.00',
+    source_account_id: checking.id,
+    destination_account_id: checking.id,
+  }), /different/);
+
+  const deposit = await create_external_savings_entry(db, {
+    user_id: 'default',
+    direction: 'deposit',
+    entry_date: '2026-07-02',
+    amount: '5.00',
+    savings_account_id: savings.id,
+  });
+  assert.equal(deposit.entry_kind, 'savings_deposit');
+
+  const withdrawal = await create_external_savings_entry(db, {
+    user_id: 'default',
+    direction: 'withdrawal',
+    entry_date: '2026-07-03',
+    amount: '3.00',
+    savings_account_id: savings.id,
+  });
+  assert.equal(withdrawal.entry_kind, 'savings_withdrawal');
+  await assert.rejects(() => create_external_savings_entry(db, {
+    user_id: 'default',
+    direction: 'deposit',
+    entry_date: '2026-07-03',
+    amount: '0',
+    savings_account_id: savings.id,
+  }), /positive|range/);
+
+  const balances = await finance_balance_series(db, {
+    user_id: 'default',
+    start_date: '2026-07-01',
+    end_date: '2026-07-03',
+  });
+  assert.deepEqual(balances.balances.map((row) => [row.date, row.checking_balance_cents, row.savings_balance_cents]), [
+    ['2026-07-01', 9000, 3500],
+    ['2026-07-02', 9000, 4000],
+    ['2026-07-03', 9000, 3700],
+  ]);
 });
 
 test('loan creation creates balanced borrow and repayment entries with tags and projections', async () => {
