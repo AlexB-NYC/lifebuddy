@@ -1,5 +1,6 @@
 import { finance_api } from './api.js';
 import { setup_modal } from './modal.js';
+import { format_currency_cents, format_savings_balance_cents } from './finance_format.js';
 
 const FREQUENCY_LABELS = {
   daily: 'Daily',
@@ -189,10 +190,7 @@ function account_name(store, account_id) {
 }
 
 function format_cents(cents) {
-  const amount = Number(cents || 0);
-  const sign = amount < 0 ? '-' : '';
-  const abs = Math.abs(amount);
-  return `${sign}$${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+  return format_currency_cents(cents);
 }
 
 function escape_html(value) {
@@ -396,7 +394,8 @@ export function render_balance_chart_svg(balances = []) {
   const last = rows[rows.length - 1];
   const trend = Number(last.balance_cents) - Number(first.balance_cents);
   const trend_text = trend === 0 ? 'flat' : trend > 0 ? `up ${format_cents(trend)}` : `down ${format_cents(trend)}`;
-  const label = `Projected balance from ${first.date} to ${last.date}, ${trend_text}. Ending balance ${last.balance}.`;
+  const savings_label = Number.isFinite(Number(last.savings_balance_cents)) ? ` Savings ending balance ${format_savings_balance_cents(last.savings_balance_cents)}.` : '';
+  const label = `Projected balance from ${first.date} to ${last.date}, ${trend_text}. Ending balance ${last.balance}.${savings_label}`;
   return `
     <svg class="finance-balance-chart__svg" viewBox="0 0 320 128" role="img" aria-label="${escape_html(label)}" preserveAspectRatio="none">
       <line class="finance-balance-chart__grid" x1="12" y1="12" x2="12" y2="104"></line>
@@ -450,7 +449,15 @@ function render_finance_overview(store) {
     message.textContent = store.overview_error || 'Add a bank account to start projecting balances.';
     return;
   }
-  balance.textContent = overview.today_balance?.balance || '$0.00';
+  const today = overview.today_balance || {};
+  const checking = format_currency_cents(today.checking_balance_cents ?? today.balance_cents ?? 0);
+  const savings = format_savings_balance_cents(today.savings_balance_cents ?? 0);
+  const total = today.balance || format_currency_cents(today.balance_cents ?? 0);
+  balance.innerHTML = `
+    <span class="finance-overview-balance__line"><span>Checking</span><strong>${escape_html(checking)}</strong></span>
+    <span class="finance-overview-balance__line finance-overview-balance__line--savings"><span>Savings</span><strong>${escape_html(savings)}</strong></span>
+    <span class="finance-overview-balance__line finance-overview-balance__line--total"><span>Total</span><strong>${escape_html(total)}</strong></span>
+  `;
   date.textContent = finance_overview_subtitle(overview);
   chart.innerHTML = render_balance_chart_svg(overview.balances || []);
   message.textContent = overview.balances?.length ? '' : 'No balance history yet.';

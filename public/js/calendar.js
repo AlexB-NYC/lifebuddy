@@ -1,6 +1,7 @@
 import { calendar_api, finance_api, fitness_api, journal_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
+import { format_currency_cents, format_savings_balance_cents, format_signed_currency_cents, format_signed_savings_balance_cents } from './finance_format.js';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -218,19 +219,6 @@ function finance_cents(finance, cents_key, total_key) {
   if (Number.isFinite(Number(finance?.[cents_key]))) return Number(finance[cents_key]);
   if (Number.isFinite(Number(finance?.[total_key]))) return Math.round(Number(finance[total_key]) * 100);
   return 0;
-}
-
-function format_currency_cents(cents) {
-  const amount = Math.abs(Number(cents) || 0);
-  const dollars = Math.floor(amount / 100).toLocaleString('en-US');
-  return `$${dollars}.${pad2(amount % 100)}`;
-}
-
-function format_signed_currency_cents(cents) {
-  const amount = Number(cents) || 0;
-  if (amount > 0) return `+${format_currency_cents(amount)}`;
-  if (amount < 0) return `-${format_currency_cents(amount)}`;
-  return format_currency_cents(0);
 }
 
 export function calendar_daily_finance_badges(day = {}) {
@@ -908,7 +896,8 @@ function apply_day_data(container, store) {
       if (Number(balance.savings_balance_cents || 0) !== 0 || balance.savings_balance) {
         const savings_node = document.createElement('span');
         savings_node.className = 'day-card-finance-balance day-card-finance-balance--savings';
-        savings_node.textContent = balance.savings_balance || format_currency_cents(balance.savings_balance_cents);
+        savings_node.textContent = format_savings_balance_cents(balance.savings_balance_cents ?? balance.savings_balance);
+        savings_node.title = balance.savings_balance || format_currency_cents(balance.savings_balance_cents);
         top.appendChild(savings_node);
       }
       const balance_node = document.createElement('span');
@@ -1325,7 +1314,7 @@ function add_day_finance_summary(body, finance) {
   const value = document.createElement('strong');
   value.textContent = finance.checking_projected_balance || finance.projected_total_balance || format_signed_currency_cents(finance.projected_total_balance_cents);
   const meta = document.createElement('small');
-  meta.textContent = `Savings: ${finance.savings_projected_balance || format_signed_currency_cents(finance.savings_projected_balance_cents || 0)} · ${finance_net_label(finance)}`;
+  meta.textContent = `Savings: ${format_signed_savings_balance_cents(finance.savings_projected_balance_cents ?? 0)} · ${finance_net_label(finance)}`;
   balance.append(label, value, meta);
 
   const totals = document.createElement('div');
@@ -1358,7 +1347,9 @@ function add_day_finance_accounts(body, accounts = []) {
     const meta = document.createElement('small');
     meta.textContent = `${finance_net_label({ ...account, date_relation: body.dataset.financeDateRelation })}`;
     const amount = document.createElement('strong');
-    amount.textContent = account.projected_balance || format_signed_currency_cents(account.projected_balance_cents);
+    amount.textContent = account.bank_account_type === 'savings' || account.id === 'savings'
+      ? format_signed_savings_balance_cents(account.projected_balance_cents)
+      : account.projected_balance || format_signed_currency_cents(account.projected_balance_cents);
     row.append(main, meta, amount);
     list.appendChild(row);
   });

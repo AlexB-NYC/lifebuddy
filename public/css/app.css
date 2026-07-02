@@ -555,14 +555,14 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 :root[data-theme="light"] .calendar-day--past::after { background: rgba(100, 116, 139, .34); }
 .calendar-day--drop-target { outline: 2px solid var(--color-accent-2); outline-offset: -5px; }
 .calendar-day--has-finance { padding-bottom: 2.35rem; }
-.calendar-day__top { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.calendar-day__top { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(11ch, max-content); align-items: center; column-gap: .45rem; min-width: 0; }
 .calendar-day__number { flex: 0 0 auto; color: var(--calendar-day-accent, var(--color-muted)); font-size: .8rem; font-weight: 800; }
 .calendar-day__top, .calendar-day__body { position: relative; z-index: 1; }
 .calendar-day__body { display: grid; gap: .28rem; min-width: 0; }
-.calendar-day__location { flex: 1 1 auto; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-day__location { grid-column: 2 / 3; min-width: 0; max-width: 100%; border: 1px solid var(--calendar-day-border, var(--color-border)); border-radius: 999px; color: var(--calendar-day-accent, var(--color-muted)); background: rgba(3, 8, 18, .28); padding: .12rem .45rem; font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-day--inherited-location .calendar-day__location { opacity: .78; border-style: dashed; }
-.day-card-finance-balance { flex: 0 0 auto; margin-left: auto; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.day-card-finance-balance--savings { position: absolute; left: 50%; transform: translateX(-50%); margin-left: 0; color: #86efac; text-align: center; }
+.day-card-finance-balance { grid-column: 3 / 4; justify-self: end; min-width: 11ch; color: var(--color-accent-2); font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.day-card-finance-balance--savings { grid-column: 2 / 3; justify-self: center; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #86efac; text-align: center; }
 .calendar-line { display: block; color: var(--calendar-day-foreground, rgba(243, 247, 253, .9)); font-size: .76rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-line--draggable { cursor: grab; touch-action: manipulation; }
 .calendar-line--draggable.calendar-line--is-dragging { cursor: grabbing; opacity: .68; }
@@ -850,7 +850,12 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .finance-card__head h4 { margin: 0; font-size: .98rem; }
 .finance-card__meta, .finance-empty { color: var(--color-muted); font-size: .86rem; }
 .finance-overview-card { gap: var(--space-2); }
-.finance-overview-balance { color: var(--color-text); font-size: clamp(1.45rem, 4vw, 2.25rem); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.finance-overview-balance { display: grid; gap: .28rem; min-width: min(100%, 18rem); color: var(--color-text); font-size: 1rem; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.finance-overview-balance__line { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; color: var(--color-muted); font-size: .82rem; font-weight: 800; }
+.finance-overview-balance__line strong { color: var(--color-text); font-size: clamp(1.15rem, 3vw, 1.55rem); }
+.finance-overview-balance__line--savings strong { color: #86efac; }
+.finance-overview-balance__line--total { border-top: 1px solid var(--color-border); padding-top: .28rem; }
+.finance-overview-balance__line--total strong { font-size: 1rem; color: var(--color-muted); }
 .finance-balance-chart { min-height: 8rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .32); padding: .45rem; overflow: hidden; }
 .finance-balance-chart__svg { display: block; width: 100%; height: 8rem; }
 .finance-balance-chart__grid { stroke: rgba(202, 216, 237, .18); stroke-width: 1; vector-effect: non-scaling-stroke; }

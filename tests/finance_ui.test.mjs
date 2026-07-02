@@ -44,12 +44,14 @@ test('finance markup uses add entry modal and orders journal, recurring, then ac
 
 test('finance balance chart renderer produces accessible SVG for balance history', () => {
   const svg = render_balance_chart_svg([
-    { date: '2026-06-23', balance_cents: 10000, balance: '$100.00' },
-    { date: '2026-06-24', balance_cents: 9500, balance: '$95.00' },
+    { date: '2026-06-23', balance_cents: 10000, balance: '$100.00', savings_balance_cents: 150000 },
+    { date: '2026-06-24', balance_cents: 9500, balance: '$95.00', savings_balance_cents: 150050 },
   ]);
   assert.match(svg, /<svg class="finance-balance-chart__svg"/);
   assert.match(svg, /aria-label="Projected balance from 2026-06-23 to 2026-06-24/);
   assert.match(svg, /<polyline class="finance-balance-chart__line"/);
+  assert.match(svg, /finance-balance-chart__line--savings/);
+  assert.match(svg, /Savings ending balance \$1,501/);
 });
 
 test('finance overview subtitle supports all-account and account scopes', () => {
