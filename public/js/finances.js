@@ -315,6 +315,7 @@ export function create_finance_store() {
     initialized: false,
     editing_entry_id: null,
     editing_recurring_id: null,
+    entry_history: {},
     start_date: null,
     end_date: null,
     entry_sort_direction: read_entry_sort_direction(),
@@ -575,8 +576,11 @@ function entry_bank_account_id(entry = {}) {
   return (entry.lines || []).find((line) => line.account?.is_bank_account)?.account_id || '';
 }
 
+function finance_entry_key(entry = {}) {
+  return entry.entry_key || entry.stable_key || (entry.is_virtual || entry.recurring_template_id ? `recurring:${entry.recurring_template_id}:${entry.occurrence_date || entry.entry_date}` : `journal:${entry.id}`);
+}
+
 function can_edit_entry(entry = {}) {
-  if (entry.is_virtual || entry.recurring_template_id) return false;
   return entry.entry_kind === 'expense' || entry.entry_kind === 'income';
 }
 
@@ -592,9 +596,21 @@ function entry_kind_label(kind) {
   }[kind] || kind || 'Journal';
 }
 
+function render_entry_history(entry, store) {
+  const key = finance_entry_key(entry);
+  const history = store.entry_history[key];
+  if (!history) return '<details class="finance-edit-history"><summary>Edit history</summary><p class="finance-empty">Loading edit history...</p></details>';
+  if (!history.length) return '<details class="finance-edit-history"><summary>Edit history</summary><p class="finance-empty">No edits yet.</p></details>';
+  return `<details class="finance-edit-history"><summary>Edit history</summary>${history.map((edit) => {
+    const fields = (edit.changed_fields || []).join(', ') || 'metadata';
+    const note = edit.note ? `<p class="finance-card__meta">Note: ${escape_html(edit.note)}</p>` : '';
+    return `<article class="finance-history-row"><strong>${escape_html(new Date(edit.edited_at).toLocaleString())}</strong><p class="finance-card__meta">Changed: ${escape_html(fields)}</p>${note}</article>`;
+  }).join('')}</details>`;
+}
+
 function render_entry_edit_form(entry, store) {
   return `
-    <form class="finance-edit-form" data-finance-entry-edit-form="${escape_html(entry.id)}" novalidate>
+    <form class="finance-edit-form" data-finance-entry-edit-form="${escape_html(finance_entry_key(entry))}" novalidate>
       <div class="app-form__row">
         <label>Date <input name="entry_date" type="date" required value="${escape_html(entry.entry_date)}"></label>
         <label>Type
@@ -611,6 +627,7 @@ function render_entry_edit_form(entry, store) {
           <select name="bank_account_id" required>${bank_options_html(store, entry_bank_account_id(entry))}</select>
         </label>
       </div>
+      <label>Edit note <textarea name="edit_note" rows="2" maxlength="500" placeholder="Optional note for this edit only"></textarea></label>
       <div class="modal-actions">
         <button class="btn-primary" type="submit">Save entry</button>
         <button class="btn-subtle" type="button" data-finance-cancel-edit-entry>Cancel</button>
@@ -640,11 +657,11 @@ function render_journal(store) {
       <div class="finance-row__meta">
         <span class="${finance_entry_amount_class(entry)}">${escape_html(finance_entry_amount_label(entry))}</span>
         <span>${escape_html(entry.lines?.map((line) => line.account?.name || account_name(store, line.account_id)).join(' / ') || '')}</span>
-        ${can_edit_entry(entry) ? `<button class="btn-subtle" type="button" data-finance-edit-entry="${escape_html(entry.id)}">Edit</button>` : ''}
+        ${can_edit_entry(entry) ? `<button class="btn-subtle" type="button" data-finance-edit-entry="${escape_html(finance_entry_key(entry))}">Edit</button>` : ''}
         ${entry.is_virtual ? '' : `<button class="btn-subtle btn-danger" type="button" data-finance-delete-entry="${escape_html(entry.id)}">Delete</button>`}
       </div>
     `;
-    if (store.editing_entry_id === entry.id) row.insertAdjacentHTML('beforeend', render_entry_edit_form(entry, store));
+    if (store.editing_entry_id === finance_entry_key(entry)) row.insertAdjacentHTML('beforeend', render_entry_edit_form(entry, store) + render_entry_history(entry, store));
     list.appendChild(row);
   });
 }
@@ -1101,6 +1118,14 @@ export function wire_finance_controls(store, refresh) {
       store.editing_entry_id = edit_entry_id;
       store.editing_recurring_id = null;
       render_finances(store);
+      try {
+        store.entry_history[edit_entry_id] = await finance_api.entries.history(edit_entry_id);
+        render_finances(store);
+      } catch (error) {
+        store.entry_history[edit_entry_id] = [];
+        set_status(error.message);
+        render_finances(store);
+      }
       return;
     }
     if (cancel_edit_entry) {
@@ -1156,6 +1181,7 @@ export function wire_finance_controls(store, refresh) {
           amount: clean_form_value(entry_edit_form, 'amount'),
           description: clean_form_value(entry_edit_form, 'description'),
           bank_account_id: clean_form_value(entry_edit_form, 'bank_account_id') || null,
+          edit_note: clean_form_value(entry_edit_form, 'edit_note') || null,
         });
         store.editing_entry_id = null;
       }

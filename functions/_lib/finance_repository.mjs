@@ -1139,6 +1139,8 @@ function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
     amount: format_cents_usd(amount_cents),
     is_recurring: false,
     is_virtual: false,
+    entry_key: finance_entry_key(entry),
+    stable_key: finance_entry_key(entry),
   };
 }
 
@@ -1244,6 +1246,13 @@ export function expand_recurring_template(template, { start_date, end_date, skip
   return rows;
 }
 
+function finance_entry_key(entry = {}) {
+  if (entry.is_recurring || entry.is_virtual || entry.recurring_template_id) {
+    return `recurring:${entry.recurring_template_id}:${entry.occurrence_date || entry.entry_date}`;
+  }
+  return `journal:${entry.id}`;
+}
+
 function recurring_occurrence_to_entry(template, occurrence_date, account_map = new Map()) {
   const bank = account_map.get(template.bank_account_id) || { id: template.bank_account_id, is_bank_account: 1 };
   const offset = account_map.get(template.offset_account_id) || { id: template.offset_account_id };
@@ -1259,6 +1268,8 @@ function recurring_occurrence_to_entry(template, occurrence_date, account_map = 
 
   return {
     id: `${template.id}:${occurrence_date}`,
+    entry_key: `recurring:${template.id}:${occurrence_date}`,
+    stable_key: `recurring:${template.id}:${occurrence_date}`,
     user_id: template.user_id,
     entry_date: occurrence_date,
     description: template.description,
@@ -1473,10 +1484,10 @@ function editable_simple_entry_kind(entry) {
   return null;
 }
 
-export async function update_simple_finance_entry(db, user_id, entry_id, updates, now = new Date()) {
+async function apply_simple_finance_entry_update(db, user_id, entry_id, updates, now = new Date()) {
   const current = await get_journal_entry(db, user_id, entry_id);
   if (!current) throw new Error('Entry not found.');
-  if (current.recurring_template_id) throw new Error('Generated recurring entries cannot be edited.');
+  if (current.recurring_template_id && !updates.__allow_recurring_override) throw new Error('Generated recurring entries cannot be edited.');
 
   const current_kind = editable_simple_entry_kind(current);
   if (!current_kind) throw new Error('Only one-off income and expense entries can be edited here.');
@@ -1563,6 +1574,77 @@ export async function update_simple_finance_entry(db, user_id, entry_id, updates
     source: updated.source || 'api',
   });
   return updated;
+}
+
+export async function update_simple_finance_entry(db, user_id, entry_id, updates, now = new Date()) {
+  const parsed = parse_finance_entry_key(entry_id);
+  if (parsed.type === 'recurring') return edit_recurring_finance_occurrence(db, user_id, parsed.recurring_entry_id, parsed.occurrence_date, updates, now);
+  const before_entry = await get_journal_entry(db, user_id, parsed.journal_entry_id);
+  const updated = await apply_simple_finance_entry_update(db, user_id, parsed.journal_entry_id, updates, now);
+  await record_finance_entry_edit(db, {
+    user_id,
+    target_type: 'journal_entry',
+    journal_entry_id: parsed.journal_entry_id,
+    note: updates.edit_note ?? updates.note ?? null,
+    before_snapshot: history_snapshot(before_entry),
+    after_snapshot: history_snapshot(updated),
+  }, now);
+  return { ...updated, history: await get_finance_entry_edit_history(db, user_id, `journal:${parsed.journal_entry_id}`) };
+}
+
+export async function edit_recurring_finance_occurrence(db, user_id, recurring_entry_id, occurrence_date, updates, now = new Date()) {
+  require_date(occurrence_date, 'occurrence_date');
+  const before_entry = await get_finance_entry_snapshot(db, user_id, `recurring:${recurring_entry_id}:${occurrence_date}`);
+  if (!before_entry) throw new Error('Recurring occurrence not found.');
+  const template = await get_recurring_template(db, user_id, recurring_entry_id);
+  const overrides = await list_recurring_overrides(db, user_id, [recurring_entry_id], { start_date: occurrence_date, end_date: occurrence_date });
+  const existing_override = overrides.get(`${recurring_entry_id}:${occurrence_date}`);
+  let updated;
+  if (existing_override?.journal_entry_id) {
+    updated = await apply_simple_finance_entry_update(db, user_id, existing_override.journal_entry_id, { ...updates, __allow_recurring_override: true }, now);
+  } else {
+    const created = await create_simple_finance_entry(db, {
+      user_id,
+      entry_kind: updates.entry_kind || before_entry.entry_kind,
+      amount_cents: Object.prototype.hasOwnProperty.call(updates, 'amount_cents') ? normalize_int(updates.amount_cents) : undefined,
+      amount: Object.prototype.hasOwnProperty.call(updates, 'amount_cents') ? undefined : (updates.amount || Math.abs(before_entry.amount_cents) / 100),
+      entry_date: updates.entry_date || updates.date || before_entry.entry_date,
+      description: updates.description ?? before_entry.description,
+      bank_account_id: Object.prototype.hasOwnProperty.call(updates, 'bank_account_id') ? updates.bank_account_id : template.bank_account_id,
+      offset_account_id: Object.prototype.hasOwnProperty.call(updates, 'offset_account_id') ? updates.offset_account_id : template.offset_account_id,
+      source: 'recurring',
+      raw_input: before_entry.raw_input || null,
+      tags: before_entry.tags || [],
+    }, now);
+    await db.prepare(`
+      UPDATE finance_journal_entries
+      SET recurring_template_id = ?1, occurrence_date = ?2, updated_at = ?3
+      WHERE user_id = ?4 AND id = ?5
+    `).bind(recurring_entry_id, occurrence_date, now_iso(now), user_id, created.id).run();
+    const timestamp = now_iso(now);
+    await db.prepare(`
+      INSERT INTO finance_recurring_occurrence_overrides (id, user_id, recurring_entry_id, occurrence_date, journal_entry_id, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    `).bind(crypto.randomUUID(), user_id, recurring_entry_id, occurrence_date, created.id, timestamp, timestamp).run();
+    updated = await get_journal_entry(db, user_id, created.id);
+  }
+  await record_finance_entry_edit(db, {
+    user_id,
+    target_type: 'recurring_occurrence',
+    journal_entry_id: updated.id,
+    recurring_entry_id,
+    occurrence_date,
+    note: updates.edit_note ?? updates.note ?? null,
+    before_snapshot: history_snapshot(before_entry),
+    after_snapshot: history_snapshot(updated),
+  }, now);
+  return { ...updated, history: await get_finance_entry_edit_history(db, user_id, `recurring:${recurring_entry_id}:${occurrence_date}`) };
+}
+
+export async function get_finance_entry_detail(db, user_id, entry_key_or_id) {
+  const entry = await get_finance_entry_snapshot(db, user_id, entry_key_or_id);
+  if (!entry) throw new Error('Entry not found.');
+  return { ...entry, history: await get_finance_entry_edit_history(db, user_id, finance_entry_key(entry)) };
 }
 
 export async function archive_recurring_template(db, user_id, template_id, now = new Date()) {
@@ -1692,18 +1774,142 @@ export async function set_recurring_skip(db, user_id, template_id, occurrence_da
   return template;
 }
 
+
+async function list_recurring_overrides(db, user_id, template_ids = [], { start_date = null, end_date = null } = {}) {
+  if (!template_ids.length) return new Map();
+  const placeholders = template_ids.map((_, index) => `?${index + 2}`).join(', ');
+  const binds = [user_id, ...template_ids];
+  let date_filter = '';
+  if (start_date && end_date) {
+    date_filter = ` AND occurrence_date >= ?${binds.length + 1} AND occurrence_date <= ?${binds.length + 2}`;
+    binds.push(start_date, end_date);
+  }
+  const result = await db.prepare(`
+    SELECT id, user_id, recurring_entry_id, occurrence_date, journal_entry_id, created_at, updated_at
+    FROM finance_recurring_occurrence_overrides
+    WHERE user_id = ?1 AND recurring_entry_id IN (${placeholders})${date_filter}
+  `).bind(...binds).all();
+  const map = new Map();
+  for (const row of result.results || []) map.set(`${row.recurring_entry_id}:${row.occurrence_date}`, row);
+  return map;
+}
+
+function history_snapshot(entry = {}) {
+  return {
+    entry_key: finance_entry_key(entry),
+    id: entry.id,
+    entry_date: entry.entry_date,
+    description: entry.description,
+    entry_kind: entry.entry_kind,
+    amount_cents: normalize_int(entry.amount_cents),
+    bank_account_id: (entry.lines || []).find((line) => line.account?.is_bank_account)?.account_id || null,
+    offset_account_id: (entry.lines || []).find((line) => !line.account?.is_bank_account)?.account_id || null,
+    recurring_template_id: entry.recurring_template_id || null,
+    occurrence_date: entry.occurrence_date || null,
+    tags: entry.tags || [],
+  };
+}
+
+function changed_fields(before_snapshot, after_snapshot) {
+  const fields = ['entry_date', 'description', 'entry_kind', 'amount_cents', 'bank_account_id', 'offset_account_id'];
+  return fields.filter((field) => JSON.stringify(before_snapshot[field] ?? null) !== JSON.stringify(after_snapshot[field] ?? null));
+}
+
+export async function record_finance_entry_edit(db, { user_id, target_type, journal_entry_id = null, recurring_entry_id = null, occurrence_date = null, note = null, before_snapshot, after_snapshot }, now = new Date()) {
+  const trimmed_note = clean_text(note);
+  const changed = changed_fields(before_snapshot, after_snapshot);
+  const edited_at = now_iso(now);
+  await db.prepare(`
+    INSERT INTO finance_entry_edit_history (
+      id, user_id, target_type, journal_entry_id, recurring_entry_id, occurrence_date,
+      edited_at, note, before_snapshot_json, after_snapshot_json, changed_fields_json
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+  `).bind(
+    crypto.randomUUID(), user_id, target_type, journal_entry_id, recurring_entry_id, occurrence_date,
+    edited_at, trimmed_note, JSON.stringify(before_snapshot), JSON.stringify(after_snapshot), JSON.stringify(changed),
+  ).run();
+}
+
+function normalize_history_row(row) {
+  if (!row) return null;
+  const parse = (value, fallback) => { try { return value ? JSON.parse(value) : fallback; } catch { return fallback; } };
+  return {
+    ...row,
+    before_snapshot: parse(row.before_snapshot_json, null),
+    after_snapshot: parse(row.after_snapshot_json, null),
+    changed_fields: parse(row.changed_fields_json, []),
+    before_snapshot_json: undefined,
+    after_snapshot_json: undefined,
+    changed_fields_json: undefined,
+  };
+}
+
+export async function get_finance_entry_edit_history(db, user_id, entry_key_or_id) {
+  const parsed = parse_finance_entry_key(entry_key_or_id);
+  let result;
+  if (parsed.type === 'recurring') {
+    result = await db.prepare(`
+      SELECT id, user_id, target_type, journal_entry_id, recurring_entry_id, occurrence_date, edited_at, note,
+        before_snapshot_json, after_snapshot_json, changed_fields_json
+      FROM finance_entry_edit_history
+      WHERE user_id = ?1 AND recurring_entry_id = ?2 AND occurrence_date = ?3
+      ORDER BY edited_at DESC
+    `).bind(user_id, parsed.recurring_entry_id, parsed.occurrence_date).all();
+  } else {
+    result = await db.prepare(`
+      SELECT id, user_id, target_type, journal_entry_id, recurring_entry_id, occurrence_date, edited_at, note,
+        before_snapshot_json, after_snapshot_json, changed_fields_json
+      FROM finance_entry_edit_history
+      WHERE user_id = ?1 AND journal_entry_id = ?2
+      ORDER BY edited_at DESC
+    `).bind(user_id, parsed.journal_entry_id).all();
+  }
+  return (result.results || []).map(normalize_history_row).filter(Boolean);
+}
+
+function parse_finance_entry_key(value) {
+  const text = String(value || '');
+  if (text.startsWith('journal:')) return { type: 'journal', journal_entry_id: text.slice(8) };
+  if (text.startsWith('recurring:')) {
+    const [, recurring_entry_id, occurrence_date] = text.match(/^recurring:([^:]+):(\d{4}-\d{2}-\d{2})$/) || [];
+    if (!recurring_entry_id || !occurrence_date) throw new Error('Invalid recurring entry key.');
+    return { type: 'recurring', recurring_entry_id, occurrence_date };
+  }
+  return { type: 'journal', journal_entry_id: text };
+}
+
+export async function get_finance_entry_snapshot(db, user_id, entry_key_or_id) {
+  const parsed = parse_finance_entry_key(entry_key_or_id);
+  if (parsed.type === 'journal') return get_journal_entry(db, user_id, parsed.journal_entry_id);
+  const template = await get_recurring_template(db, user_id, parsed.recurring_entry_id);
+  if (!template) return null;
+  const overrides = await list_recurring_overrides(db, user_id, [template.id], { start_date: parsed.occurrence_date, end_date: parsed.occurrence_date });
+  const override = overrides.get(`${template.id}:${parsed.occurrence_date}`);
+  if (override?.journal_entry_id) return get_journal_entry(db, user_id, override.journal_entry_id);
+  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  const skips = await list_recurring_skips(db, [template.id]);
+  if ((skips.get(template.id) || new Set()).has(parsed.occurrence_date)) return null;
+  const [occurrence] = expand_recurring_template(template, { start_date: parsed.occurrence_date, end_date: parsed.occurrence_date, skips: new Set() });
+  return occurrence ? recurring_occurrence_to_entry(template, parsed.occurrence_date, accounts) : null;
+}
+
 export async function list_finance_entries(db, { user_id, start_date, end_date }) {
   const [entries, templates] = await Promise.all([
     list_journal_entries(db, { user_id, start_date, end_date }),
     list_recurring_templates(db, user_id),
   ]);
   const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
-  const skips = await list_recurring_skips(db, templates.map((template) => template.id));
+  const template_ids = templates.map((template) => template.id);
+  const skips = await list_recurring_skips(db, template_ids);
+  const overrides = await list_recurring_overrides(db, user_id, template_ids, { start_date, end_date });
   const recurring = templates.flatMap((template) => expand_recurring_template(template, {
     start_date,
     end_date,
     skips: skips.get(template.id) || new Set(),
-  }).map((entry) => recurring_occurrence_to_entry(template, entry.occurrence_date, accounts)));
+  })
+    .filter((entry) => !overrides.has(`${template.id}:${entry.occurrence_date}`))
+    .map((entry) => recurring_occurrence_to_entry(template, entry.occurrence_date, accounts)));
 
   return [...entries, ...recurring].sort((left, right) => (
     left.entry_date.localeCompare(right.entry_date)
@@ -1764,7 +1970,7 @@ function account_delta_for_entry(entry = {}, account_id) {
 }
 
 function source_kind_for_entry(entry = {}) {
-  return entry.is_recurring || entry.is_virtual ? 'recurring_occurrence' : 'journal_entry';
+  return entry.is_recurring || entry.is_virtual || entry.recurring_template_id ? 'recurring_occurrence' : 'journal_entry';
 }
 
 function display_status_for_entry(entry = {}, as_of_date) {

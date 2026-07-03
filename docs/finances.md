@@ -15,6 +15,8 @@ The migration creates:
 - `finance_journal_lines`
 - `finance_recurring_templates`
 - `finance_recurring_skips`
+- `finance_recurring_occurrence_overrides`
+- `finance_entry_edit_history`
 
 Money is stored as integer cents. The UI and Telegram confirmations format cents as USD strings.
 
@@ -75,6 +77,8 @@ Monthly and yearly repeats preserve the original day where possible and clamp to
 
 Recurring skips are stored in `finance_recurring_skips`. Skipping an occurrence removes it from journal lists and projected balances. Re-checking the occurrence removes the skip.
 
+Single-occurrence recurring edits are stored as finite overrides in `finance_recurring_occurrence_overrides` and are rendered in place of the generated occurrence for that date. Overrides do not materialize the rest of the series.
+
 ## API
 
 Accounts:
@@ -91,6 +95,9 @@ Entries:
 ```text
 GET /api/finance/entries?start=YYYY-MM-DD&end=YYYY-MM-DD
 POST /api/finance/entries
+GET /api/finance/entries/:id
+PATCH /api/finance/entries/:id
+GET /api/finance/entries/:id/history
 DELETE /api/finance/entries/:id
 ```
 
@@ -146,6 +153,10 @@ Borrowed messages without `until` are treated as income:
 - `Borrowed $5 for School`
 
 Finance parsing activates when the message starts with `spent`, `received`, `got`, `earned`, `reconcile checking`, or `borrowed` / `I borrowed` followed by a valid money amount. Other messages continue through workout scheduling and Journal parsing.
+
+## Edit History
+
+Finance entry edits write audit rows to `finance_entry_edit_history`, including optional edit notes, before/after snapshots, and changed field names. History is available from entry detail/history endpoints for concrete journal entries and finite recurring occurrence overrides. List, Calendar, and day-detail payloads continue to return only the latest visible entry version.
 
 ## Web UI
 

@@ -26,6 +26,7 @@ import {
   projected_balances,
   set_default_bank_account,
   set_recurring_skip,
+  update_simple_finance_entry,
 } from '../functions/_lib/finance_repository.mjs';
 
 test('parses and formats money without floating point persistence', () => {
@@ -915,4 +916,76 @@ test('setting a default bank account unsets the previous default', async () => {
   assert.equal((await get_default_bank_account(db, 'default')).id, 'bank-b');
   await set_default_bank_account(db, 'default', 'bank-a');
   assert.equal((await get_default_bank_account(db, 'default')).id, 'bank-a');
+});
+
+test('finance entry edits create history with optional notes', async () => {
+  const db = new FakeD1();
+  await ensure_finance_system_accounts(db, 'default');
+  const entry = await create_simple_finance_entry(db, {
+    user_id: 'default',
+    entry_kind: 'expense',
+    amount: '5.00',
+    entry_date: '2026-06-01',
+    description: 'Pizza',
+  });
+  const updated = await update_simple_finance_entry(db, 'default', entry.id, {
+    amount: '7.50',
+    description: 'Pizza and soda',
+    edit_note: '  receipt corrected  ',
+  });
+  assert.equal(updated.amount_cents, 750);
+  assert.equal(updated.history.length, 1);
+  assert.equal(updated.history[0].note, 'receipt corrected');
+  assert.deepEqual(updated.history[0].changed_fields.sort(), ['amount_cents', 'description']);
+  assert.equal(updated.history[0].before_snapshot.amount_cents, 500);
+  assert.equal(updated.history[0].after_snapshot.amount_cents, 750);
+});
+
+test('recurring occurrence edit stores one override and updates projections without duplicates', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    is_default_bank_account: true,
+  });
+  const template = await create_recurring_template(db, 'default', {
+    id: 'rent-template',
+    entry_kind: 'expense',
+    amount: '10.00',
+    start_date: '2026-06-01',
+    frequency: 'daily',
+    description: 'Rent',
+    bank_account_id: 'checking',
+  });
+
+  const edited = await update_simple_finance_entry(db, 'default', `recurring:${template.id}:2026-06-03`, {
+    amount: '25.00',
+    description: 'Special rent',
+    edit_note: 'one day adjustment',
+  });
+  assert.equal(edited.amount_cents, 2500);
+  assert.equal(edited.history[0].target_type, 'recurring_occurrence');
+  assert.equal(edited.history[0].note, 'one day adjustment');
+
+  const entries = await list_finance_entries(db, { user_id: 'default', start_date: '2026-06-01', end_date: '2026-06-04' });
+  assert.deepEqual(entries.map((entry) => [entry.entry_date, entry.description, entry.amount_cents]), [
+    ['2026-06-01', 'Rent', 1000],
+    ['2026-06-02', 'Rent', 1000],
+    ['2026-06-03', 'Special rent', 2500],
+    ['2026-06-04', 'Rent', 1000],
+  ]);
+
+  const balances = await projected_balances(db, { user_id: 'default', start_date: '2026-06-01', end_date: '2026-06-04', account_id: 'checking' });
+  assert.deepEqual(balances.balances.map((row) => [row.date, row.balance_cents]), [
+    ['2026-06-01', 9000],
+    ['2026-06-02', 8000],
+    ['2026-06-03', 5500],
+    ['2026-06-04', 4500],
+  ]);
+
+  const day = await finance_day_detail(db, { user_id: 'default', date: '2026-06-03', as_of_date: '2026-06-01' });
+  assert.deepEqual(day.entries.map((entry) => [entry.description, entry.amount_cents, entry.source_kind]), [
+    ['Special rent', -2500, 'recurring_occurrence'],
+  ]);
 });
