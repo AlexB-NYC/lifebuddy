@@ -1484,10 +1484,79 @@ function editable_simple_entry_kind(entry) {
   return null;
 }
 
+function transfer_account_ids(entry = {}) {
+  const destination = (entry.lines || []).find((line) => line.account?.is_bank_account && line.debit_cents > 0);
+  const source = (entry.lines || []).find((line) => line.account?.is_bank_account && line.credit_cents > 0);
+  return {
+    from_account_id: source?.account_id || null,
+    to_account_id: destination?.account_id || null,
+  };
+}
+
 async function apply_simple_finance_entry_update(db, user_id, entry_id, updates, now = new Date()) {
   const current = await get_journal_entry(db, user_id, entry_id);
   if (!current) throw new Error('Entry not found.');
   if (current.recurring_template_id && !updates.__allow_recurring_override) throw new Error('Generated recurring entries cannot be edited.');
+
+  if (current.entry_kind === 'transfer') {
+    if (current.recurring_template_id && !updates.__allow_recurring_override) throw new Error('Generated recurring transfers cannot be edited.');
+    const current_transfer = transfer_account_ids(current);
+    const amount_cents = Object.prototype.hasOwnProperty.call(updates, 'amount_cents')
+      ? normalize_int(updates.amount_cents)
+      : Object.prototype.hasOwnProperty.call(updates, 'amount')
+        ? parse_money_to_cents(updates.amount)
+        : current.amount_cents;
+    if (amount_cents <= 0) throw new Error('Amount must be positive.');
+    const entry_date = Object.prototype.hasOwnProperty.call(updates, 'entry_date') || Object.prototype.hasOwnProperty.call(updates, 'date')
+      ? require_date(updates.entry_date || updates.date, 'entry_date')
+      : current.entry_date;
+    const description = Object.prototype.hasOwnProperty.call(updates, 'description')
+      ? clean_text(updates.description)
+      : current.description;
+    if (!description) throw new Error('Description is required.');
+    const from_account_id = Object.prototype.hasOwnProperty.call(updates, 'from_account_id') || Object.prototype.hasOwnProperty.call(updates, 'source_account_id')
+      ? clean_text(updates.from_account_id || updates.source_account_id)
+      : current_transfer.from_account_id;
+    const to_account_id = Object.prototype.hasOwnProperty.call(updates, 'to_account_id') || Object.prototype.hasOwnProperty.call(updates, 'destination_account_id')
+      ? clean_text(updates.to_account_id || updates.destination_account_id)
+      : current_transfer.to_account_id;
+    if (!from_account_id || !to_account_id) throw new Error('Source and destination accounts are required.');
+    if (from_account_id === to_account_id) throw new Error('Source and destination accounts must be different.');
+    const source_account = require_transfer_bank_account(await get_finance_account(db, user_id, from_account_id), 'Source account');
+    const destination_account = require_transfer_bank_account(await get_finance_account(db, user_id, to_account_id), 'Destination account');
+    const lines = [
+      { account_id: destination_account.id, debit_cents: amount_cents, credit_cents: 0, memo: 'Transfer in' },
+      { account_id: source_account.id, debit_cents: 0, credit_cents: amount_cents, memo: 'Transfer out' },
+    ];
+    validate_balanced_lines(lines);
+    const timestamp = now_iso(now);
+    await db.prepare(`
+      UPDATE finance_journal_entries
+      SET entry_date = ?1, description = ?2, source = ?3, raw_input = ?4, updated_at = ?5
+      WHERE user_id = ?6 AND id = ?7
+    `).bind(entry_date, description, current.source || 'web', current.raw_input ?? null, timestamp, user_id, entry_id).run();
+    await db.prepare('DELETE FROM finance_journal_lines WHERE entry_id = ?1').bind(entry_id).run();
+    for (const line of lines) {
+      await db.prepare(`
+        INSERT INTO finance_journal_lines (
+          id, entry_id, account_id, debit_cents, credit_cents, memo, created_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+      `).bind(crypto.randomUUID(), entry_id, line.account_id, line.debit_cents, line.credit_cents, line.memo, timestamp).run();
+    }
+    const updated = await get_journal_entry(db, user_id, entry_id);
+    const dirty_from = [current.entry_date, updated.entry_date].filter(Boolean).sort()[0];
+    await record_sync_change(db, {
+      user_id,
+      entity_type: 'finance_entry',
+      entity_id: entry_id,
+      operation: 'update',
+      record_json: updated,
+      scope_json: finance_sync_scope({ date: dirty_from }),
+      source: updated.source || 'api',
+    });
+    return updated;
+  }
 
   const current_kind = editable_simple_entry_kind(current);
   if (!current_kind) throw new Error('Only one-off income and expense entries can be edited here.');
@@ -1795,6 +1864,7 @@ async function list_recurring_overrides(db, user_id, template_ids = [], { start_
 }
 
 function history_snapshot(entry = {}) {
+  const transfer_accounts = entry?.entry_kind === 'transfer' ? transfer_account_ids(entry) : {};
   return {
     entry_key: finance_entry_key(entry),
     id: entry.id,
@@ -1804,6 +1874,8 @@ function history_snapshot(entry = {}) {
     amount_cents: normalize_int(entry.amount_cents),
     bank_account_id: (entry.lines || []).find((line) => line.account?.is_bank_account)?.account_id || null,
     offset_account_id: (entry.lines || []).find((line) => !line.account?.is_bank_account)?.account_id || null,
+    from_account_id: transfer_accounts.from_account_id || null,
+    to_account_id: transfer_accounts.to_account_id || null,
     recurring_template_id: entry.recurring_template_id || null,
     occurrence_date: entry.occurrence_date || null,
     tags: entry.tags || [],
@@ -1811,7 +1883,12 @@ function history_snapshot(entry = {}) {
 }
 
 function changed_fields(before_snapshot, after_snapshot) {
-  const fields = ['entry_date', 'description', 'entry_kind', 'amount_cents', 'bank_account_id', 'offset_account_id'];
+  const fields = ['entry_date', 'description', 'entry_kind', 'amount_cents'];
+  if (before_snapshot.entry_kind === 'transfer' || after_snapshot.entry_kind === 'transfer') {
+    fields.push('from_account_id', 'to_account_id');
+  } else {
+    fields.push('bank_account_id', 'offset_account_id');
+  }
   return fields.filter((field) => JSON.stringify(before_snapshot[field] ?? null) !== JSON.stringify(after_snapshot[field] ?? null));
 }
 
