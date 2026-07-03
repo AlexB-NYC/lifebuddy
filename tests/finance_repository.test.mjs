@@ -98,6 +98,31 @@ test('creates savings accounts, transfers, direct savings entries, and typed pro
   assert.equal(transfer.entry_kind, 'transfer');
   assert.equal(transfer.lines.reduce((sum, line) => sum + line.debit_cents, 0), transfer.lines.reduce((sum, line) => sum + line.credit_cents, 0));
 
+  const updated_transfer = await update_simple_finance_entry(db, 'default', transfer.id, {
+    entry_date: '2026-07-02',
+    amount: '12.50',
+    description: 'Updated savings move',
+    from_account_id: savings.id,
+    to_account_id: checking.id,
+    edit_note: 'Reversed transfer direction',
+  }, new Date('2026-07-02T12:00:00.000Z'));
+  assert.equal(updated_transfer.entry_kind, 'transfer');
+  assert.equal(updated_transfer.entry_date, '2026-07-02');
+  assert.equal(updated_transfer.description, 'Updated savings move');
+  assert.equal(updated_transfer.amount_cents, 1250);
+  assert.equal(updated_transfer.lines.length, 2);
+  assert.equal(updated_transfer.lines.reduce((sum, line) => sum + line.debit_cents, 0), 1250);
+  assert.equal(updated_transfer.lines.reduce((sum, line) => sum + line.credit_cents, 0), 1250);
+  assert.equal(updated_transfer.lines.find((line) => line.account_id === checking.id)?.debit_cents, 1250);
+  assert.equal(updated_transfer.lines.find((line) => line.account_id === savings.id)?.credit_cents, 1250);
+  assert.equal(updated_transfer.history[0].note, 'Reversed transfer direction');
+  assert.deepEqual(updated_transfer.history[0].changed_fields.sort(), ['amount_cents', 'description', 'entry_date', 'from_account_id', 'to_account_id'].sort());
+
+  await assert.rejects(() => update_simple_finance_entry(db, 'default', transfer.id, {
+    from_account_id: checking.id,
+    to_account_id: checking.id,
+  }), /different/);
+
   await assert.rejects(() => create_finance_transfer(db, {
     user_id: 'default',
     entry_date: '2026-07-01',
@@ -137,9 +162,9 @@ test('creates savings accounts, transfers, direct savings entries, and typed pro
     end_date: '2026-07-03',
   });
   assert.deepEqual(balances.balances.map((row) => [row.date, row.checking_balance_cents, row.savings_balance_cents]), [
-    ['2026-07-01', 9000, 3500],
-    ['2026-07-02', 9000, 4000],
-    ['2026-07-03', 9000, 3700],
+    ['2026-07-01', 10000, 2500],
+    ['2026-07-02', 11250, 1750],
+    ['2026-07-03', 11250, 1450],
   ]);
 });
 

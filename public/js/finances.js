@@ -576,12 +576,20 @@ function entry_bank_account_id(entry = {}) {
   return (entry.lines || []).find((line) => line.account?.is_bank_account)?.account_id || '';
 }
 
+function entry_transfer_from_account_id(entry = {}) {
+  return (entry.lines || []).find((line) => line.account?.is_bank_account && Number(line.credit_cents || 0) > 0)?.account_id || '';
+}
+
+function entry_transfer_to_account_id(entry = {}) {
+  return (entry.lines || []).find((line) => line.account?.is_bank_account && Number(line.debit_cents || 0) > 0)?.account_id || '';
+}
+
 function finance_entry_key(entry = {}) {
   return entry.entry_key || entry.stable_key || (entry.is_virtual || entry.recurring_template_id ? `recurring:${entry.recurring_template_id}:${entry.occurrence_date || entry.entry_date}` : `journal:${entry.id}`);
 }
 
 function can_edit_entry(entry = {}) {
-  return entry.entry_kind === 'expense' || entry.entry_kind === 'income';
+  return entry.entry_kind === 'expense' || entry.entry_kind === 'income' || entry.entry_kind === 'transfer';
 }
 
 function entry_kind_label(kind) {
@@ -609,6 +617,30 @@ function render_entry_history(entry, store) {
 }
 
 function render_entry_edit_form(entry, store) {
+  if (entry.entry_kind === 'transfer') {
+    return `
+      <form class="finance-edit-form" data-finance-entry-edit-form="${escape_html(finance_entry_key(entry))}" data-finance-entry-kind="transfer" novalidate>
+        <div class="app-form__row">
+          <label>Date <input name="entry_date" type="date" required value="${escape_html(entry.entry_date)}"></label>
+          <label>Amount <input name="amount" inputmode="decimal" required value="${escape_html(amount_input_value(entry))}"></label>
+        </div>
+        <label>Description <input name="description" required maxlength="240" value="${escape_html(entry.description)}"></label>
+        <div class="app-form__row">
+          <label>From account
+            <select name="from_account_id" required>${bank_options_html(store, entry_transfer_from_account_id(entry))}</select>
+          </label>
+          <label>To account
+            <select name="to_account_id" required>${bank_options_html(store, entry_transfer_to_account_id(entry))}</select>
+          </label>
+        </div>
+        <label>Edit note <textarea name="edit_note" rows="2" maxlength="500" placeholder="Optional note for this edit only"></textarea></label>
+        <div class="modal-actions">
+          <button class="btn-primary" type="submit">Save transfer</button>
+          <button class="btn-subtle" type="button" data-finance-cancel-edit-entry>Cancel</button>
+        </div>
+      </form>
+    `;
+  }
   return `
     <form class="finance-edit-form" data-finance-entry-edit-form="${escape_html(finance_entry_key(entry))}" novalidate>
       <div class="app-form__row">
@@ -1175,14 +1207,24 @@ export function wire_finance_controls(store, refresh) {
       if (entry_edit_form) {
         const id = entry_edit_form.dataset.financeEntryEditForm;
         set_status('Saving entry...');
-        await finance_api.entries.update(id, {
+        const payload = entry_edit_form.dataset.financeEntryKind === 'transfer'
+          ? {
+            entry_date: clean_form_value(entry_edit_form, 'entry_date'),
+            amount: clean_form_value(entry_edit_form, 'amount'),
+            description: clean_form_value(entry_edit_form, 'description'),
+            from_account_id: clean_form_value(entry_edit_form, 'from_account_id') || null,
+            to_account_id: clean_form_value(entry_edit_form, 'to_account_id') || null,
+            edit_note: clean_form_value(entry_edit_form, 'edit_note') || null,
+          }
+          : {
           entry_date: clean_form_value(entry_edit_form, 'entry_date'),
           entry_kind: clean_form_value(entry_edit_form, 'entry_kind'),
           amount: clean_form_value(entry_edit_form, 'amount'),
           description: clean_form_value(entry_edit_form, 'description'),
           bank_account_id: clean_form_value(entry_edit_form, 'bank_account_id') || null,
           edit_note: clean_form_value(entry_edit_form, 'edit_note') || null,
-        });
+        };
+        await finance_api.entries.update(id, payload);
         store.editing_entry_id = null;
       }
       if (recurring_edit_form) {
