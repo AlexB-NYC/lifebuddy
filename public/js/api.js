@@ -69,6 +69,8 @@ export const finance_api = {
     list: (start_date, end_date) => request_json(`/api/finance/entries?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
     create: (entry) => request_json('/api/finance/entries', { method: 'POST', body: JSON.stringify(entry) }),
     update: (id, updates) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    detail: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`),
+    history: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}/history`),
     delete: (id) => request_json(`/api/finance/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
   recurring: {

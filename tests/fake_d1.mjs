@@ -1294,6 +1294,12 @@ class FakeStatement {
       }
       return { success: true };
     }
+    if (normalized.startsWith('update finance_journal_entries set recurring_template_id =')) {
+      const [recurring_template_id, occurrence_date, updated_at, user_id, entry_id] = this.values;
+      const entry = this.db.finance_journal_entries.get(entry_id);
+      if (entry && entry.user_id === user_id) Object.assign(entry, { recurring_template_id, occurrence_date, updated_at });
+      return { success: true };
+    }
     if (normalized.startsWith('update finance_journal_entries set entry_date =')) {
       const [entry_date, description, source, raw_input, updated_at, user_id, entry_id] = this.values;
       const entry = this.db.finance_journal_entries.get(entry_id);
@@ -1377,6 +1383,21 @@ class FakeStatement {
       const [user_id, template_id] = this.values;
       const template = this.db.finance_recurring_templates.get(template_id);
       if (template?.user_id === user_id) this.db.finance_recurring_templates.delete(template_id);
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into finance_recurring_occurrence_overrides')) {
+      this.db.finance_recurring_occurrence_overrides.set(`${this.values[1]}:${this.values[2]}:${this.values[3]}`, {
+        id: this.values[0], user_id: this.values[1], recurring_entry_id: this.values[2], occurrence_date: this.values[3],
+        journal_entry_id: this.values[4], created_at: this.values[5], updated_at: this.values[6],
+      });
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into finance_entry_edit_history')) {
+      this.db.finance_entry_edit_history.set(this.values[0], {
+        id: this.values[0], user_id: this.values[1], target_type: this.values[2], journal_entry_id: this.values[3],
+        recurring_entry_id: this.values[4], occurrence_date: this.values[5], edited_at: this.values[6], note: this.values[7],
+        before_snapshot_json: this.values[8], after_snapshot_json: this.values[9], changed_fields_json: this.values[10],
+      });
       return { success: true };
     }
     if (normalized.startsWith('insert or ignore into finance_recurring_skips')) {
@@ -1717,6 +1738,24 @@ class FakeStatement {
       return [...this.db.finance_journal_entries.values()]
         .find((entry) => entry.user_id === user_id && entry.recurring_template_id === template_id) || null;
     }
+    if (normalized.includes('from finance_recurring_occurrence_overrides')) {
+      const [user_id, ...rest] = this.values;
+      const dates = normalized.includes('occurrence_date >=');
+      const start = dates ? rest.at(-2) : null;
+      const end = dates ? rest.at(-1) : null;
+      const template_ids = new Set(dates ? rest.slice(0, -2) : rest);
+      return { results: [...this.db.finance_recurring_occurrence_overrides.values()]
+        .filter((row) => row.user_id === user_id && template_ids.has(row.recurring_entry_id))
+        .filter((row) => !dates || (row.occurrence_date >= start && row.occurrence_date <= end)) };
+    }
+    if (normalized.includes('from finance_entry_edit_history')) {
+      const [user_id, id, occurrence_date] = this.values;
+      let rows = [...this.db.finance_entry_edit_history.values()].filter((row) => row.user_id === user_id);
+      if (normalized.includes('recurring_entry_id = ?2')) rows = rows.filter((row) => row.recurring_entry_id === id && row.occurrence_date === occurrence_date);
+      else rows = rows.filter((row) => row.journal_entry_id === id);
+      rows.sort((a, b) => String(b.edited_at).localeCompare(String(a.edited_at)));
+      return { results: rows };
+    }
     if (normalized.includes('from finance_recurring_templates') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, template_id] = this.values;
       const template = this.db.finance_recurring_templates.get(template_id);
@@ -1845,6 +1884,27 @@ class FakeStatement {
         .filter((template) => template.user_id === user_id)
         .filter((template) => Number(include_archived || 0) === 1 || Number(template.is_archived || 0) === 0)
         .sort((left, right) => String(left.start_date).localeCompare(String(right.start_date)) || String(left.description).localeCompare(String(right.description)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from finance_recurring_occurrence_overrides')) {
+      const [user_id, ...rest] = this.values;
+      const dates = normalized.includes('occurrence_date >=');
+      const start = dates ? rest.at(-2) : null;
+      const end = dates ? rest.at(-1) : null;
+      const template_ids = new Set(dates ? rest.slice(0, -2) : rest);
+      const rows = [...this.db.finance_recurring_occurrence_overrides.values()]
+        .filter((row) => row.user_id === user_id && template_ids.has(row.recurring_entry_id))
+        .filter((row) => !dates || (row.occurrence_date >= start && row.occurrence_date <= end));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from finance_entry_edit_history')) {
+      const [user_id, id, occurrence_date] = this.values;
+      let rows = [...this.db.finance_entry_edit_history.values()].filter((row) => row.user_id === user_id);
+      if (normalized.includes('recurring_entry_id = ?2')) rows = rows.filter((row) => row.recurring_entry_id === id && row.occurrence_date === occurrence_date);
+      else rows = rows.filter((row) => row.journal_entry_id === id);
+      rows.sort((a, b) => String(b.edited_at).localeCompare(String(a.edited_at)));
       return { results: rows };
     }
 
@@ -2248,6 +2308,8 @@ export class FakeD1 {
     this.finance_journal_lines = new Map();
     this.finance_recurring_templates = new Map();
     this.finance_recurring_skips = new Map();
+    this.finance_recurring_occurrence_overrides = new Map();
+    this.finance_entry_edit_history = new Map();
     this.tags = new Map();
     this.taggings = new Map();
     this.user_identities = new Map();
