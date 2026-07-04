@@ -630,6 +630,132 @@ test('finance recurring update and delete change future projections while preser
   assert.equal(missing_delete.status, 404);
 });
 
+test('finance entry update accepts encoded and raw stable journal keys and records history', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  const entry_response = await createEntry({
+    request: json_request('/api/finance/entries', {
+      entry_kind: 'expense',
+      amount: '10.00',
+      entry_date: '2026-06-02',
+      description: 'Lunch',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+  const entry_body = await entry_response.json();
+  const stable_key = `journal:${entry_body.data.id}`;
+
+  const encoded_response = await updateEntry({
+    request: json_request(`/api/finance/entries/${encodeURIComponent(stable_key)}`, {
+      entry_kind: 'expense',
+      amount: '12.00',
+      entry_date: '2026-06-02',
+      description: 'Lunch combo',
+      bank_account_id: 'checking',
+      edit_note: 'receipt correction',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: encodeURIComponent(stable_key) },
+  });
+  const encoded_body = await encoded_response.json();
+  assert.equal(encoded_response.status, 200);
+  assert.equal(encoded_body.data.description, 'Lunch combo');
+  assert.equal(encoded_body.data.amount_cents, 1200);
+  assert.equal(encoded_body.data.history.length, 1);
+  assert.equal(encoded_body.data.history[0].note, 'receipt correction');
+
+  const raw_response = await updateEntry({
+    request: json_request(`/api/finance/entries/${stable_key}`, {
+      entry_kind: 'expense',
+      amount: '13.00',
+      entry_date: '2026-06-02',
+      description: 'Lunch combo edited again',
+      bank_account_id: 'checking',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: stable_key },
+  });
+  const raw_body = await raw_response.json();
+  assert.equal(raw_response.status, 200);
+  assert.equal(raw_body.data.description, 'Lunch combo edited again');
+  assert.equal(raw_body.data.amount_cents, 1300);
+  assert.equal(raw_body.data.history.length, 2);
+});
+
+test('finance entry update stable key errors return JSON statuses', async () => {
+  const db = new FakeD1();
+  const invalid = await updateEntry({
+    request: json_request('/api/finance/entries/recurring%3Abad', { amount: '1.00' }, 'PATCH'),
+    env: env(db),
+    params: { id: 'recurring%3Abad' },
+  });
+  const invalid_body = await invalid.json();
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid_body.success, false);
+
+  const missing = await updateEntry({
+    request: json_request('/api/finance/entries/journal%3Amissing', { amount: '1.00' }, 'PATCH'),
+    env: env(db),
+    params: { id: 'journal%3Amissing' },
+  });
+  const missing_body = await missing.json();
+  assert.equal(missing.status, 404);
+  assert.equal(missing_body.success, false);
+});
+
+test('finance entry update accepts encoded projected recurring occurrence keys', async () => {
+  const db = new FakeD1();
+  await createAccount({
+    request: json_request('/api/finance/accounts', {
+      id: 'checking',
+      name: 'Checking',
+      initial_balance: '100.00',
+      is_default_bank_account: true,
+    }),
+    env: env(db),
+  });
+  await createRecurring({
+    request: json_request('/api/finance/recurring', {
+      id: 'coffee',
+      entry_kind: 'expense',
+      amount: '5.00',
+      description: 'Coffee',
+      start_date: '2026-06-01',
+      frequency: 'daily',
+      bank_account_id: 'checking',
+    }),
+    env: env(db),
+  });
+
+  const key = 'recurring:coffee:2026-06-03';
+  const response = await updateEntry({
+    request: json_request(`/api/finance/entries/${encodeURIComponent(key)}`, {
+      entry_kind: 'expense',
+      amount: '7.00',
+      entry_date: '2026-06-03',
+      description: 'Large coffee',
+      bank_account_id: 'checking',
+      edit_note: 'one day upgrade',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: encodeURIComponent(key) },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.data.description, 'Large coffee');
+  assert.equal(body.data.history[0].target_type, 'recurring_occurrence');
+  assert.equal(body.data.history[0].note, 'one day upgrade');
+});
+
 test('finance entry update rejects invalid payloads', async () => {
   const db = new FakeD1();
   const response = await updateEntry({
