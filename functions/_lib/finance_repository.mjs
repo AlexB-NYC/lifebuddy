@@ -1945,8 +1945,17 @@ export async function get_finance_entry_edit_history(db, user_id, entry_key_or_i
   return (result.results || []).map(normalize_history_row).filter(Boolean);
 }
 
-function parse_finance_entry_key(value) {
+function decode_finance_entry_key(value) {
   const text = String(value || '');
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    throw new Error('Invalid finance entry key.');
+  }
+}
+
+function parse_finance_entry_key(value) {
+  const text = decode_finance_entry_key(value);
   if (text.startsWith('journal:')) return { type: 'journal', journal_entry_id: text.slice(8) };
   if (text.startsWith('recurring:')) {
     const [, recurring_entry_id, occurrence_date] = text.match(/^recurring:([^:]+):(\d{4}-\d{2}-\d{2})$/) || [];
