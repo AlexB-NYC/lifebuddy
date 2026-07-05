@@ -7,7 +7,12 @@ import {
   calendar_day_relation,
   calendar_range_for_months,
   calendar_range_for_view,
+  calendar_range_for_zoom,
   calendar_range_title,
+  calendar_snap_zoom_value,
+  calendar_zoom_label,
+  calendar_density_for_range,
+  format_calendar_range_title,
   calendar_item_display_label,
   calendar_card_location,
   calendar_cell_location,
@@ -1308,4 +1313,40 @@ test('calendar item display labels remove only redundant workout prefixes', () =
   assert.equal(calendar_item_display_label({ kind: 'workout', title: 'Workout: Otto Lake Workout #1' }), 'Otto Lake Workout #1');
   assert.equal(calendar_item_display_label({ kind: 'activity', title: 'Workout: planning meeting' }), 'Workout: planning meeting');
   assert.equal(calendar_item_display_label({ kind: 'workout', workout_name: 'Strength Day' }), 'Strength Day');
+});
+
+
+test('calendar zoom ranges preserve sticky stops and useful intermediate windows', () => {
+  const anchor = new Date(2026, 6, 8);
+  assert.deepEqual(calendar_range_for_zoom(anchor, 0).start, '2026-07-05');
+  assert.deepEqual(calendar_range_for_zoom(anchor, 35).start, '2026-07-01');
+  assert.deepEqual(calendar_range_for_zoom(anchor, 65).end, '2026-09-30');
+  assert.deepEqual(calendar_range_for_zoom(anchor, 100).end, '2026-12-31');
+  const intermediate = calendar_range_for_zoom(anchor, 50);
+  assert.equal(intermediate.view, 'range');
+  assert.equal(intermediate.days > 31 && intermediate.days < 92, true);
+});
+
+test('calendar zoom snap behavior is magnetic but preserves intermediates', () => {
+  assert.equal(calendar_snap_zoom_value(33), 35);
+  assert.equal(calendar_snap_zoom_value(64), 65);
+  assert.equal(calendar_snap_zoom_value(69), 69);
+  assert.equal(calendar_snap_zoom_value(96), 96);
+  assert.equal(calendar_snap_zoom_value(99), 100);
+});
+
+test('calendar zoom labels and range titles describe actual ranges', () => {
+  const anchor = new Date(2026, 6, 8);
+  assert.equal(calendar_zoom_label(0, calendar_range_for_zoom(anchor, 0)), 'Week');
+  assert.equal(calendar_zoom_label(35, calendar_range_for_zoom(anchor, 35)), 'Month');
+  assert.equal(calendar_zoom_label(50, calendar_range_for_zoom(anchor, 50)), '2 months');
+  assert.equal(calendar_zoom_label(100, calendar_range_for_zoom(anchor, 100)), 'Year');
+  assert.equal(format_calendar_range_title(calendar_range_for_zoom(anchor, 50)), 'Jun 8 – Aug 8, 2026');
+});
+
+test('calendar density derives roomy standard compact and symbolic tiers', () => {
+  assert.equal(calendar_density_for_range({ days: 7 }), 'roomy');
+  assert.equal(calendar_density_for_range({ days: 31 }), 'standard');
+  assert.equal(calendar_density_for_range({ days: 92 }), 'compact');
+  assert.equal(calendar_density_for_range({ days: 365 }), 'symbolic');
 });

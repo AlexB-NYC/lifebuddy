@@ -1160,9 +1160,19 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-header__controls { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .calendar-nav { display: flex; align-items: center; gap: .35rem; }
 .calendar-nav__button { padding: .35rem .65rem; font-size: .78rem; }
-.calendar-view-switcher { display: flex; align-items: center; gap: .2rem; border: 1px solid var(--color-border); border-radius: 999px; background: rgba(3, 8, 18, .34); padding: .18rem; overflow-x: auto; max-width: 100%; }
-.calendar-view-switcher__button { border: 0; border-radius: 999px; background: transparent; color: var(--color-muted); cursor: pointer; font: inherit; font-size: .78rem; font-weight: 800; padding: .35rem .65rem; white-space: nowrap; }
-.calendar-view-switcher__button.is-active { background: var(--color-accent); color: #06111f; }
+.calendar-zoom-control { display: grid; gap: .25rem; min-width: min(100%, 18rem); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: rgba(3, 8, 18, .34); padding: .45rem .65rem; }
+.calendar-zoom-control__label { color: var(--color-muted); font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.calendar-zoom-slider { width: 100%; accent-color: var(--color-accent); cursor: pointer; }
+.calendar-zoom-ticks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.calendar-zoom-tick { border: 0; border-radius: 999px; background: transparent; color: var(--color-muted); cursor: pointer; font: inherit; font-size: .72rem; font-weight: 800; padding: .18rem .25rem; white-space: nowrap; }
+.calendar-zoom-tick:hover, .calendar-zoom-tick:focus-visible { color: var(--color-text); background: rgba(76, 201, 240, .1); }
+.calendar-zoom-tick.is-active { background: var(--color-accent); color: #06111f; }
+.calendar-range-view { display: grid; gap: var(--space-3); align-items: start; }
+.calendar-range-view--roomy { grid-template-columns: 1fr; }
+.calendar-range-view--standard { grid-template-columns: 1fr; }
+.calendar-range-view--compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.calendar-range-view--symbolic { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 .calendar-week-view { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; }
 .calendar-day--week { min-height: 18rem; }
 .calendar-three-month-view { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
@@ -1191,7 +1201,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-year-dot--note { background: #fef3c7; }
 
 @media (max-width: 920px) {
-  .calendar-week-view, .calendar-three-month-view, .calendar-year-view { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calendar-week-view, .calendar-three-month-view, .calendar-year-view, .calendar-range-view--compact, .calendar-range-view--symbolic { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calendar-day--week { min-height: 12rem; }
   .calendar-month--compact .calendar-grid, .calendar-month--year .calendar-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-left: 0; }
   .calendar-month--compact .calendar-day--empty, .calendar-month--year .calendar-day--empty { display: block; }
@@ -1199,9 +1209,9 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 
 @media (max-width: 520px) {
   .calendar-header__controls { align-items: stretch; width: 100%; justify-content: flex-start; }
-  .calendar-nav, .calendar-view-switcher { width: 100%; }
+  .calendar-nav, .calendar-zoom-control { width: 100%; }
   .calendar-nav__button { flex: 1 1 0; }
-  .calendar-week-view, .calendar-three-month-view, .calendar-year-view { grid-template-columns: 1fr; }
+  .calendar-week-view, .calendar-three-month-view, .calendar-year-view, .calendar-range-view--compact, .calendar-range-view--symbolic { grid-template-columns: 1fr; }
   .calendar-month--compact .calendar-day, .calendar-month--year .calendar-day { overflow: hidden; }
   .calendar-month--year .calendar-day::before, .calendar-month--compact .calendar-day::before { content: none; }
 }

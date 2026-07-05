@@ -85,11 +85,15 @@
                 <button class="button button-ghost calendar-nav__button" type="button" id="calendar-prev">Previous</button>
                 <button class="button button-ghost calendar-nav__button" type="button" id="calendar-next">Next</button>
               </div>
-              <div class="calendar-view-switcher" role="group" aria-label="Calendar view">
-                <button type="button" class="calendar-view-switcher__button is-active" data-calendar-view="month" aria-pressed="true">Month</button>
-                <button type="button" class="calendar-view-switcher__button" data-calendar-view="week" aria-pressed="false">Week</button>
-                <button type="button" class="calendar-view-switcher__button" data-calendar-view="three_month" aria-pressed="false">3 Month</button>
-                <button type="button" class="calendar-view-switcher__button" data-calendar-view="year" aria-pressed="false">Year</button>
+              <div class="calendar-zoom-control" aria-label="Calendar range zoom">
+                <label class="calendar-zoom-control__label" for="calendar-zoom-slider">Calendar range</label>
+                <input id="calendar-zoom-slider" class="calendar-zoom-slider" type="range" min="0" max="100" step="1" value="35" aria-valuetext="Month">
+                <div class="calendar-zoom-ticks" aria-label="Calendar range shortcuts">
+                  <button type="button" class="calendar-zoom-tick" data-calendar-zoom="0" aria-pressed="false">Week</button>
+                  <button type="button" class="calendar-zoom-tick is-active" data-calendar-zoom="35" aria-pressed="true">Month</button>
+                  <button type="button" class="calendar-zoom-tick" data-calendar-zoom="65" aria-pressed="false">3 Month</button>
+                  <button type="button" class="calendar-zoom-tick" data-calendar-zoom="100" aria-pressed="false">Year</button>
+                </div>
               </div>
             </div>
           </div>
