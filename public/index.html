@@ -79,7 +79,19 @@
         <div class="calendar-header calendar-panel__sticky">
           <div class="calendar-header__top calendar-panel__head">
             <h3 id="calendar-panel-title">Calendar</h3>
-            <div id="calendar-current-month" class="calendar-current-month" aria-live="polite"></div>
+            <div class="calendar-header__controls">
+              <div id="calendar-current-month" class="calendar-current-month" aria-live="polite"></div>
+              <div class="calendar-nav" aria-label="Calendar navigation">
+                <button class="button button-ghost calendar-nav__button" type="button" id="calendar-prev">Previous</button>
+                <button class="button button-ghost calendar-nav__button" type="button" id="calendar-next">Next</button>
+              </div>
+              <div class="calendar-view-switcher" role="group" aria-label="Calendar view">
+                <button type="button" class="calendar-view-switcher__button is-active" data-calendar-view="month" aria-pressed="true">Month</button>
+                <button type="button" class="calendar-view-switcher__button" data-calendar-view="week" aria-pressed="false">Week</button>
+                <button type="button" class="calendar-view-switcher__button" data-calendar-view="three_month" aria-pressed="false">3 Month</button>
+                <button type="button" class="calendar-view-switcher__button" data-calendar-view="year" aria-pressed="false">Year</button>
+              </div>
+            </div>
           </div>
           <div class="calendar-header__weekdays calendar-weekdays-sticky" aria-hidden="true">
             <span class="calendar-weekday">Sun</span>
