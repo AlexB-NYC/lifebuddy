@@ -256,6 +256,13 @@ export function calendar_daily_finance_badges(day = {}) {
   return badges;
 }
 
+export function has_finance_activity(day = {}) {
+  const finance = day?.finance || day || {};
+  if (!finance || finance.available === false) return false;
+  if (Array.isArray(finance.entries) && finance.entries.length > 0) return true;
+  return calendar_daily_finance_badges(finance).length > 0;
+}
+
 export function normalize_calendar_time(value) {
   const raw = String(value || '').trim();
   if (!raw) return null;
@@ -1150,7 +1157,7 @@ export function calendar_day_indicator_categories(day = {}, balance = null) {
   if (day?.entries?.length || day?.journal_entries?.some((entry) => entry.entry_type !== 'todo')) categories.push('activity');
   if (day?.workouts?.length) categories.push('workout');
   if (day?.journal_entries?.some((entry) => entry.entry_type === 'todo')) categories.push('todo');
-  if (calendar_daily_finance_badges(day).length || balance) categories.push('finance');
+  if (has_finance_activity(day)) categories.push('finance');
   if (day?.notes || day?.journal_notes?.length) categories.push('note');
   return [...new Set(categories)];
 }

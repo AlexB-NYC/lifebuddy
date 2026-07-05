@@ -28,6 +28,7 @@ import {
   display_location_for_day,
   finance_balance_for_day,
   get_scroll_container,
+  has_finance_activity,
   layoutDayTimelineItems,
   lodging_items_for_day,
   location_source_for_day,
@@ -1355,6 +1356,40 @@ test('calendar day indicator categories summarize symbolic year cells without la
     notes: 'Bring jacket',
     finance: { debits_cents: 100 },
   }), ['workout', 'todo', 'finance', 'note']);
+});
+
+test('calendar finance activity ignores projected balance-only metadata', () => {
+  const balance = { date: '2026-07-05', balance_cents: 12345, checking_balance: '$123.45' };
+  const finance = {
+    projected_total_balance_cents: 12345,
+    checking_projected_balance_cents: 12345,
+    accounts: [{ projected_balance_cents: 12345 }],
+    entries: [],
+  };
+
+  assert.equal(has_finance_activity({ finance }), false);
+  assert.deepEqual(calendar_day_indicator_categories({
+    journal_entries: [{ entry_type: 'todo', title: 'Pack' }],
+    finance,
+  }, balance), ['todo']);
+});
+
+test('calendar finance activity detects debits credits and transfer entries', () => {
+  assert.equal(has_finance_activity({ finance: { debits_cents: 2500 } }), true);
+  assert.equal(has_finance_activity({ finance: { credits_cents: 5000 } }), true);
+  assert.equal(has_finance_activity({
+    finance: {
+      debits_cents: 0,
+      credits_cents: 0,
+      entries: [{ entry_kind: 'transfer', amount_cents: 0, description: 'Move to savings' }],
+    },
+  }), true);
+  assert.deepEqual(calendar_day_indicator_categories({
+    work_shifts: [{ title: 'Shift' }],
+    workouts: [{ title: 'Otto Lake Workout #1' }],
+    journal_entries: [{ entry_type: 'todo', title: 'Pack' }],
+    finance: { entries: [{ entry_kind: 'transfer', amount_cents: 0 }] },
+  }), ['work', 'workout', 'todo', 'finance']);
 });
 
 test('calendar zoom labels and range titles describe actual ranges', () => {
