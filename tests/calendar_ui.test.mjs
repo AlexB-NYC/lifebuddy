@@ -29,6 +29,7 @@ import {
   finance_balance_for_day,
   get_scroll_container,
   has_finance_activity,
+  is_fitness_tagged_activity,
   layoutDayTimelineItems,
   lodging_items_for_day,
   location_source_for_day,
@@ -638,6 +639,25 @@ test('calendar item time ranges expose stacked start and end times for range ite
     start_time: '09:00',
     end_time: null,
   });
+});
+
+test('calendar fitness-tagged journal entries reuse workout styling', () => {
+  assert.equal(is_fitness_tagged_activity({ tags: [{ name: 'fitness' }] }), true);
+  assert.equal(is_fitness_tagged_activity({ tags: [{ name: 'Fitness' }] }), true);
+  assert.equal(is_fitness_tagged_activity({ tags: [{ name: 'FITNESS' }] }), true);
+  assert.equal(is_fitness_tagged_activity({ tags: [{ name: 'finances' }] }), false);
+
+  const snippets = calendar_card_snippets({
+    journal_entries: [
+      { id: 'run', title: 'Run', entry_date: '2026-06-20', start_time: '08:00', tags: [{ name: 'FITNESS' }] },
+      { id: 'budget', title: 'Budget review', entry_date: '2026-06-20', start_time: '09:00', tags: [{ name: 'finance' }] },
+    ],
+  });
+
+  assert.deepEqual(snippets.map((snippet) => [snippet.type, snippet.className]), [
+    ['workout', 'calendar-line calendar-line--workout'],
+    ['journal', 'calendar-line calendar-line--journal'],
+  ]);
 });
 
 test('calendar card snippets structure timed ranges and single-time items separately', () => {

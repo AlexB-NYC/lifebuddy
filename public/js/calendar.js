@@ -391,7 +391,7 @@ export function whats_going_on_items(day = {}) {
   }));
   const journal_items = [...(day.journal_entries || []), ...(day.journal_notes || [])].map((entry, index) => ({
     id: entry.id,
-    type: entry.kind === 'note' ? 'note' : 'journal',
+    type: entry.kind === 'note' ? 'note' : calendar_activity_type(entry, 'journal'),
     time: journal_sort_time(entry),
     label: journal_snippet(entry),
     completed: entry.entry_type === 'todo' && entry.status === 'done',
@@ -655,6 +655,14 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   };
 }
 
+export function is_fitness_tagged_activity(activity = {}) {
+  return (activity.tags || []).some((tag) => String(tag?.name || tag).trim().toLowerCase() === 'fitness');
+}
+
+function calendar_activity_type(item = {}, fallback_type = 'journal') {
+  return fallback_type === 'journal' && is_fitness_tagged_activity(item) ? 'workout' : fallback_type;
+}
+
 function snippet_class(type, { completed = false, is_timed_range = false } = {}) {
   return [
     'calendar-line',
@@ -735,7 +743,7 @@ export function calendar_card_snippets(day = {}) {
     const is_note = entry.kind === 'note';
     const hide_semantic_time = display_time === null && (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time));
     return calendar_card_snippet({
-      type: is_note ? 'note' : 'journal',
+      type: is_note ? 'note' : calendar_activity_type(entry, 'journal'),
       item: hide_semantic_time ? { ...entry, start_time: null } : entry,
       label: entry.title || (is_note ? 'Note' : 'Journal entry'),
       completed: entry.entry_type === 'todo' && entry.status === 'done',
