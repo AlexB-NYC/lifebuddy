@@ -12,6 +12,9 @@ import {
   calendar_snap_zoom_value,
   calendar_zoom_label,
   calendar_density_for_range,
+  calendar_range_step,
+  calendar_adjacent_anchor_date,
+  calendar_day_indicator_categories,
   format_calendar_range_title,
   calendar_item_display_label,
   calendar_card_location,
@@ -1333,6 +1336,25 @@ test('calendar zoom snap behavior is magnetic but preserves intermediates', () =
   assert.equal(calendar_snap_zoom_value(69), 69);
   assert.equal(calendar_snap_zoom_value(96), 96);
   assert.equal(calendar_snap_zoom_value(99), 100);
+});
+
+test('calendar range stepping matches sticky and intermediate zoom scales', () => {
+  const anchor = new Date(2026, 6, 5);
+  assert.equal(calendar_range_step(calendar_range_for_zoom(anchor, 0), 0).amount, 7);
+  assert.equal(calendar_adjacent_anchor_date(anchor, 1, 0).toISOString().slice(0, 10), '2026-07-12');
+  assert.equal(calendar_adjacent_anchor_date(anchor, 1, 35).toISOString().slice(0, 10), '2026-08-01');
+  assert.equal(calendar_adjacent_anchor_date(anchor, 1, 65).toISOString().slice(0, 10), '2026-10-01');
+  assert.equal(calendar_adjacent_anchor_date(anchor, 1, 100).toISOString().slice(0, 10), '2027-01-01');
+  assert.ok(calendar_range_step(calendar_range_for_zoom(anchor, 50), 50).amount >= 35);
+});
+
+test('calendar day indicator categories summarize symbolic year cells without labels', () => {
+  assert.deepEqual(calendar_day_indicator_categories({
+    workouts: [{ title: 'Workout: Otto Lake Workout #1' }],
+    journal_entries: [{ entry_type: 'todo', title: 'Pack' }],
+    notes: 'Bring jacket',
+    finance: { debits_cents: 100 },
+  }), ['workout', 'todo', 'finance', 'note']);
 });
 
 test('calendar zoom labels and range titles describe actual ranges', () => {
