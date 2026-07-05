@@ -44,6 +44,25 @@ export function parse_tag_names(value, options = {}) {
   return tags;
 }
 
+async function find_existing_tag(db, user_id, name, slug) {
+  const tag = await db.prepare(`
+    SELECT id, user_id, name, slug, created_at, updated_at
+    FROM tags
+    WHERE user_id = ?1 AND lower(name) = lower(?2)
+    ORDER BY created_at ASC, id ASC
+    LIMIT 1
+  `).bind(user_id, name).first();
+  if (tag) return tag;
+
+  return db.prepare(`
+    SELECT id, user_id, name, slug, created_at, updated_at
+    FROM tags
+    WHERE user_id = ?1 AND slug = ?2
+    ORDER BY created_at ASC, id ASC
+    LIMIT 1
+  `).bind(user_id, slug).first();
+}
+
 export async function ensure_tags(db, user_id, tag_names) {
   const normalized = parse_tag_names(tag_names);
   const now = new Date().toISOString();
@@ -51,11 +70,10 @@ export async function ensure_tags(db, user_id, tag_names) {
 
   for (const name of normalized) {
     const slug = slugify_tag_name(name);
-    let tag = await db.prepare(`
-      SELECT id, user_id, name, slug, created_at, updated_at
-      FROM tags
-      WHERE user_id = ?1 AND slug = ?2
-    `).bind(user_id, slug).first();
+    // Prefer an existing row with the same display name ignoring case so
+    // incoming casing does not create duplicate tags or rename canonical tags.
+    // If legacy duplicates differ only by case, choose the oldest/lowest id.
+    let tag = await find_existing_tag(db, user_id, name, slug);
 
     if (!tag) {
       await db.prepare(`
@@ -63,11 +81,7 @@ export async function ensure_tags(db, user_id, tag_names) {
         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
       `).bind(crypto.randomUUID(), user_id, name, slug, now, now).run();
 
-      tag = await db.prepare(`
-        SELECT id, user_id, name, slug, created_at, updated_at
-        FROM tags
-        WHERE user_id = ?1 AND slug = ?2
-      `).bind(user_id, slug).first();
+      tag = await find_existing_tag(db, user_id, name, slug);
     }
 
     if (tag) tags.push(tag);
