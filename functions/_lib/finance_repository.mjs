@@ -2071,6 +2071,12 @@ function summarize_finance_entry_for_day(entry = {}, account_map = new Map(), { 
   const amount_cents = visible_lines.reduce((sum, line) => (
     sum + normalize_int(line.debit_cents) - normalize_int(line.credit_cents)
   ), 0);
+  const movement_amount_cents = visible_lines.reduce((max, line) => (
+    Math.max(max, normalize_int(line.debit_cents), normalize_int(line.credit_cents))
+  ), 0);
+  const display_amount_cents = entry.entry_kind === 'transfer' && amount_cents === 0
+    ? movement_amount_cents
+    : amount_cents;
   const first_account = account_map.get(visible_lines[0].account_id) || visible_lines[0].account || null;
   const source_kind = source_kind_for_entry(entry);
   const display_status = display_status_for_entry(entry, as_of_date);
@@ -2089,6 +2095,9 @@ function summarize_finance_entry_for_day(entry = {}, account_map = new Map(), { 
     account_type: visible_lines.length === 1 ? first_account?.bank_account_type || 'checking' : 'multiple',
     amount_cents,
     amount: format_cents_usd(amount_cents),
+    display_amount_cents,
+    display_amount: format_cents_usd(display_amount_cents),
+    transfer_amount_cents: entry.entry_kind === 'transfer' ? movement_amount_cents : null,
     date: entry.entry_date,
     entry_kind: entry.entry_kind || 'journal',
     recurring_entry_id: entry.recurring_template_id || null,

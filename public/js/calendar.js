@@ -370,10 +370,12 @@ export function whats_going_on_items(day = {}) {
     order: activities.length + work_shifts.length + index,
   }));
   const journal_items = [...(day.journal_entries || []), ...(day.journal_notes || [])].map((entry, index) => ({
+    id: entry.id,
     type: entry.kind === 'note' ? 'note' : 'journal',
     time: journal_sort_time(entry),
     label: journal_snippet(entry),
     completed: entry.entry_type === 'todo' && entry.status === 'done',
+    is_todo: entry.kind !== 'note' && entry.entry_type === 'todo',
     order: activities.length + work_shifts.length + workouts.length + index,
   }));
   const type_order = { activity: 0, work: 1, workout: 2, journal: 3, note: 4 };
@@ -1256,7 +1258,20 @@ function add_detail_items(body, items) {
     const line = document.createElement('li');
     line.className = `calendar-detail-list__item calendar-detail-list__item--${item.type}`;
     if (item.completed) line.classList.add('calendar-detail-list__item--completed');
-    line.textContent = item.label;
+    if (item.is_todo && item.id && !item.completed) {
+      const complete = document.createElement('button');
+      complete.type = 'button';
+      complete.className = 'calendar-todo-complete';
+      complete.dataset.calendarTodoComplete = String(item.id);
+      complete.title = 'Mark todo complete';
+      complete.setAttribute('aria-label', 'Mark todo complete');
+      complete.textContent = '✓';
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      line.append(complete, label);
+    } else {
+      line.textContent = item.label;
+    }
     list.appendChild(line);
   });
   body.appendChild(list);
@@ -1282,7 +1297,17 @@ function add_travel_subsection(body, title, action, items, empty_text, formatter
   body.appendChild(subsection);
 }
 
-function finance_amount_class(cents) {
+function finance_entry_display_amount_cents(entry = {}) {
+  if (Number.isFinite(Number(entry.display_amount_cents))) return Number(entry.display_amount_cents);
+  if (entry.entry_kind === 'transfer') {
+    if (Number.isFinite(Number(entry.transfer_amount_cents))) return Number(entry.transfer_amount_cents);
+    if (Number.isFinite(Number(entry.amount_cents)) && Number(entry.amount_cents) !== 0) return Math.abs(Number(entry.amount_cents));
+  }
+  return Number(entry.amount_cents) || 0;
+}
+
+function finance_amount_class(cents, entry = {}) {
+  if (entry.entry_kind === 'transfer') return 'day-finance-amount day-finance-amount--neutral';
   const amount = Number(cents) || 0;
   if (amount > 0) return 'day-finance-amount day-finance-amount--positive';
   if (amount < 0) return 'day-finance-amount day-finance-amount--negative';
@@ -1393,8 +1418,11 @@ function add_day_finance_entries(body, entries = []) {
     main.append(description, detail);
 
     const amount = document.createElement('span');
-    amount.className = finance_amount_class(entry.amount_cents);
-    amount.textContent = format_signed_currency_cents(entry.amount_cents);
+    const display_amount_cents = finance_entry_display_amount_cents(entry);
+    amount.className = finance_amount_class(display_amount_cents, entry);
+    amount.textContent = entry.entry_kind === 'transfer'
+      ? format_currency_cents(Math.abs(display_amount_cents))
+      : format_signed_currency_cents(display_amount_cents);
     row.append(main, amount);
     list.appendChild(row);
   });
@@ -1766,7 +1794,7 @@ function wire_day_modal(store) {
     }
     close_day_modal();
   });
-  body?.addEventListener('click', (event) => {
+  body?.addEventListener('click', async (event) => {
     const toggle = event.target.closest('[data-calendar-toggle]');
     if (toggle) {
       const section = toggle.closest('.calendar-detail-section');
@@ -1775,6 +1803,28 @@ function wire_day_modal(store) {
       toggle.setAttribute('aria-expanded', next_expanded ? 'true' : 'false');
       section?.classList.toggle('is-collapsed', !next_expanded);
       if (content) content.hidden = !next_expanded;
+      return;
+    }
+    const complete_todo = event.target.closest('[data-calendar-todo-complete]');
+    if (complete_todo) {
+      const todo_id = complete_todo.dataset.calendarTodoComplete;
+      complete_todo.disabled = true;
+      set_status('Completing todo...');
+      try {
+        await journal_api.update(todo_id, { completed: true });
+        const date = store.selected_day?.date;
+        const updated_day = date ? await calendar_api.get_day(date) : null;
+        if (updated_day) {
+          store_refreshed_day(store, updated_day);
+          const container = document.getElementById('calendar-container');
+          if (container) apply_day_data(container, store);
+          open_day_modal_with_day(updated_day);
+        }
+        set_status('Todo completed.');
+      } catch (error) {
+        complete_todo.disabled = false;
+        set_status(error.message);
+      }
       return;
     }
     if (event.target.closest('[data-calendar-location-edit]')) {
