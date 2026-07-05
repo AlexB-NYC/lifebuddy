@@ -455,6 +455,40 @@ test('render_day_finance future scheduled entries do not create a posted group',
   }
 });
 
+
+test('render_day_finance shows transfer movement amount with neutral styling', () => {
+  const original_document = global.document;
+  global.document = {
+    createElement: (tagName) => new FakeElement(tagName),
+  };
+  try {
+    const body = new FakeElement('div');
+    render_day_finance(body, {
+      date: '2026-06-10',
+      date_relation: 'future',
+      has_accounts: true,
+      has_meaningful_balance: true,
+      projected_total_balance: '$100.00',
+      day_delta_cents: 0,
+      scheduled_day_delta_cents: 0,
+      money_in_cents: 0,
+      money_out_cents: 0,
+      accounts: [{ id: 'checking', name: 'Checking', projected_balance: '$100.00', day_delta_cents: 0 }],
+      entries: [
+        { id: 'transfer', display_status: 'scheduled', entry_kind: 'transfer', description: 'Move to savings', account_name: 'Multiple accounts', amount_cents: 0, display_amount_cents: 2500 },
+      ],
+    });
+
+    const text = text_content(body);
+    assert.match(text, /Move to savings/);
+    assert.match(text, /\$25\.00/);
+    const amount = body.children.at(-1).children.at(-1).children.at(-1);
+    assert.match(amount.className, /day-finance-amount--neutral/);
+  } finally {
+    global.document = original_document;
+  }
+});
+
 test('render_day_finance handles no accounts with a clean empty state', () => {
   const original_document = global.document;
   global.document = {
@@ -614,6 +648,27 @@ test('calendar card snippets structure timed ranges and single-time items separa
     ['transport', '13:30', '21:30', 'Drive Healy -> Anchorage', 'calendar-line calendar-line--transport calendar-line--timed-range'],
     ['activity', '17:45', null, 'Single time training', 'calendar-line calendar-line--activity'],
   ]);
+});
+
+
+test('whats_going_on_items marks only journal todos as completable', () => {
+  const items = whats_going_on_items({
+    entries: [{ id: 'activity-1', kind: 'activity', title: 'Walk' }],
+    work_shifts: [{ id: 'shift-1', employer_name: 'Cafe' }],
+    journal_entries: [
+      { id: 'todo-1', kind: 'entry', entry_type: 'todo', status: 'open', title: 'Pay bill' },
+      { id: 'event-1', kind: 'entry', entry_type: 'event', title: 'Dinner' },
+    ],
+    journal_notes: [{ id: 'note-1', kind: 'note', title: 'Remember' }],
+  });
+
+  const todo = items.find((item) => item.id === 'todo-1');
+  assert.equal(todo.is_todo, true);
+  assert.equal(todo.completed, false);
+  assert.equal(items.find((item) => item.id === 'event-1').is_todo, false);
+  assert.equal(items.find((item) => item.id === 'note-1').is_todo, false);
+  assert.equal(items.find((item) => item.type === 'activity').is_todo, undefined);
+  assert.equal(items.find((item) => item.type === 'work').is_todo, undefined);
 });
 
 test('calendar snippets include scheduled workouts as start-time-only workout items', () => {
