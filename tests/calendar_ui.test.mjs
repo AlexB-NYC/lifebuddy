@@ -6,6 +6,9 @@ import {
   calendar_daily_finance_badges,
   calendar_day_relation,
   calendar_range_for_months,
+  calendar_range_for_view,
+  calendar_range_title,
+  calendar_item_display_label,
   calendar_card_location,
   calendar_cell_location,
   calendar_card_snippets,
@@ -680,7 +683,7 @@ test('calendar snippets include scheduled workouts as start-time-only workout it
       { employer_name: 'ACME', effective_job_title: 'Server', start_time: '13:00', end_time: '17:00' },
     ],
     workouts: [
-      { id: 44, title: 'Workout: Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
+      { id: 44, title: 'Push Day', workout_id: 1, scheduled_date: '2026-06-20', start_time: '07:00', end_time: '08:00', duration_minutes: 60 },
     ],
     journal_entries: [
       { id: 'journal-pack', title: 'Pack bag', entry_date: '2026-06-20', start_time: '8:30 AM' },
@@ -688,7 +691,7 @@ test('calendar snippets include scheduled workouts as start-time-only workout it
   };
 
   assert.deepEqual(whats_going_on_items(day).map((item) => [item.type, item.label]), [
-    ['workout', '07:00 Workout: Push Day'],
+    ['workout', '07:00 Push Day'],
     ['journal', '08:30 Pack bag'],
     ['activity', '09:00 Coffee'],
     ['work', '13:00-17:00 ACME - Server'],
@@ -696,12 +699,12 @@ test('calendar snippets include scheduled workouts as start-time-only workout it
 
   const snippets = calendar_card_snippets(day);
   assert.deepEqual(snippets.map((snippet) => [snippet.type, snippet.start_time, snippet.end_time, snippet.label, snippet.className]), [
-    ['workout', '07:00', null, 'Workout: Push Day', 'calendar-line calendar-line--workout'],
+    ['workout', '07:00', null, 'Push Day', 'calendar-line calendar-line--workout'],
     ['journal', '08:30', null, 'Pack bag', 'calendar-line calendar-line--journal'],
     ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
     ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
   ]);
-  assert.equal(snippets[0].text, '07:00 Workout: Push Day');
+  assert.equal(snippets[0].text, '07:00 Push Day');
   assert.deepEqual(snippets.filter((snippet) => snippet.drag_type).map((snippet) => [
     snippet.type,
     snippet.drag_type,
@@ -1280,4 +1283,29 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
     'Untimed journal',
   ]);
   assert.equal(items.some((item) => /\bTODO\b|\[ \]|\[\]/.test(item.label)), false);
+});
+
+test('calendar view ranges derive week, month, three-month, and year windows', () => {
+  assert.deepEqual(calendar_range_for_view('week', new Date(2026, 6, 8)), {
+    start: '2026-07-05',
+    end: '2026-07-11',
+    first_month: new Date(2026, 6, 1),
+    last_month: new Date(2026, 6, 1),
+  });
+  assert.deepEqual(calendar_range_for_view('month', new Date(2026, 6, 8)).start, '2026-07-01');
+  assert.deepEqual(calendar_range_for_view('three_month', new Date(2026, 6, 8)).end, '2026-09-30');
+  assert.deepEqual(calendar_range_for_view('year', new Date(2026, 6, 8)).end, '2026-12-31');
+});
+
+test('calendar range titles match active view', () => {
+  assert.equal(calendar_range_title('month', new Date(2026, 6, 8)), 'July 2026');
+  assert.equal(calendar_range_title('week', new Date(2026, 6, 8)), 'Jul 5 – Jul 11, 2026');
+  assert.equal(calendar_range_title('three_month', new Date(2026, 6, 8)), 'July – September 2026');
+  assert.equal(calendar_range_title('year', new Date(2026, 6, 8)), '2026');
+});
+
+test('calendar item display labels remove only redundant workout prefixes', () => {
+  assert.equal(calendar_item_display_label({ kind: 'workout', title: 'Workout: Otto Lake Workout #1' }), 'Otto Lake Workout #1');
+  assert.equal(calendar_item_display_label({ kind: 'activity', title: 'Workout: planning meeting' }), 'Workout: planning meeting');
+  assert.equal(calendar_item_display_label({ kind: 'workout', workout_name: 'Strength Day' }), 'Strength Day');
 });
