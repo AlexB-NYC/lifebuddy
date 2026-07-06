@@ -319,6 +319,45 @@ test('finance day detail classifies future one-off journal entries as scheduled'
   ]);
 });
 
+
+test('finance day detail exposes transfer display amount while preserving neutral net', async () => {
+  const db = new FakeD1();
+  await create_finance_account(db, 'default', {
+    id: 'checking',
+    name: 'Checking',
+    initial_balance: '100.00',
+    bank_account_type: 'checking',
+    is_default_bank_account: true,
+  });
+  await create_finance_account(db, 'default', {
+    id: 'savings',
+    name: 'Savings',
+    initial_balance: '25.00',
+    bank_account_type: 'savings',
+  });
+  await create_finance_transfer(db, {
+    user_id: 'default',
+    entry_date: '2026-06-10',
+    amount: '12.34',
+    source_account_id: 'checking',
+    destination_account_id: 'savings',
+    description: 'Move to savings',
+  });
+
+  const detail = await finance_day_detail(db, { user_id: 'default', date: '2026-06-10', as_of_date: '2026-06-09' });
+  const transfer = detail.entries.find((entry) => entry.entry_kind === 'transfer');
+
+  assert.equal(detail.day_delta_cents, 0);
+  assert.equal(detail.scheduled_day_delta_cents, 0);
+  assert.equal(detail.money_in_cents, 0);
+  assert.equal(detail.money_out_cents, 0);
+  assert.equal(transfer.amount_cents, 0);
+  assert.equal(transfer.amount, '$0.00');
+  assert.equal(transfer.display_amount_cents, 1234);
+  assert.equal(transfer.display_amount, '$12.34');
+  assert.equal(transfer.transfer_amount_cents, 1234);
+});
+
 test('finance day detail classifies today one-offs as posted while recurring stays scheduled', async () => {
   const db = new FakeD1();
   await create_finance_account(db, 'default', {

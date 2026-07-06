@@ -59,8 +59,30 @@ async function seed_journal_entry(db, overrides = {}) {
     completed_at: null,
     time_abstraction_id: null,
     time_abstraction_name: null,
+    tags: overrides.tags,
+    tag_names: overrides.tag_names,
   });
 }
+
+test('journal tag creation reuses existing tags case-insensitively', async () => {
+  const db = new FakeD1();
+
+  const first = await seed_journal_entry(db, { id: 'tag-1', title: 'Run', entry_date: '2026-06-10', tags: ['fitness'] });
+  const second = await seed_journal_entry(db, { id: 'tag-2', title: 'Lift', entry_date: '2026-06-11', tags: ['Fitness'] });
+  const third = await seed_journal_entry(db, { id: 'tag-3', title: 'Sprint', entry_date: '2026-06-12', tags: ['FITNESS'] });
+  const cased = await seed_journal_entry(db, { id: 'tag-4', title: 'Cased', entry_date: '2026-06-13', tags: ['MyTag'] });
+  const cased_reuse = await seed_journal_entry(db, { id: 'tag-5', title: 'Reuse', entry_date: '2026-06-14', tags: ['mytag'] });
+  const new_tag = await seed_journal_entry(db, { id: 'tag-6', title: 'New', entry_date: '2026-06-15', tags: ['Outdoors'] });
+
+  assert.equal(first.tags[0].name, 'fitness');
+  assert.equal(second.tags[0].id, first.tags[0].id);
+  assert.equal(second.tags[0].name, 'fitness');
+  assert.equal(third.tags[0].id, first.tags[0].id);
+  assert.equal(cased_reuse.tags[0].id, cased.tags[0].id);
+  assert.equal(cased_reuse.tags[0].name, 'MyTag');
+  assert.equal(new_tag.tags[0].name, 'Outdoors');
+  assert.equal(db.tags.size, 3);
+});
 
 test('list_calendar_range groups days, entries, and Journal entries by date', async () => {
   const db = new FakeD1();

@@ -1793,8 +1793,17 @@ class FakeStatement {
       const workout = this.db.fitness_scheduled_workouts.get(Number(scheduled_workout_id));
       return workout?.user_id === user_id ? join_scheduled_fitness_workout(this.db, workout) : null;
     }
+    if (normalized.includes('from tags') && normalized.includes('lower(name) = lower(?2)')) {
+      const [user_id, name] = this.values;
+      return [...this.db.tags.values()]
+        .filter((tag) => tag.user_id === user_id && String(tag.name).toLowerCase() === String(name).toLowerCase())
+        .sort((left, right) => String(left.created_at).localeCompare(String(right.created_at)) || String(left.id).localeCompare(String(right.id)))[0] || null;
+    }
     if (normalized.includes('from tags') && normalized.includes('where user_id = ?1 and slug = ?2')) {
-      return this.db.tags.get(`${this.values[0]}:${this.values[1]}`) || null;
+      const [user_id, slug] = this.values;
+      return [...this.db.tags.values()]
+        .filter((tag) => tag.user_id === user_id && tag.slug === slug)
+        .sort((left, right) => String(left.created_at).localeCompare(String(right.created_at)) || String(left.id).localeCompare(String(right.id)))[0] || null;
     }
     if (normalized.includes('from calendar_days') && normalized.includes('order by date desc limit 1')) {
       const [user_id, date] = this.values;
