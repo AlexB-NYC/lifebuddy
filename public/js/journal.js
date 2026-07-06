@@ -105,9 +105,14 @@ function timestamp_ms(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function is_general_journal_todo(entry = {}) {
+  return entry.kind === 'entry' && entry.entry_type === 'todo' && !entry.entry_date;
+}
+
 export function journal_entry_sort_key(entry = {}) {
   const occurrence_ms = local_occurrence_ms(entry);
   return {
+    is_general_todo: is_general_journal_todo(entry),
     has_occurrence: occurrence_ms !== null,
     occurrence_ms: occurrence_ms ?? Number.NEGATIVE_INFINITY,
     updated_ms: timestamp_ms(entry.updated_at),
@@ -120,6 +125,12 @@ export function journal_entry_sort_key(entry = {}) {
 export function compare_journal_entries_newest_first(left = {}, right = {}) {
   const a = journal_entry_sort_key(left);
   const b = journal_entry_sort_key(right);
+  if (a.is_general_todo || b.is_general_todo) {
+    if (a.is_general_todo !== b.is_general_todo) return a.is_general_todo ? -1 : 1;
+    if (a.created_ms !== b.created_ms) return a.created_ms - b.created_ms;
+    if (a.id !== b.id) return a.id.localeCompare(b.id);
+    return a.title.localeCompare(b.title);
+  }
   if (a.has_occurrence !== b.has_occurrence) return a.has_occurrence ? -1 : 1;
   if (a.occurrence_ms !== b.occurrence_ms) return b.occurrence_ms - a.occurrence_ms;
   if (a.updated_ms !== b.updated_ms) return b.updated_ms - a.updated_ms;

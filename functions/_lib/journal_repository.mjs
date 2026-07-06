@@ -189,8 +189,11 @@ export async function list_journal_entries(db, filters = {}) {
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const general_todo_order = `CASE WHEN kind = 'entry' AND entry_type = 'todo' AND entry_date IS NULL THEN 0 ELSE 1 END ASC,
+      CASE WHEN kind = 'entry' AND entry_type = 'todo' AND entry_date IS NULL THEN created_at ELSE NULL END ASC`;
   const order_by = filters.order === 'feed'
-    ? `CASE WHEN entry_date IS NULL THEN 1 ELSE 0 END ASC,
+    ? `${general_todo_order},
+      CASE WHEN entry_date IS NULL THEN 1 ELSE 0 END ASC,
       entry_date DESC,
       CASE
         WHEN start_time IS NOT NULL
@@ -203,7 +206,8 @@ export async function list_journal_entries(db, filters = {}) {
       updated_at DESC,
       created_at DESC,
       id DESC`
-    : `entry_date ASC,
+    : `${general_todo_order},
+      entry_date ASC,
       COALESCE(start_time, '99:99') ASC,
       created_at ASC`;
   const result = await db.prepare(`
@@ -228,6 +232,7 @@ export async function list_journal_entries_for_calendar(db, { user_id, start_dat
     WHERE user_id = ?1
       AND status != 'cancelled'
       ${kind_clause}
+      AND entry_date IS NOT NULL
       AND entry_date BETWEEN ?2 AND ?3
     ORDER BY
       entry_date ASC,

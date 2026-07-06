@@ -72,8 +72,23 @@ function journal_entry_from_binds(values) {
   };
 }
 
+function is_general_journal_todo(entry = {}) {
+  return entry.kind === 'entry' && (entry.entry_type || 'event') === 'todo' && !entry.entry_date;
+}
+
+function compare_general_journal_todos(left, right) {
+  const left_general = is_general_journal_todo(left);
+  const right_general = is_general_journal_todo(right);
+  if (left_general !== right_general) return left_general ? -1 : 1;
+  if (!left_general) return null;
+  const created = String(left.created_at || '').localeCompare(String(right.created_at || ''));
+  return created || null;
+}
+
 function sort_journal_entries(entries) {
   return [...entries].sort((a, b) => {
+    const general_order = compare_general_journal_todos(a, b);
+    if (general_order !== null) return general_order;
     const date_a = a.entry_date || '9999-99-99';
     const date_b = b.entry_date || '9999-99-99';
     if (date_a !== date_b) return date_a.localeCompare(date_b);
@@ -104,6 +119,8 @@ function journal_feed_occurrence_ms(entry = {}) {
 
 function sort_journal_feed_entries(entries) {
   return [...entries].sort((left, right) => {
+    const general_order = compare_general_journal_todos(left, right);
+    if (general_order !== null) return general_order;
     const left_occurrence = journal_feed_occurrence_ms(left);
     const right_occurrence = journal_feed_occurrence_ms(right);
     if ((left_occurrence !== null) !== (right_occurrence !== null)) return left_occurrence !== null ? -1 : 1;
@@ -2213,7 +2230,7 @@ class FakeStatement {
         const [user_id, start_date, end_date] = this.values;
         let rows = [...this.db.journal_entries.values()]
           .filter((entry) => entry.user_id === user_id && entry.status !== 'cancelled')
-          .filter((entry) => entry.entry_date >= start_date && entry.entry_date <= end_date);
+          .filter((entry) => entry.entry_date && entry.entry_date >= start_date && entry.entry_date <= end_date);
         if (normalized.includes("kind != 'note'")) rows = rows.filter((entry) => entry.kind !== 'note');
         return { results: sort_journal_entries(rows) };
       }
