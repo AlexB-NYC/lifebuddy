@@ -37,7 +37,7 @@ Saw an eagle near the trailhead
 Call Mom
 ```
 
-Messages with an action/reminder prefix become Journal entries even without an explicit date or time. They are placed on today's date in the configured app timezone using the default morning abstraction position.
+Messages with To-Do intent and no date, no time, no duration, no time range, and no time abstraction become general dateless To-Dos. They are saved without an `entry_date` and do not appear on the calendar. General To-Dos appear before dated Journal entries in the Journal list, oldest-created first.
 
 ```text
 Need to call Mom
@@ -45,8 +45,7 @@ I need to call Mom
 Remind me to pay rent
 Remember to pack lunch
 Don't forget to text Sam
-Do laundry
-Make sure to check propane
+todo clean garage
 ```
 
 Messages with an explicit date, time, time abstraction, range, or duration become Journal entries:

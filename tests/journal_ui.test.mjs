@@ -261,6 +261,22 @@ test('journal feed places undated entries after dated entries and sorts them by 
   assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), ['dated', 'undated-new', 'undated-old']);
 });
 
+test('journal feed places general To-Dos before dated entries oldest first', () => {
+  const items = [
+    { id: 'dated', kind: 'entry', entry_type: 'event', entry_date: '2026-06-20', created_at: '2026-06-20T00:00:00.000Z' },
+    { id: 'general-new', kind: 'entry', entry_type: 'todo', title: 'New general', created_at: '2026-06-07T02:00:00.000Z' },
+    { id: 'undated-note', kind: 'note', title: 'Undated note', updated_at: '2026-06-24T10:00:00.000Z' },
+    { id: 'general-old', kind: 'entry', entry_type: 'todo', title: 'Old general', created_at: '2026-06-07T01:00:00.000Z' },
+  ];
+
+  assert.deepEqual(sort_journal_entries(items).map((entry) => entry.id), [
+    'general-old',
+    'general-new',
+    'dated',
+    'undated-note',
+  ]);
+});
+
 test('journal feed uses stable id tie-breakers when timestamps match', () => {
   const items = [
     { id: 'b', kind: 'entry', entry_type: 'event', entry_date: '2026-06-22', created_at: '2026-06-01T00:00:00.000Z' },

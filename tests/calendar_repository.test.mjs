@@ -39,6 +39,7 @@ async function seed_journal_entry(db, overrides = {}) {
     id: overrides.id || crypto.randomUUID(),
     user_id: 'test-user',
     kind: overrides.kind || 'entry',
+    entry_type: overrides.entry_type || 'event',
     title: overrides.title || 'calendar entry',
     body: null,
     status: overrides.status || 'open',
@@ -109,6 +110,7 @@ test('list_journal_entries_for_calendar maps entry dates and excludes cancelled'
   await seed_journal_entry(db, { id: 'entry-start', title: 'entry start', entry_date: '2026-06-11', start_at: '2026-06-11T12:00' });
   await seed_journal_entry(db, { id: 'note', kind: 'note', title: 'note', entry_date: '2026-06-12' });
   await seed_journal_entry(db, { id: 'cancelled', title: 'cancelled entry', entry_date: '2026-06-10', status: 'cancelled' });
+  await seed_journal_entry(db, { id: 'general-todo', entry_type: 'todo', title: 'general todo', entry_date: null });
 
   const entries = await list_journal_entries_for_calendar(db, {
     user_id: 'test-user',

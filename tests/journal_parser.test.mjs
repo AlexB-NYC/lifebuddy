@@ -41,6 +41,70 @@ test('classifies To-Do intent phrases separately from regular events', () => {
   }
 });
 
+test('parses general To-Dos without default date or morning abstraction', () => {
+  const parsed = parse_journal_input('Need to call Mom', options);
+  assert.equal(parsed.kind, 'entry');
+  assert.equal(parsed.entry_type, 'todo');
+  assert.equal(parsed.title, 'call Mom');
+  assert.equal(parsed.entry_date, null);
+  assert.equal(parsed.due_date, null);
+  assert.equal(parsed.start_time, null);
+  assert.equal(parsed.due_time, null);
+  assert.equal(parsed.duration_minutes, null);
+  assert.equal(parsed.due_start_time, null);
+  assert.equal(parsed.due_duration_minutes, null);
+  assert.equal(parsed.start_at, null);
+  assert.equal(parsed.end_at, null);
+  assert.equal(parsed.time_abstraction_id, null);
+  assert.equal(parsed.time_abstraction_name, null);
+
+  const cases = [
+    ['I need to call the dentist', 'call the dentist'],
+    ['Remind me to renew passport', 'renew passport'],
+    ['Remember to pack lunch', 'pack lunch'],
+    ["Don't forget to text Sam", 'text Sam'],
+    ['todo clean garage', 'clean garage'],
+  ];
+  for (const [input, title] of cases) {
+    const todo = parse_journal_input(input, options);
+    assert.equal(todo.kind, 'entry', input);
+    assert.equal(todo.entry_type, 'todo', input);
+    assert.equal(todo.title, title, input);
+    assert.equal(todo.entry_date, null, input);
+    assert.equal(todo.time_abstraction_name, null, input);
+  }
+});
+
+test('preserves temporal To-Do parsing for dates times durations ranges and abstractions', () => {
+  const dated = parse_journal_input('Need to call Mom tomorrow', options);
+  assert.equal(dated.kind, 'entry');
+  assert.equal(dated.entry_type, 'todo');
+  assert.equal(dated.title, 'call Mom');
+  assert.equal(dated.due_date, '2026-06-08');
+  assert.equal(dated.due_time, null);
+  assert.equal(dated.time_abstraction_name, null);
+
+  const timed = parse_journal_input('Need to call Mom at 11am', options);
+  assert.equal(timed.due_date, '2026-06-07');
+  assert.equal(timed.due_time, '11:00');
+
+  const abstracted = parse_journal_input('Need to call Mom tomorrow morning', options);
+  assert.equal(abstracted.due_date, '2026-06-08');
+  assert.equal(abstracted.due_time, 'morning');
+  assert.equal(abstracted.time_abstraction_name, 'morning');
+  assert.equal(abstracted.due_start_time, '09:00');
+
+  const duration = parse_journal_input('Need to call Mom for 20 minutes', options);
+  assert.equal(duration.due_date, '2026-06-07');
+  assert.equal(duration.duration_minutes, 20);
+
+  const range = parse_journal_input('Need to call Mom from 2pm to 3pm', options);
+  assert.equal(range.due_date, '2026-06-07');
+  assert.equal(range.start_time, '14:00');
+  assert.equal(range.end_time, '15:00');
+  assert.equal(range.duration_minutes, 60);
+});
+
 test('extracts tomorrow and time labels', () => {
   const parsed = parse_journal_input('I need to call the dentist tomorrow morning', options);
   assert.equal(parsed.title, 'call the dentist');

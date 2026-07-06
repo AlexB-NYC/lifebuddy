@@ -21,6 +21,11 @@ const PREFIX_PATTERNS = [
   /^remember to\s+/i,
   /^make sure i\s+/i,
   /^make sure to\s+/i,
+  /^add todo\s+/i,
+  /^todo\s+/i,
+  /^add\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^create\s+(?:an?\s+|the\s+)?(?:todo|to-do|reminder|task)\s+/i,
+  /^put\s+(?:an?\s+|the\s+)?(?:todo|to-do|task)\s+/i,
   /^i have an?\s+/i,
   /^i['’]ve got an?\s+/i,
   /^i got an?\s+/i,
@@ -492,6 +497,14 @@ function alias_match_pattern(alias) {
   return new RegExp(`(^|[^A-Za-z0-9])(${prefixed})(?=$|[^A-Za-z0-9])`, 'i');
 }
 
+function has_time_abstraction_context(alias, input, match) {
+  if (alias !== 'lunch') return true;
+  const fragment = String(match?.[2] || '').toLowerCase();
+  if (/\b(?:this|tomorrow)\s+lunch\b/.test(fragment)) return true;
+  const before = input.slice(0, match.index + match[1].length).toLowerCase();
+  return /\b(?:at|around|by|during)\s+$/.test(before);
+}
+
 function detect_time_abstraction(input, abstractions = BUILTIN_TIME_ABSTRACTIONS) {
   const candidates = [];
   for (const abstraction of parser_time_abstractions(abstractions)) {
@@ -506,6 +519,7 @@ function detect_time_abstraction(input, abstractions = BUILTIN_TIME_ABSTRACTIONS
     if (!match) continue;
     const before = input.slice(0, match.index + match[1].length).toLowerCase();
     if (/\b(?:before|after)\s+$/.test(before)) continue;
+    if (!has_time_abstraction_context(candidate.alias, input, match)) continue;
     return {
       ...candidate.abstraction,
       fragment: match[2],
@@ -978,14 +992,18 @@ export function parse_journal_input(input, options = {}) {
     && date_info.due_date
     && date_info.due_date !== today
   );
+  const has_user_temporal_signal = !!(
+    range_info
+    || duration_info.duration_minutes
+    || time_info?.due_time
+    || time_info?.needs_meridiem
+    || time_info?.needs_timezone
+    || abstraction_info
+    || date_info.due_date
+  );
   const default_abstraction_info = action_prefix
-    && !range_info
-    && !duration_info.duration_minutes
-    && !time_info?.due_time
-    && !time_info?.needs_meridiem
-    && !time_info?.needs_timezone
-    && !abstraction_info
-    && !date_info.due_date
+    && entry_type !== 'todo'
+    && !has_user_temporal_signal
       ? {
         due_date: today,
         due_time: DEFAULT_ENTRY_ABSTRACTION.name,
@@ -1007,22 +1025,13 @@ export function parse_journal_input(input, options = {}) {
   const title = clean_title(journal_text, date_info, time_candidates, due_time_label_fragment || range_info?.date_fragment);
   if (!title) parser_warnings.push('No journal title found.');
 
-  const has_temporal_signal = !!(
-    range_info
-    || duration_info.duration_minutes
-    || time_info?.due_time
-    || time_info?.needs_meridiem
-    || time_info?.needs_timezone
-    || abstraction_info
-    || date_info.due_date
-    || default_abstraction_info
-  );
-  const kind = has_temporal_signal || action_prefix ? 'entry' : 'note';
+  const has_temporal_signal = has_user_temporal_signal || !!default_abstraction_info;
+  const kind = has_temporal_signal || action_prefix || entry_type === 'todo' ? 'entry' : 'note';
   const resolved_due_date = time_info?.due_date
     || abstraction_info?.due_date
     || default_abstraction_info?.due_date
     || date_info.due_date
-    || today;
+    || (kind === 'note' || has_temporal_signal ? today : null);
   const resolved_start_time = range_info?.start_time
     || time_info?.due_time
     || abstraction_info?.due_start_time

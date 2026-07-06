@@ -93,6 +93,50 @@ test('creates Journal entry from natural language', async () => {
   assert.equal(entries[0].entry_date, '2026-06-12');
 });
 
+test('creates general To-Do from action-prefixed no-temporal input', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({ db, env, message: api_message('Need to call Mom'), now });
+
+  assert.equal(response.text, 'Added To-Do: call Mom');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, 'entry');
+  assert.equal(entries[0].entry_type, 'todo');
+  assert.equal(entries[0].title, 'call Mom');
+  assert.equal(entries[0].entry_date, null);
+  assert.equal(entries[0].start_time, null);
+  assert.equal(entries[0].end_time, null);
+  assert.equal(entries[0].duration_minutes, null);
+  assert.equal(entries[0].start_at, null);
+  assert.equal(entries[0].end_at, null);
+  assert.equal(entries[0].time_abstraction_id, null);
+  assert.equal(entries[0].time_abstraction_name, null);
+});
+
+test('creates tags on dateless general To-Dos', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({ db, env, message: api_message('Need to call dentist for health'), now });
+
+  assert.equal(response.text, 'Added To-Do: call dentist');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries[0].entry_date, null);
+  assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['health']);
+});
+
+test('preserves dated timed and time-abstraction To-Do creation behavior', async () => {
+  const dated_db = new FakeD1();
+  const dated = await handle_incoming_message({ db: dated_db, env, message: api_message('Need to call Mom tomorrow'), now });
+  assert.equal(dated.text, 'Added To-Do: call Mom (2026-06-08)');
+
+  const timed_db = new FakeD1();
+  const timed = await handle_incoming_message({ db: timed_db, env, message: api_message('Need to call Mom at 11am'), now });
+  assert.equal(timed.text, 'Added To-Do: call Mom (2026-06-07 11:00)');
+
+  const abstraction_db = new FakeD1();
+  const abstraction = await handle_incoming_message({ db: abstraction_db, env, message: api_message('Need to call Mom tomorrow morning'), now });
+  assert.equal(abstraction.text, 'Added To-Do: call Mom (2026-06-08 morning)');
+});
+
 test('creates note with no date time duration or action prefix', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });
@@ -389,7 +433,7 @@ test('linked telegram users can create, list, and complete Journal entries under
     message: telegram_message('Need to buy milk', 'linked-entry-create', external_user_id),
     now,
   });
-  assert.equal(created.text, 'Added To-Do: buy milk (2026-06-07 morning)');
+  assert.equal(created.text, 'Added To-Do: buy milk');
 
   const entries = await list_journal_entries(db, { user_id: user.id, status: 'open' });
   assert.equal(entries.length, 1);
@@ -1425,6 +1469,65 @@ test('prevents duplicate Journal entries for duplicate messages', async () => {
 
   assert.equal(duplicate.text, 'OK.');
   assert.equal(db.journal_entries.size, 1);
+});
+
+test('repository lists general To-Dos before dated Journal entries oldest first', async () => {
+  const db = new FakeD1();
+  const base = {
+    user_id: 'test-user',
+    kind: 'entry',
+    body: null,
+    status: 'open',
+    priority: 'normal',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
+    timezone: 'America/Los_Angeles',
+    source: 'api',
+    raw_input: null,
+    source_timezone: null,
+    source_time_text: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
+    completed_at: null,
+    migrated_from_todo_id: null,
+  };
+
+  await create_journal_entry(db, {
+    ...base,
+    id: 'dated',
+    entry_type: 'event',
+    title: 'dated entry',
+    entry_date: '2026-06-07',
+    created_at: '2026-06-07T00:00:00.000Z',
+    updated_at: '2026-06-07T00:00:00.000Z',
+  });
+  await create_journal_entry(db, {
+    ...base,
+    id: 'general-new',
+    entry_type: 'todo',
+    title: 'new general',
+    entry_date: null,
+    created_at: '2026-06-07T02:00:00.000Z',
+    updated_at: '2026-06-07T02:00:00.000Z',
+  });
+  await create_journal_entry(db, {
+    ...base,
+    id: 'general-old',
+    entry_type: 'todo',
+    title: 'old general',
+    entry_date: null,
+    created_at: '2026-06-07T01:00:00.000Z',
+    updated_at: '2026-06-07T01:00:00.000Z',
+  });
+
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.deepEqual(entries.map((entry) => entry.id), ['general-old', 'general-new', 'dated']);
+
+  const feed = await list_journal_entries(db, { user_id: 'test-user', status: 'open', order: 'feed' });
+  assert.deepEqual(feed.map((entry) => entry.id), ['general-old', 'general-new', 'dated']);
 });
 
 test('repository lists Journal feed entries newest-first with date-only 06:00 anchor', async () => {

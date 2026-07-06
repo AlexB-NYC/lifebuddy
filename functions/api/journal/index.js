@@ -54,6 +54,20 @@ export async function onRequestPost(context) {
   if (!title) return error_response('Title is required.', 400);
 
   const created_at = new Date().toISOString();
+  const parsed_entry_date = clean_optional_text(parsed?.entry_date ?? parsed?.due_date);
+  const requested_entry_type = clean_optional_text(body.entry_type ?? parsed?.entry_type) || 'event';
+  const has_temporal_input = Boolean(
+    clean_optional_text(body.entry_date ?? parsed_entry_date)
+    || clean_optional_text(body.start_time ?? parsed?.start_time ?? parsed?.due_start_time ?? parsed?.due_time)
+    || clean_optional_text(body.end_time ?? parsed?.end_time)
+    || body.duration_minutes
+    || parsed?.duration_minutes
+    || parsed?.due_duration_minutes
+    || clean_optional_text(body.start_at ?? parsed?.start_at ?? parsed?.due_at)
+    || clean_optional_text(body.end_at ?? parsed?.end_at)
+    || clean_optional_text(body.time_abstraction_id ?? parsed?.time_abstraction_id)
+    || clean_optional_text(body.time_abstraction_name ?? parsed?.time_abstraction_name)
+  );
   const has_entry_time = Boolean(
     body.entry_date
     || body.start_time
@@ -62,16 +76,18 @@ export async function onRequestPost(context) {
     || body.entry_type === 'todo'
     || parsed?.kind === 'entry',
   );
+  const requested_kind = clean_optional_text(body.kind ?? parsed?.kind) || (has_entry_time ? 'entry' : 'note');
+  const is_dateless_todo = requested_kind === 'entry' && requested_entry_type === 'todo' && !has_temporal_input;
   const entry = {
     id: crypto.randomUUID(),
     user_id: current_user_id(context),
-    kind: clean_optional_text(body.kind ?? parsed?.kind) || (has_entry_time ? 'entry' : 'note'),
-    entry_type: clean_optional_text(body.entry_type ?? parsed?.entry_type) || 'event',
+    kind: requested_kind,
+    entry_type: requested_entry_type,
     title,
     body: clean_optional_text(body.body ?? body.notes ?? body.description ?? parsed?.body ?? parsed?.notes) ?? null,
     status: clean_optional_text(body.status) || 'open',
     priority: clean_optional_text(body.priority ?? parsed?.priority) || 'normal',
-    entry_date: clean_optional_text(body.entry_date ?? parsed?.entry_date) || to_local_date_string(new Date(), timezone),
+    entry_date: clean_optional_text(body.entry_date ?? parsed_entry_date) || (is_dateless_todo ? null : to_local_date_string(new Date(), timezone)),
     start_time: clean_optional_text(body.start_time ?? parsed?.start_time) ?? null,
     end_time: clean_optional_text(body.end_time ?? parsed?.end_time) ?? null,
     duration_minutes: body.duration_minutes ?? parsed?.duration_minutes ?? null,
