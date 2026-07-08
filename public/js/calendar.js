@@ -1,6 +1,7 @@
 import { calendar_api, finance_api, fitness_api, journal_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
+import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
 import { format_currency_cents, format_savings_balance_cents, format_signed_currency_cents, format_signed_savings_balance_cents } from './finance_format.js';
 
 const MONTH_NAMES = [
@@ -22,6 +23,8 @@ export const CALENDAR_ZOOM_STOPS = Object.freeze({ week: 0, month: 35, three_mon
 const CALENDAR_VIEW_ZOOMS = { week: 0, month: 35, three_month: 65, year: 100 };
 const CALENDAR_SNAP_DISTANCE = 3;
 const CALENDAR_VIEWS = new Set(['month', 'week', 'three_month', 'year']);
+let calendar_settings = normalize_user_settings();
+
 const CALENDAR_TIME_ABSTRACTION_STARTS = {
   morning: '08:00',
   afternoon: '12:00',
@@ -264,6 +267,8 @@ export function has_finance_activity(day = {}) {
 }
 
 export function normalize_calendar_time(value) {
+  const parsed_user_time = parse_time_input_to_hhmm(value);
+  if (parsed_user_time) return parsed_user_time;
   const raw = String(value || '').trim();
   if (!raw) return null;
   const clean = raw.replace(/\s+/g, ' ');
@@ -338,8 +343,11 @@ export function calendar_item_time_range(item = {}) {
   return { start_time, end_time };
 }
 
+function current_time_format() { return calendar_settings.time_format || 'ampm'; }
+function display_time(time) { return format_hhmm_for_user(time, current_time_format()) || time; }
+function display_range(start, end) { return [display_time(start), display_time(end)].filter(Boolean).join('-'); }
 function with_time_prefix(time, title) {
-  return [time, title].filter(Boolean).join(' ');
+  return [display_time(time), title].filter(Boolean).join(' ');
 }
 
 export function get_scroll_container() {
@@ -444,7 +452,7 @@ function entry_label(entry) {
 
 function entry_snippet(entry) {
   if (entry.kind === 'transport') {
-    const time = [normalize_calendar_time(entry.start_time), normalize_calendar_time(entry.end_time)].filter(Boolean).join('-');
+    const time = display_range(normalize_calendar_time(entry.start_time), normalize_calendar_time(entry.end_time));
     return [transport_label(entry), time, [entry.origin, entry.destination].filter(Boolean).join(' -> ') || entry.title].filter(Boolean).join(' ');
   }
   if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
@@ -497,7 +505,7 @@ function work_shift_label(shift) {
 function work_shift_snippet(shift) {
   const start = normalize_calendar_time(shift.start_time);
   const end = normalize_calendar_time(shift.end_time);
-  const time_range = [start, end].filter(Boolean).join('-');
+  const time_range = display_range(start, end);
   return [time_range, work_shift_label(shift)].filter(Boolean).join(' ');
 }
 
@@ -783,7 +791,7 @@ function create_calendar_line(snippet) {
     [snippet.start_time, snippet.end_time].forEach((time) => {
       const value = document.createElement('span');
       value.className = 'calendar-line__time';
-      value.textContent = time;
+      value.textContent = display_time(time);
       times.appendChild(value);
     });
     const label = document.createElement('span');
@@ -1005,6 +1013,7 @@ export function create_calendar_store() {
 export function set_calendar_settings(store, settings) {
   if (!store) return;
   store.settings = normalize_user_settings(settings);
+  calendar_settings = store.settings;
 }
 
 function create_day_cell(day, month) {
@@ -1939,8 +1948,8 @@ async function submit_day_form(store, form) {
       date: day.date,
       kind: 'activity',
       title: form_value(form, 'title'),
-      start_time: form_value(form, 'start_time') || null,
-      end_time: form_value(form, 'end_time') || null,
+      start_time: parse_time_input_to_hhmm(form_value(form, 'start_time')) || null,
+      end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
     });
   } else if (action === 'transport') {
     updated = await calendar_api.create_entry({
@@ -1950,8 +1959,8 @@ async function submit_day_form(store, form) {
       mode: form_value(form, 'mode') || null,
       origin: form_value(form, 'origin') || null,
       destination: form_value(form, 'destination') || null,
-      start_time: form_value(form, 'start_time') || null,
-      end_time: form_value(form, 'end_time') || null,
+      start_time: parse_time_input_to_hhmm(form_value(form, 'start_time')) || null,
+      end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
     });
   } else if (action === 'lodging') {
     updated = await calendar_api.create_entry({

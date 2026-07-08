@@ -210,7 +210,7 @@
                 <label>Workout <select id="fitness-schedule-workout" name="workout_id" required></select></label>
                 <div class="app-form__row">
                   <label>Date <input id="fitness-schedule-date" name="scheduled_date" type="date" required></label>
-                  <label>Start <input id="fitness-schedule-time" name="start_time" type="time" required></label>
+                  <label>Start <input id="fitness-schedule-time" name="start_time" type="text" inputmode="numeric" required></label>
                 </div>
                 <label>Duration minutes <input id="fitness-schedule-duration" name="duration_minutes" type="number" min="1" max="1439" step="1" value="60" required></label>
                 <div class="app-form__actions">
@@ -658,6 +658,12 @@
                   <option value="light">Light</option>
                 </select>
               </label>
+              <label>Time format
+                <select id="settings-time-format" name="time_format">
+                  <option value="ampm">AM/PM</option>
+                  <option value="24h">24-hour</option>
+                </select>
+              </label>
               <div class="settings-color-row">
                 <label>Normal day
                   <input id="settings-normal-day-color" name="normal_day_color" type="color" value="#101A2B">
@@ -700,7 +706,7 @@
               <form id="settings-time-abstraction-form" class="settings-time-abstraction-form" novalidate>
                 <input name="name" maxlength="80" placeholder="Name" aria-label="Time abstraction name">
                 <input name="aliases" maxlength="500" placeholder="Aliases, comma-separated" aria-label="Time abstraction aliases">
-                <input name="start_time" type="time" value="08:00" aria-label="Start time">
+                <input name="start_time" type="text" inputmode="numeric" value="08:00" aria-label="Start time">
                 <input name="duration_minutes" type="number" min="1" max="1440" step="1" value="60" aria-label="Duration minutes">
                 <button class="btn-subtle" type="submit">Add</button>
               </form>
@@ -768,10 +774,10 @@
             <label>Body <textarea name="body" rows="2" maxlength="1000" placeholder="Optional details"></textarea></label>
             <div class="app-form__row">
               <label>Date <input type="date" name="entry_date"></label>
-              <label>Start <input type="time" name="start_time"></label>
+              <label>Start <input type="text" inputmode="numeric" name="start_time"></label>
             </div>
             <div class="app-form__row">
-              <label>End <input type="time" name="end_time"></label>
+              <label>End <input type="text" inputmode="numeric" name="end_time"></label>
               <label>Duration minutes <input type="number" name="duration_minutes" min="1" step="1"></label>
             </div>
             <label class="app-toggle">
@@ -905,8 +911,8 @@
               <label>End date <input type="date" name="end_date"></label>
             </div>
             <div class="app-form__row">
-              <label>Start time <input type="time" name="start_time" required></label>
-              <label>End time <input type="time" name="end_time" required></label>
+              <label>Start time <input type="text" inputmode="numeric" name="start_time" required></label>
+              <label>End time <input type="text" inputmode="numeric" name="end_time" required></label>
             </div>
             <div class="work-weekdays-field">
               <span>Weekdays</span>

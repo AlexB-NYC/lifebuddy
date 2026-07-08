@@ -1,11 +1,14 @@
 import { fitness_api } from './api.js';
 import { setup_modal } from './modal.js';
+import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
 import {
   create_nutrition_store,
   load_nutrition_data,
   render_nutrition,
   wire_nutrition_controls,
 } from './nutrition.js';
+
+let health_time_format = 'ampm';
 
 const ADD_NEW_EXERCISE = '__add_new__';
 const DEFAULT_SINGLE_SETS = 1;
@@ -1558,7 +1561,7 @@ export function scheduled_workout_preview_model(item = {}) {
 }
 
 export function scheduled_workout_meta(item = {}) {
-  const time = [item.start_time, item.end_time].filter(Boolean).join('-');
+  const time = [format_hhmm_for_user(item.start_time, health_time_format) || item.start_time, format_hhmm_for_user(item.end_time, health_time_format) || item.end_time].filter(Boolean).join('-');
   return [item.scheduled_date, time].filter(Boolean).join(' · ');
 }
 
@@ -1682,7 +1685,7 @@ function render_schedule_form(store) {
     select.value = current && option_values.includes(current) ? current : select.options[0]?.value || '';
   }
   if (date && !date.value) date.value = today_string();
-  if (time && !time.value) time.value = '07:00';
+  if (time && !time.value) time.value = format_hhmm_for_user('07:00', health_time_format) || '07:00';
   if (duration && !duration.value) duration.value = '60';
   const editing = Boolean(store.editing_scheduled_workout_id);
   if (select) select.disabled = editing;
@@ -1812,6 +1815,10 @@ function set_active_tab(store, tab) {
   document.querySelectorAll('[data-health-panel]').forEach((panel) => {
     panel.hidden = panel.dataset.healthPanel !== store.active_tab;
   });
+}
+
+export function set_health_settings(settings = {}) {
+  health_time_format = settings.time_format === '24h' ? '24h' : 'ampm';
 }
 
 export function render_health(store) {
@@ -2072,7 +2079,7 @@ function clear_schedule_edit_mode(store, form) {
   const time = document.getElementById('fitness-schedule-time');
   const duration = document.getElementById('fitness-schedule-duration');
   if (date) date.value = today_string();
-  if (time) time.value = '07:00';
+  if (time) time.value = format_hhmm_for_user('07:00', health_time_format) || '07:00';
   if (duration) duration.value = '60';
   render_schedule_form(store);
 }
@@ -2087,7 +2094,7 @@ function populate_schedule_form_for_edit(store, form, scheduled) {
   const duration = form?.elements?.duration_minutes;
   if (workout) workout.value = scheduled.workout_id || '';
   if (date) date.value = scheduled.scheduled_date || '';
-  if (time) time.value = scheduled.start_time || '';
+  if (time) time.value = format_hhmm_for_user(scheduled.start_time, health_time_format) || scheduled.start_time || '';
   if (duration) duration.value = scheduled.duration_minutes || '';
   render_schedule_form(store);
 }
@@ -2185,7 +2192,7 @@ function schedule_payload(form) {
   return {
     workout_id: Number(clean_form_value(form, 'workout_id')),
     scheduled_date: clean_form_value(form, 'scheduled_date'),
-    start_time: clean_form_value(form, 'start_time'),
+    start_time: parse_time_input_to_hhmm(clean_form_value(form, 'start_time')) || clean_form_value(form, 'start_time'),
     duration_minutes: Number(clean_form_value(form, 'duration_minutes') || 60),
   };
 }

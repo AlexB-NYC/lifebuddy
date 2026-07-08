@@ -284,7 +284,6 @@ test('telegram tag before Arizona time creates event instead of note', async () 
   assert.equal(entries[0].title, 'Call with Adam and Jay');
   assert.equal(entries[0].start_time, '06:00');
   assert.equal(entries[0].source_timezone, 'America/Phoenix');
-  assert.equal(entries[0].source_time_text, '7am');
   assert.deepEqual(entries[0].tags.map((tag) => tag.name), ['GOAT']);
 
   const selected = logs.find((event) => event.operation === 'telegram.route.selected');
@@ -940,7 +939,6 @@ test('/list journal supports inclusive date ranges and keeps done numbering scop
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,
@@ -965,7 +963,6 @@ test('/list journal supports inclusive date ranges and keeps done numbering scop
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,
@@ -1383,7 +1380,6 @@ test('lists open Journal entries and today entries', async () => {
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,
@@ -1408,7 +1404,6 @@ test('lists open Journal entries and today entries', async () => {
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,
@@ -1486,7 +1481,6 @@ test('repository lists general To-Dos before dated Journal entries oldest first'
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,
@@ -1545,7 +1539,6 @@ test('repository lists Journal feed entries newest-first with date-only 06:00 an
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: null,
     end_at: null,
     time_abstraction_id: null,

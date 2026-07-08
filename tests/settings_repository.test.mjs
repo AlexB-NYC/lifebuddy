@@ -16,6 +16,7 @@ test('load_user_settings returns defaults when no rows exist', async () => {
 
   assert.deepEqual(settings, {
     appearance: DEFAULT_USER_SETTINGS.appearance,
+    time_format: DEFAULT_USER_SETTINGS.time_format,
     calendar: {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,

@@ -354,11 +354,11 @@ test('scheduled workout card renders collapsed with formatted workout details', 
   };
   const html = scheduled_workout_card_html(item);
 
-  assert.equal(scheduled_workout_meta(item), '2026-06-20 · 09:00-12:00');
+  assert.equal(scheduled_workout_meta(item), '2026-06-20 · 9:00 AM-12:00 PM');
   assert.equal(scheduled_workout_preview_model(item).name, 'Otto Lake Workout #1');
   assert.match(html, /Otto Lake Workout #1/);
   assert.match(html, /180 min/);
-  assert.match(html, /2026-06-20 · 09:00-12:00/);
+  assert.match(html, /2026-06-20 · 9:00 AM-12:00 PM/);
   assert.match(html, /Bring water/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /data-fitness-action="edit-scheduled-workout"/);

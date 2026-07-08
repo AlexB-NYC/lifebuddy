@@ -1,5 +1,8 @@
 import { work_api } from './api.js';
 import { setup_modal } from './modal.js';
+import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
+
+let work_time_format = 'ampm';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -72,7 +75,7 @@ export function normalize_work_weekdays_input(value) {
 
 export function work_shift_label(shift = {}) {
   const shift_data = shift || {};
-  const time = [shift_data.start_time, shift_data.end_time].filter(Boolean).join('-');
+  const time = [format_hhmm_for_user(shift_data.start_time, work_time_format) || shift_data.start_time, format_hhmm_for_user(shift_data.end_time, work_time_format) || shift_data.end_time].filter(Boolean).join('-');
   const employer = shift_data.employer_name || shift_data.employer?.name || 'Work';
   const job_title = effective_shift_job_title(shift_data);
   return [time, [employer, job_title].filter(Boolean).join(' - ')].filter(Boolean).join(' ');
@@ -211,7 +214,7 @@ function render_shifts(store) {
     item.innerHTML = `
       <summary>
         <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(job_title)} ${override_note}</span>
-        <span>${escape_html(template.start_time)}-${escape_html(template.end_time)} ${escape_html(weekday_text(template))}</span>
+        <span>${escape_html(format_hhmm_for_user(template.start_time, work_time_format) || template.start_time)}-${escape_html(format_hhmm_for_user(template.end_time, work_time_format) || template.end_time)} ${escape_html(weekday_text(template))}</span>
       </summary>
       <div class="work-occurrences finance-occurrences"></div>
       <div class="work-shift__actions">
@@ -253,6 +256,10 @@ function sync_weekday_picker_state() {
     const input = label.querySelector('input');
     label.classList.toggle('is-selected', !!input?.checked);
   });
+}
+
+export function set_work_settings(settings = {}) {
+  work_time_format = settings.time_format === '24h' ? '24h' : 'ampm';
 }
 
 export function render_work(store) {
@@ -327,8 +334,8 @@ function prepare_shift_form() {
   const start_time = form.querySelector('[name="start_time"]');
   const end_time = form.querySelector('[name="end_time"]');
   if (start_date && !start_date.value) start_date.value = today_string();
-  if (start_time && !start_time.value) start_time.value = '08:00';
-  if (end_time && !end_time.value) end_time.value = '16:00';
+  if (start_time && !start_time.value) start_time.value = format_hhmm_for_user('08:00', work_time_format) || '08:00';
+  if (end_time && !end_time.value) end_time.value = format_hhmm_for_user('16:00', work_time_format) || '16:00';
 }
 
 function set_shift_form_mode(store, template = null) {
@@ -353,8 +360,8 @@ function set_shift_form_mode(store, template = null) {
   set_form_value(form, 'job_title', effective_shift_job_title(template));
   set_form_value(form, 'start_date', template.start_date);
   set_form_value(form, 'end_date', template.end_date);
-  set_form_value(form, 'start_time', template.start_time);
-  set_form_value(form, 'end_time', template.end_time);
+  set_form_value(form, 'start_time', format_hhmm_for_user(template.start_time, work_time_format) || template.start_time);
+  set_form_value(form, 'end_time', format_hhmm_for_user(template.end_time, work_time_format) || template.end_time);
   set_form_value(form, 'notes', template.notes);
   set_weekday_selection(form, template.weekdays);
 }
@@ -368,8 +375,8 @@ function work_shift_payload(form, store) {
     job_title_override: job_title && job_title !== default_job_title ? job_title : null,
     start_date: clean_form_value(form, 'start_date'),
     end_date: clean_form_value(form, 'end_date') || null,
-    start_time: clean_form_value(form, 'start_time'),
-    end_time: clean_form_value(form, 'end_time'),
+    start_time: parse_time_input_to_hhmm(clean_form_value(form, 'start_time')) || clean_form_value(form, 'start_time'),
+    end_time: parse_time_input_to_hhmm(clean_form_value(form, 'end_time')) || clean_form_value(form, 'end_time'),
     weekdays: selected_weekdays(form),
     notes: clean_form_value(form, 'notes') || null,
   };
