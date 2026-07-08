@@ -1,8 +1,10 @@
 import { auth_api, settings_api, time_abstractions_api } from './api.js';
 import { setup_modal } from './modal.js';
+import { format_hhmm_for_user, normalize_time_format, parse_time_input_to_hhmm } from './date_utils.js';
 
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   appearance: 'dark',
+  time_format: 'ampm',
   calendar: Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
@@ -48,6 +50,7 @@ export function normalize_location_color_rules(value = []) {
 
 export function normalize_user_settings(settings = {}) {
   const appearance = ['dark', 'light'].includes(settings.appearance) ? settings.appearance : DEFAULT_USER_SETTINGS.appearance;
+  const time_format = normalize_time_format(settings.time_format);
   const calendar = settings.calendar || {};
   const default_snooze = settings.journal?.default_snooze || {};
   const snooze_unit = ['hours', 'days'].includes(default_snooze.unit) ? default_snooze.unit : DEFAULT_USER_SETTINGS.journal.default_snooze.unit;
@@ -55,6 +58,7 @@ export function normalize_user_settings(settings = {}) {
   const snooze_max = snooze_unit === 'hours' ? 8760 : 365;
   return {
     appearance,
+    time_format,
     calendar: {
       normal_day_color: normalize_hex_color(calendar.normal_day_color, DEFAULT_USER_SETTINGS.calendar.normal_day_color),
       work_shift_color: normalize_hex_color(calendar.work_shift_color, DEFAULT_USER_SETTINGS.calendar.work_shift_color),
@@ -176,6 +180,7 @@ function settings_elements() {
     calendar_form: document.getElementById('calendar-settings-form'),
     journal_form: document.getElementById('journal-settings-form'),
     appearance: document.getElementById('settings-appearance'),
+    time_format: document.getElementById('settings-time-format'),
     normal_color: document.getElementById('settings-normal-day-color'),
     work_color: document.getElementById('settings-work-shift-color'),
     display_location: document.getElementById('settings-display-location'),
@@ -206,7 +211,7 @@ function time_abstraction_payload_from_form(form, base = {}) {
   return {
     name: String(data.get('name') || base.name || '').trim(),
     aliases: String(data.get('aliases') || '').split(',').map((alias) => alias.trim()).filter(Boolean),
-    start_time: String(data.get('start_time') || base.start_time || '').trim(),
+    start_time: parse_time_input_to_hhmm(data.get('start_time') || base.start_time || '') || String(data.get('start_time') || base.start_time || '').trim(),
     duration_minutes: Number(data.get('duration_minutes') || base.duration_minutes || 0),
     sort_order: base.sort_order ?? 100,
     is_enabled: form.elements.is_enabled ? form.elements.is_enabled.checked : base.is_enabled !== false,
@@ -240,9 +245,10 @@ function default_snooze_from_form(store) {
 }
 
 function settings_payload_from_form(store) {
-  const { appearance, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
+  const { appearance, time_format, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
   return normalize_user_settings({
     appearance: appearance?.value || store.settings.appearance,
+    time_format: time_format?.value || store.settings.time_format,
     calendar: {
       normal_day_color: normal_color?.value || store.settings.calendar.normal_day_color,
       work_shift_color: work_color?.value || store.settings.calendar.work_shift_color,
@@ -273,6 +279,7 @@ export function render_settings(store) {
   const settings = normalize_user_settings(store.settings);
   const {
     appearance,
+    time_format,
     normal_color,
     work_color,
     display_location,
@@ -285,6 +292,7 @@ export function render_settings(store) {
     time_abstraction_list,
   } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
+  if (time_format) time_format.value = settings.time_format;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
   if (display_location) display_location.checked = settings.calendar.display_location;
@@ -346,7 +354,7 @@ export function render_settings(store) {
         <div class="settings-time-abstraction__grid">
           <label>Name <input name="name" maxlength="80" value=""></label>
           <label>Aliases <input name="aliases" maxlength="500" value=""></label>
-          <label>Start <input name="start_time" type="time" value=""></label>
+          <label>Start <input name="start_time" type="text" inputmode="numeric" value=""></label>
           <label>Duration <input name="duration_minutes" type="number" min="1" max="1440" step="1" value=""></label>
           <label>Enabled <input name="is_enabled" type="checkbox"></label>
         </div>
@@ -360,7 +368,7 @@ export function render_settings(store) {
       row.elements.name.value = abstraction.name || '';
       row.elements.name.readOnly = !!abstraction.is_builtin;
       row.elements.aliases.value = aliases_text(abstraction.aliases);
-      row.elements.start_time.value = abstraction.start_time || '';
+      row.elements.start_time.value = format_hhmm_for_user(abstraction.start_time, settings.time_format) || abstraction.start_time || '';
       row.elements.duration_minutes.value = abstraction.duration_minutes || '';
       row.elements.is_enabled.checked = abstraction.is_enabled !== false;
       if (abstraction.is_enabled === false) row.classList.add('is-disabled');
@@ -537,7 +545,7 @@ export function wire_settings_controls(store, on_change = () => {}) {
     try {
       await time_abstractions_api.create(time_abstraction_payload_from_form(time_abstraction_form));
       time_abstraction_form.reset();
-      time_abstraction_form.elements.start_time.value = '08:00';
+      time_abstraction_form.elements.start_time.value = format_hhmm_for_user('08:00', store.settings.time_format) || '08:00';
       time_abstraction_form.elements.duration_minutes.value = '60';
       await reload_time_abstractions();
       set_status('Time abstraction added.');

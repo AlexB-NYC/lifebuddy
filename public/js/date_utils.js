@@ -38,17 +38,50 @@ export function format_date_only(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
+export function parse_time_input_to_hhmm(value) {
+  const raw = String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!raw) return null;
+  if (raw === 'noon') return '12:00';
+  if (raw === 'midnight') return '00:00';
+  let match = raw.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])(?:\.?m\.?)?$/i);
+  if (match) {
+    let hour = Number(match[1]);
+    const minute = match[2] === undefined ? 0 : Number(match[2]);
+    const meridiem = match[3].toLowerCase();
+    if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+    if (meridiem === 'a' && hour === 12) hour = 0;
+    if (meridiem === 'p' && hour < 12) hour += 12;
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  }
+  match = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
 function parse_hhmm(value) {
   const match = String(value || '').match(/^([01]\d|2[0-3]):([0-5]\d)$/);
   if (!match) return null;
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
-export function format_hhmm(value) {
+export function normalize_time_format(value) {
+  return String(value || '').trim().toLowerCase() === '24h' ? '24h' : 'ampm';
+}
+
+export function format_hhmm_for_user(value, time_format = 'ampm') {
   const time = parse_hhmm(value);
   if (!time) return null;
-  const date = new Date(2000, 0, 1, time.hour, time.minute, 0, 0);
-  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date);
+  if (normalize_time_format(time_format) === '24h') return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+  const suffix = time.hour >= 12 ? 'PM' : 'AM';
+  const hour = time.hour % 12 || 12;
+  return `${hour}:${String(time.minute).padStart(2, '0')} ${suffix}`;
+}
+
+export function format_hhmm(value, time_format = 'ampm') {
+  return format_hhmm_for_user(value, time_format);
 }
 
 function add_minutes(date, minutes) {
@@ -81,7 +114,7 @@ function journal_window(entry = {}) {
   return { start, end: add_minutes(start, duration) };
 }
 
-export function format_journal_entry_date_label(entry = {}, now = new Date()) {
+export function format_journal_entry_date_label(entry = {}, now = new Date(), time_format = 'ampm') {
   if (entry.time_abstraction_name && entry.due_date) {
     const date = relative_date_only_label(entry.due_date, now) || format_date_only(entry.due_date) || entry.due_date;
     return `${date}, ${entry.time_abstraction_name}`;
@@ -90,14 +123,14 @@ export function format_journal_entry_date_label(entry = {}, now = new Date()) {
   if (entry.due_at) return format_datetime(entry.due_at);
   if (entry.due_date && entry.due_time) {
     const date = format_date_only(entry.due_date) || entry.due_date;
-    const time = format_hhmm(entry.due_time) || entry.due_time;
+    const time = format_hhmm(entry.due_time, time_format) || entry.due_time;
     return `${date}, ${time}`;
   }
   if (entry.due_date) return relative_date_only_label(entry.due_date, now) || format_date_only(entry.due_date) || entry.due_date;
   return null;
 }
 
-export function format_journal_schedule_label(entry = {}) {
+export function format_journal_schedule_label(entry = {}, time_format = 'ampm') {
   if (entry.time_abstraction_name && entry.due_date) {
     const date = format_date_only(entry.due_date) || entry.due_date;
     return `${date}, ${entry.time_abstraction_name}`;
@@ -106,7 +139,7 @@ export function format_journal_schedule_label(entry = {}) {
   if (entry.due_at) return format_datetime(entry.due_at);
   if (entry.due_date && entry.due_time) {
     const date = format_date_only(entry.due_date) || entry.due_date;
-    const time = format_hhmm(entry.due_time) || entry.due_time;
+    const time = format_hhmm(entry.due_time, time_format) || entry.due_time;
     return `${date}, ${time}`;
   }
   if (entry.due_date) return format_date_only(entry.due_date) || entry.due_date;

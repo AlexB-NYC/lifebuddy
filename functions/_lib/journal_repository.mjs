@@ -4,7 +4,7 @@ import { attach_snoozes_to_journal_entries, filter_journal_entries_by_snooze } f
 
 const JOURNAL_FIELDS = `
   id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
-  duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
+  duration_minutes, timezone, source, raw_input, source_timezone,
   start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
   completed_at, migrated_from_todo_id, entry_type
 `;
@@ -44,7 +44,6 @@ export function normalize_journal_entry(row) {
     source: row.source || 'web',
     raw_input: row.raw_input || null,
     source_timezone: row.source_timezone || null,
-    source_time_text: row.source_time_text || row.source_due_time || null,
     start_at: row.start_at || row.due_at || row.do_at || null,
     end_at: row.end_at || null,
     completed: row.completed ?? (status === 'done' ? 1 : 0),
@@ -79,11 +78,11 @@ export async function create_journal_entry(db, entry) {
   await db.prepare(`
     INSERT INTO journal_entries (
       id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
-      duration_minutes, timezone, source, raw_input, source_timezone, source_time_text,
+      duration_minutes, timezone, source, raw_input, source_timezone,
       start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
       completed_at, migrated_from_todo_id, entry_type
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
   `).bind(
     entry.id,
     entry.user_id,
@@ -100,7 +99,6 @@ export async function create_journal_entry(db, entry) {
     entry.source || 'api',
     entry.raw_input ?? null,
     entry.source_timezone ?? null,
-    entry.source_time_text ?? null,
     entry.start_at ?? null,
     entry.end_at ?? null,
     entry.time_abstraction_id ?? null,
@@ -270,9 +268,9 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
     UPDATE journal_entries
     SET kind = ?2, title = ?3, body = ?4, status = ?5, priority = ?6, entry_date = ?7,
         start_time = ?8, end_time = ?9, duration_minutes = ?10, timezone = ?11,
-        source = ?12, raw_input = ?13, source_timezone = ?14, source_time_text = ?15,
-        start_at = ?16, end_at = ?17, time_abstraction_id = ?18, time_abstraction_name = ?19,
-        updated_at = ?20, completed_at = ?21, migrated_from_todo_id = ?22, entry_type = ?23
+        source = ?12, raw_input = ?13, source_timezone = ?14,
+        start_at = ?15, end_at = ?16, time_abstraction_id = ?17, time_abstraction_name = ?18,
+        updated_at = ?19, completed_at = ?20, migrated_from_todo_id = ?21, entry_type = ?22
     WHERE id = ?1
   `).bind(
     entry_id,
@@ -289,7 +287,6 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
     next.source,
     next.raw_input ?? null,
     next.source_timezone ?? null,
-    next.source_time_text ?? null,
     next.start_at ?? null,
     next.end_at ?? null,
     next.time_abstraction_id ?? null,

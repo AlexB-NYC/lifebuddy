@@ -720,10 +720,10 @@ test('calendar snippets include scheduled workouts as start-time-only workout it
   };
 
   assert.deepEqual(whats_going_on_items(day).map((item) => [item.type, item.label]), [
-    ['workout', '07:00 Push Day'],
-    ['journal', '08:30 Pack bag'],
-    ['activity', '09:00 Coffee'],
-    ['work', '13:00-17:00 ACME - Server'],
+    ['workout', '7:00 AM Push Day'],
+    ['journal', '8:30 AM Pack bag'],
+    ['activity', '9:00 AM Coffee'],
+    ['work', '1:00 PM-5:00 PM ACME - Server'],
   ]);
 
   const snippets = calendar_card_snippets(day);
@@ -733,7 +733,7 @@ test('calendar snippets include scheduled workouts as start-time-only workout it
     ['activity', '09:00', null, 'Coffee', 'calendar-line calendar-line--activity'],
     ['work', '13:00', '17:00', 'ACME - Server', 'calendar-line calendar-line--work calendar-line--timed-range'],
   ]);
-  assert.equal(snippets[0].text, '07:00 Push Day');
+  assert.equal(snippets[0].text, '7:00 AM Push Day');
   assert.deepEqual(snippets.filter((snippet) => snippet.drag_type).map((snippet) => [
     snippet.type,
     snippet.drag_type,
@@ -760,7 +760,7 @@ test('calendar card snippets hide semantic time labels while placing by abstract
 
   assert.deepEqual(snippets.map((snippet) => [snippet.label, snippet.text, snippet.display_time, snippet.sort_time, snippet.start_minute]), [
     ['Respond to Datamoon email', 'Respond to Datamoon email', null, '08:00', 480],
-    ['Pack gear', '08:30 Pack gear', '08:30', '08:30', 510],
+    ['Pack gear', '8:30 AM Pack gear', '08:30', '08:30', 510],
   ]);
 });
 

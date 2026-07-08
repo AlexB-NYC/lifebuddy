@@ -4,6 +4,7 @@ import { parse_journal_input } from '../../_lib/journal_parser.mjs';
 import { create_journal_entry, has_db, list_journal_entries, normalize_entry_type } from '../../_lib/journal_repository.mjs';
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { list_time_abstractions } from '../../_lib/time_abstractions_repository.mjs';
+import { normalize_hhmm } from '../../_lib/time_format.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
@@ -88,14 +89,13 @@ export async function onRequestPost(context) {
     status: clean_optional_text(body.status) || 'open',
     priority: clean_optional_text(body.priority ?? parsed?.priority) || 'normal',
     entry_date: clean_optional_text(body.entry_date ?? parsed_entry_date) || (is_dateless_todo ? null : to_local_date_string(new Date(), timezone)),
-    start_time: clean_optional_text(body.start_time ?? parsed?.start_time) ?? null,
-    end_time: clean_optional_text(body.end_time ?? parsed?.end_time) ?? null,
+    start_time: normalize_hhmm(clean_optional_text(body.start_time ?? parsed?.start_time) ?? null),
+    end_time: normalize_hhmm(clean_optional_text(body.end_time ?? parsed?.end_time) ?? null),
     duration_minutes: body.duration_minutes ?? parsed?.duration_minutes ?? null,
     timezone,
     source: clean_optional_text(body.source) || (raw_text ? 'api' : 'web'),
     raw_input: raw_text,
     source_timezone: clean_optional_text(body.source_timezone ?? parsed?.source_timezone) ?? null,
-    source_time_text: clean_optional_text(body.source_time_text ?? parsed?.source_time_text) ?? null,
     start_at: clean_optional_text(body.start_at ?? parsed?.start_at) ?? null,
     end_at: clean_optional_text(body.end_at ?? parsed?.end_at) ?? null,
     created_at,

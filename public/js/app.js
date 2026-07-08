@@ -11,11 +11,11 @@ import {
 } from './calendar.js';
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
-import { create_health_store, health_load_error_message, load_health_data, render_health, wire_health_controls } from './health.js';
+import { create_health_store, health_load_error_message, load_health_data, render_health, set_health_settings, wire_health_controls } from './health.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
 import { create_journal_store, load_journal, render_journal, set_journal_settings, wire_journal_controls } from './journal.js';
-import { create_work_store, load_work_data, render_work, wire_work_controls } from './work.js';
+import { create_work_store, load_work_data, render_work, set_work_settings, wire_work_controls } from './work.js';
 import { sync_api } from './api.js';
 import {
   apply_sync_changes,
@@ -134,6 +134,8 @@ async function refresh_settings(settings) {
   set_journal_settings(journal_store, settings);
   apply_user_settings(settings);
   set_calendar_settings(calendar_store, settings);
+  set_work_settings(settings);
+  set_health_settings(settings);
   render_settings(settings_store);
   render_journal(journal_store, refresh);
   if (calendar_store.initialized) refresh_calendar_view(calendar_store);
@@ -458,6 +460,8 @@ async function initialize_app() {
   cache_storage = writable_cache_storage();
   await load_settings(settings_store);
   set_journal_settings(journal_store, settings_store.settings);
+  set_work_settings(settings_store.settings);
+  set_health_settings(settings_store.settings);
   await refresh_settings(settings_store.settings);
 
   if (!cache_storage) {

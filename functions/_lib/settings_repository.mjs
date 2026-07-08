@@ -1,7 +1,16 @@
 import { DEFAULT_JOURNAL_SNOOZE, normalize_snooze_settings } from './journal_snooze_repository.mjs';
 
+export const TIME_FORMATS = Object.freeze(['ampm', '24h']);
+
+export function normalize_time_format(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (!TIME_FORMATS.includes(normalized)) throw new Error('Time format must be ampm or 24h.');
+  return normalized;
+}
+
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   appearance: 'dark',
+  time_format: 'ampm',
   calendar: Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
@@ -17,6 +26,7 @@ export const DEFAULT_USER_SETTINGS = Object.freeze({
 
 const SETTINGS_KEYS = Object.freeze({
   appearance: 'appearance',
+  time_format: 'time_format',
   normal_day_color: 'calendar.normal_day_color',
   work_shift_color: 'calendar.work_shift_color',
   display_location: 'calendar.display_location',
@@ -35,6 +45,7 @@ function now_iso(now = new Date()) {
 function clone_default_settings() {
   return {
     appearance: DEFAULT_USER_SETTINGS.appearance,
+    time_format: DEFAULT_USER_SETTINGS.time_format,
     calendar: {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
@@ -106,6 +117,7 @@ function parse_location_colors(value) {
 export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS) {
   const normalized = {
     appearance: base.appearance || DEFAULT_USER_SETTINGS.appearance,
+    time_format: normalize_time_format(base.time_format || DEFAULT_USER_SETTINGS.time_format),
     calendar: {
       normal_day_color: base.calendar?.normal_day_color || DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: base.calendar?.work_shift_color || DEFAULT_USER_SETTINGS.calendar.work_shift_color,
@@ -130,6 +142,10 @@ export function normalize_user_settings(input = {}, base = DEFAULT_USER_SETTINGS
       ),
     },
   };
+
+  if (Object.prototype.hasOwnProperty.call(input, 'time_format')) {
+    normalized.time_format = normalize_time_format(input.time_format);
+  }
 
   if (Object.prototype.hasOwnProperty.call(input, 'appearance')) {
     const appearance = String(input.appearance || '').trim().toLowerCase();
@@ -174,6 +190,9 @@ function rows_to_settings(rows = []) {
     if (row.setting_key === SETTINGS_KEYS.appearance) {
       settings.appearance = row.setting_value;
     }
+    if (row.setting_key === SETTINGS_KEYS.time_format) {
+      settings.time_format = row.setting_value;
+    }
     if (row.setting_key === SETTINGS_KEYS.normal_day_color) {
       settings.calendar.normal_day_color = row.setting_value;
     }
@@ -208,6 +227,7 @@ function rows_to_settings(rows = []) {
 function settings_rows(settings) {
   return [
     [SETTINGS_KEYS.appearance, settings.appearance],
+    [SETTINGS_KEYS.time_format, settings.time_format],
     [SETTINGS_KEYS.normal_day_color, settings.calendar.normal_day_color],
     [SETTINGS_KEYS.work_shift_color, settings.calendar.work_shift_color],
     [SETTINGS_KEYS.display_location, String(settings.calendar.display_location)],

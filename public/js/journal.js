@@ -4,6 +4,8 @@ import {
   format_datetime,
   format_journal_relative_label,
   format_journal_schedule_label,
+  format_hhmm_for_user,
+  parse_time_input_to_hhmm,
 } from './date_utils.js';
 import { setup_modal } from './modal.js';
 
@@ -41,6 +43,7 @@ export function create_journal_store() {
     editing_id: null,
     notes_immutable: false,
     default_snooze: { ...DEFAULT_JOURNAL_SNOOZE },
+    time_format: 'ampm',
     snooze_entry_id: null,
     open_detail_ids: new Set(),
   };
@@ -49,6 +52,7 @@ export function create_journal_store() {
 export function set_journal_settings(store, settings = {}) {
   store.notes_immutable = settings.journal?.notes_immutable === true;
   store.default_snooze = normalize_journal_snooze_settings(settings.journal?.default_snooze || {});
+  store.time_format = settings.time_format === '24h' ? '24h' : 'ampm';
 }
 
 function is_completed_journal_entry(entry = {}) {
@@ -279,7 +283,7 @@ export function normalize_journal_entry_for_display(entry = {}, options = {}) {
     has_time_abstraction,
     is_date_only: Boolean((entry.entry_date || entry.calendar_date) && !has_explicit_time(entry) && !has_time_abstraction),
     is_completed: is_completed_journal_entry(entry),
-    left_schedule_label: format_journal_schedule_label(due_shape),
+    left_schedule_label: format_journal_schedule_label(due_shape, options.time_format || 'ampm'),
     right_relative_label: format_journal_relative_label(due_shape, options.now),
     sort_timestamp: sort_key.occurrence_ms,
     created_timestamp: sort_key.created_ms,
@@ -547,8 +551,8 @@ function edit_journal_item(store, entry) {
   form.elements.title.value = entry.title || '';
   form.elements.body.value = entry.body || '';
   form.elements.entry_date.value = entry.kind === 'note' ? '' : entry.entry_date || '';
-  form.elements.start_time.value = entry.kind === 'note' ? '' : entry.start_time || '';
-  form.elements.end_time.value = entry.kind === 'note' ? '' : entry.end_time || '';
+  form.elements.start_time.value = entry.kind === 'note' ? '' : format_hhmm_for_user(entry.start_time, store.time_format) || entry.start_time || '';
+  form.elements.end_time.value = entry.kind === 'note' ? '' : format_hhmm_for_user(entry.end_time, store.time_format) || entry.end_time || '';
   form.elements.duration_minutes.value = entry.kind === 'note' ? '' : entry.duration_minutes || '';
   form.elements.entry_type_todo.checked = entry.kind === 'entry' && entry.entry_type === 'todo';
   form.elements.tags.value = (entry.tags || []).map((tag) => tag.name).join(', ');
@@ -648,7 +652,7 @@ function render_snooze_split_button(store, entry, on_after_change) {
 
 export function render_journal_card(store, entry, on_after_change) {
   const _li = document.createElement('li');
-  const _display = normalize_journal_entry_for_display(entry, { now: store.display_now });
+  const _display = normalize_journal_entry_for_display(entry, { now: store.display_now, time_format: store.time_format });
   const _is_todo = entry.kind === 'entry' && entry.entry_type === 'todo';
   const _is_completed = _display.is_completed;
   const _has_time_metadata = Boolean(_display.has_date || _display.has_explicit_time || _display.has_time_abstraction);
@@ -1032,8 +1036,12 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
     const _title = String(_form_data.get('title') || '').trim();
     if (!_title) return set_form_message('Title is required.');
     const _entry_date = String(_form_data.get('entry_date') || '').trim();
-    const _start_time = String(_form_data.get('start_time') || '').trim();
-    const _end_time = String(_form_data.get('end_time') || '').trim();
+    const _start_time_input = String(_form_data.get('start_time') || '').trim();
+    const _end_time_input = String(_form_data.get('end_time') || '').trim();
+    const _start_time = _start_time_input ? parse_time_input_to_hhmm(_start_time_input) : '';
+    const _end_time = _end_time_input ? parse_time_input_to_hhmm(_end_time_input) : '';
+    if (_start_time_input && !_start_time) return set_form_message('Start time must be a valid time.');
+    if (_end_time_input && !_end_time) return set_form_message('End time must be a valid time.');
     const _duration = Number(_form_data.get('duration_minutes') || 0);
     const _is_todo_payload = _form_data.get('entry_type_todo') === 'on';
     const _tags = String(_form_data.get('tags') || '')

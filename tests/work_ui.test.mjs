@@ -19,11 +19,11 @@ test('Work shift labels use effective job title and omit missing title cleanly',
     end_time: '16:00',
     employer_name: 'ACME',
     effective_job_title: 'Server',
-  }), '08:00-16:00 ACME - Server');
+  }), '8:00 AM-4:00 PM ACME - Server');
 
   assert.equal(work_shift_label({
     start_time: '08:00',
     end_time: '16:00',
     employer_name: 'ACME',
-  }), '08:00-16:00 ACME');
+  }), '8:00 AM-4:00 PM ACME');
 });

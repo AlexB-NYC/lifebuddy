@@ -3,6 +3,7 @@ import { get_journal_entry, has_db, normalize_entry_type, update_journal_entry }
 import { current_user_id } from '../../_lib/auth_repository.mjs';
 import { load_user_settings } from '../../_lib/settings_repository.mjs';
 import { clear_journal_entry_snooze } from '../../_lib/journal_snooze_repository.mjs';
+import { normalize_hhmm } from '../../_lib/time_format.mjs';
 
 function clean_optional_text(value) {
   if (value === undefined) return undefined;
@@ -31,7 +32,6 @@ function normalize_updates(body) {
     source: 'source',
     raw_input: 'raw_input',
     source_timezone: 'source_timezone',
-    source_time_text: 'source_time_text',
     start_at: 'start_at',
     end_at: 'end_at',
     time_abstraction_id: 'time_abstraction_id',
@@ -49,6 +49,10 @@ function normalize_updates(body) {
 
   if (Object.prototype.hasOwnProperty.call(body, 'tags')) updates.tags = body.tags;
   if (Object.prototype.hasOwnProperty.call(body, 'tag_names')) updates.tag_names = body.tag_names;
+
+  for (const field of ['start_time', 'end_time']) {
+    if (updates[field] !== undefined) updates[field] = normalize_hhmm(updates[field]);
+  }
 
   if (updates.title !== undefined && !updates.title) return null;
   return updates;

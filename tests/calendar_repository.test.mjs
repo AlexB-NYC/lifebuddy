@@ -52,7 +52,6 @@ async function seed_journal_entry(db, overrides = {}) {
     source: 'api',
     raw_input: null,
     source_timezone: null,
-    source_time_text: null,
     start_at: overrides.start_at ?? null,
     end_at: null,
     created_at: '2026-06-01T00:00:00.000Z',
