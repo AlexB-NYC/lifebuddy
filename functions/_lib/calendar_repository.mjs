@@ -3,6 +3,7 @@ import { daily_finance_totals, finance_day_detail } from './finance_repository.m
 import { list_scheduled_workouts_for_calendar } from './fitness_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { list_work_shift_occurrences } from './work_repository.mjs';
+import { apply_default_reminders } from './reminder_service.mjs';
 
 export const DEFAULT_CALENDAR_LOCATION = 'Home';
 const CALENDAR_FIELDS = 'id, user_id, date, location, lodging_name, lodging_type, notes, created_at, updated_at';
@@ -303,6 +304,8 @@ export async function create_calendar_entry(db, entry, options = {}) {
     entry.created_at,
     entry.updated_at,
   ).run();
+
+  await apply_default_reminders(db, options.env || {}, entry.user_id, 'calendar_entry', entry.id, { reminders: entry.reminders, now: options.now || new Date(), entity: entry });
 
   const day = await get_calendar_day_detail(db, { user_id: entry.user_id, date: entry.date, ...options });
   const created_entry = day.entries.find((candidate) => candidate.id === entry.id) || null;

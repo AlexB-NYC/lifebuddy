@@ -1,5 +1,6 @@
 import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { apply_default_reminders, recalculate_entity_reminders, cancel_entity_reminders } from './reminder_service.mjs';
 
 const EMPLOYER_FIELDS = 'id, user_id, name, job_title, location, notes, is_archived, created_at, updated_at';
 const SHIFT_FIELDS = `
@@ -357,7 +358,7 @@ function normalize_shift_input(input, current = null, now = new Date(), employer
   };
 }
 
-export async function create_work_shift_template(db, user_id, input, now = new Date()) {
+export async function create_work_shift_template(db, user_id, input, now = new Date(), options = {}) {
   const employer = await require_active_employer(db, user_id, input.employer_id);
   const normalized = normalize_shift_input(input, null, now, employer);
   const timestamp = normalized.updated_at;
@@ -402,6 +403,8 @@ export async function create_work_shift_template(db, user_id, input, now = new D
   ).run();
 
   const created = await get_work_shift_template(db, user_id, template.id);
+  await apply_default_reminders(db, options.env || {}, user_id, 'work_shift_template', created.id, { reminders: input.reminders, now, entity: created });
+
   await record_sync_change(db, {
     user_id,
     entity_type: 'work_shift_template',
@@ -414,7 +417,7 @@ export async function create_work_shift_template(db, user_id, input, now = new D
   return created;
 }
 
-export async function update_work_shift_template(db, user_id, shift_id, updates, now = new Date()) {
+export async function update_work_shift_template(db, user_id, shift_id, updates, now = new Date(), options = {}) {
   const current = await get_work_shift_template(db, user_id, shift_id);
   if (!current) throw new Error('Work shift not found.');
   const employer_id = Object.prototype.hasOwnProperty.call(updates, 'employer_id') ? updates.employer_id : current.employer_id;
@@ -442,6 +445,8 @@ export async function update_work_shift_template(db, user_id, shift_id, updates,
   ).run();
 
   const updated = await get_work_shift_template(db, user_id, shift_id);
+  const time_changed = ['start_date', 'start_time'].some((field) => Object.prototype.hasOwnProperty.call(updates, field) && current[field] !== updated[field]);
+  if (time_changed) await recalculate_entity_reminders(db, options.env || {}, user_id, 'work_shift_template', updated.id, now);
   const dirty_from = [current.start_date, updated.start_date].filter(Boolean).sort()[0];
   await record_sync_change(db, {
     user_id,

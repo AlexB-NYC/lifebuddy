@@ -38,7 +38,7 @@ export async function onRequestPost(context) {
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
   try {
-    const workout = await schedule_fitness_workout(context.env.DB, current_user_id(context), body);
+    const workout = await schedule_fitness_workout(context.env.DB, current_user_id(context), body, new Date(), { env: context.env });
     return json_response({ success: true, data: workout, error: null }, { status: 201 });
   } catch (error) {
     return error_response(error.message, 400);

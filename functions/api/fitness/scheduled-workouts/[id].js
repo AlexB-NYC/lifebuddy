@@ -14,6 +14,8 @@ export async function onRequestPatch(context) {
       current_user_id(context),
       context.params.id,
       body,
+      new Date(),
+      { env: context.env },
     );
     return json_response({ success: true, data: workout, error: null });
   } catch (error) {
