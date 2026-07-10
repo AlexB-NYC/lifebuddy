@@ -38,6 +38,25 @@ export function format_date_only(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
+function compact_time_parts(digits) {
+  if (!/^\d{3,4}$/.test(digits)) return null;
+  const hour_text = digits.length === 3 ? digits.slice(0, 1) : digits.slice(0, 2);
+  const minute_text = digits.slice(-2);
+  return { hour: Number(hour_text), minute: Number(minute_text) };
+}
+
+function format_time_parts(hour, minute) {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function convert_meridiem_time(hour, minute, meridiem) {
+  if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+  let normalized_hour = hour;
+  if (meridiem === 'a' && normalized_hour === 12) normalized_hour = 0;
+  if (meridiem === 'p' && normalized_hour < 12) normalized_hour += 12;
+  return format_time_parts(normalized_hour, minute);
+}
+
 export function parse_time_input_to_hhmm(value) {
   const raw = String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!raw) return null;
@@ -45,20 +64,27 @@ export function parse_time_input_to_hhmm(value) {
   if (raw === 'midnight') return '00:00';
   let match = raw.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])(?:\.?m\.?)?$/i);
   if (match) {
-    let hour = Number(match[1]);
+    const hour = Number(match[1]);
     const minute = match[2] === undefined ? 0 : Number(match[2]);
-    const meridiem = match[3].toLowerCase();
-    if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
-    if (meridiem === 'a' && hour === 12) hour = 0;
-    if (meridiem === 'p' && hour < 12) hour += 12;
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    return convert_meridiem_time(hour, minute, match[3].toLowerCase());
+  }
+  match = raw.match(/^(\d{3,4})\s*([ap])(?:\.?m\.?)?$/i);
+  if (match) {
+    const parts = compact_time_parts(match[1]);
+    return parts ? convert_meridiem_time(parts.hour, parts.minute, match[2].toLowerCase()) : null;
+  }
+  match = raw.match(/^(\d{3,4})$/);
+  if (match) {
+    const parts = compact_time_parts(match[1]);
+    if (!parts || parts.hour < 0 || parts.hour > 23 || parts.minute < 0 || parts.minute > 59) return null;
+    return format_time_parts(parts.hour, parts.minute);
   }
   match = raw.match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return null;
   const hour = Number(match[1]);
   const minute = Number(match[2]);
   if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return format_time_parts(hour, minute);
 }
 
 function parse_hhmm(value) {

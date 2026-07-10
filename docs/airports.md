@@ -21,3 +21,7 @@ The generated records keep only fields needed by the UI: `code`, `display_locati
 ## Refresh process
 
 To refresh the dataset, download the latest OurAirports `airports.csv`, apply the filtering rules above, verify the resulting JSON remains sorted with unique three-letter codes, and run `npm test`.
+
+## Location aliases
+
+Airport autocomplete supports a small, centralized list of exact location aliases in `public/js/airport_autocomplete.js`. Current aliases are `NYC` for New York-area searches, `LA` for Los Angeles, and `NOLA` for New Orleans. Alias matching is case-insensitive and whitespace-normalized, and exact real IATA-code matches still take priority over alias expansion.

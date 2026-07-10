@@ -1991,7 +1991,12 @@ export function renumber_layovers(container) {
   });
 }
 
-function travel_time_placeholder() { return current_time_format() === '24h' ? '21:54' : '9:54 PM'; }
+export function travel_time_placeholder() { return '00:00'; }
+
+export function format_compact_time_input(value) {
+  const raw = String(value || '').trim();
+  return /^\d{4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}` : value;
+}
 
 function normalize_travel_time_field(input) {
   if (!input) return true;
@@ -2009,7 +2014,12 @@ function setup_travel_time_field(input) {
   input.type = 'text';
   input.inputMode = 'text';
   input.placeholder = travel_time_placeholder();
+  const format_compact = () => {
+    const formatted = format_compact_time_input(input.value);
+    if (formatted !== input.value) input.value = formatted;
+  };
   const normalize = () => normalize_travel_time_field(input);
+  input.addEventListener('input', format_compact);
   input.addEventListener('blur', normalize);
   input.addEventListener('change', normalize);
 }
@@ -2119,7 +2129,7 @@ async function submit_day_form(store, form) {
     });
   } else if (action === 'transport') {
     const invalid_time = invalid_transport_time_label(form);
-    if (invalid_time) throw new Error(`${invalid_time} is invalid. Use a time like ${travel_time_placeholder()}.`);
+    if (invalid_time) throw new Error(`${invalid_time} is invalid. Use HH:mm such as 00:00, or a supported AM/PM time.`);
     form.querySelectorAll('[data-travel-time-field]').forEach(normalize_travel_time_field);
     updated = await calendar_api.create_entry(serialize_transport_form(form, day.date));
   } else if (action === 'lodging') {

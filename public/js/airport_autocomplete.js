@@ -2,6 +2,18 @@ const AIRPORT_URL = '/data/airports.json';
 let airports_promise = null;
 let airports_cache = null;
 
+// Keep city/location shortcuts conservative and exact. Values are canonical
+// search text, not airport-code selections.
+export const AIRPORT_LOCATION_ALIASES = Object.freeze({
+  nyc: 'New York',
+  la: 'Los Angeles',
+  nola: 'New Orleans',
+});
+
+const AIRPORT_LOCATION_ALIAS_EXTRA_TERMS = Object.freeze({
+  nyc: ['Newark'],
+});
+
 export function normalize_airport_search_text(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
@@ -21,6 +33,11 @@ export function airport_code_from_label(value, airports = []) {
   return found ? String(found.code).toUpperCase() : null;
 }
 
+export function resolve_airport_search_query(query) {
+  const normalized = normalize_airport_search_text(query);
+  return AIRPORT_LOCATION_ALIASES[normalized] || query;
+}
+
 export function rank_airport_match(airport, query) {
   const q = normalize_airport_search_text(query);
   if (!q) return null;
@@ -35,9 +52,20 @@ export function rank_airport_match(airport, query) {
 }
 
 export function search_airports(airports = [], query = '', limit = 10) {
-  return airports.map((airport, index) => ({ airport, index, rank: rank_airport_match(airport, query) }))
+  const normalized_query = normalize_airport_search_text(query);
+  const exact_code = airports.find((airport) => normalize_airport_search_text(airport.code) === normalized_query);
+  const alias_key = exact_code ? '' : normalized_query;
+  const search_queries = [exact_code ? query : resolve_airport_search_query(query), ...(AIRPORT_LOCATION_ALIAS_EXTRA_TERMS[alias_key] || [])];
+  const seen_codes = new Set();
+  return search_queries.flatMap((search_query, query_index) => airports.map((airport, index) => ({ airport, index, query_index, rank: rank_airport_match(airport, search_query) })))
     .filter((item) => item.rank !== null)
-    .sort((a, b) => a.rank - b.rank || String(a.airport.code).localeCompare(String(b.airport.code)) || a.index - b.index)
+    .sort((a, b) => a.query_index - b.query_index || a.rank - b.rank || String(a.airport.code).localeCompare(String(b.airport.code)) || a.index - b.index)
+    .filter((item) => {
+      const code = String(item.airport.code || '').toUpperCase();
+      if (seen_codes.has(code)) return false;
+      seen_codes.add(code);
+      return true;
+    })
     .slice(0, limit)
     .map((item) => item.airport);
 }

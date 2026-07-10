@@ -17,6 +17,18 @@ test('frontend time helpers format and parse user clock times', () => {
   assert.equal(parse_time_input_to_hhmm('9:00'), '09:00');
   assert.equal(parse_time_input_to_hhmm('noon'), '12:00');
   assert.equal(parse_time_input_to_hhmm('midnight'), '00:00');
+  assert.equal(parse_time_input_to_hhmm('0814'), '08:14');
+  assert.equal(parse_time_input_to_hhmm('814'), '08:14');
+  assert.equal(parse_time_input_to_hhmm('2154'), '21:54');
+  assert.equal(parse_time_input_to_hhmm('1130'), '11:30');
+  assert.equal(parse_time_input_to_hhmm('814a'), '08:14');
+  assert.equal(parse_time_input_to_hhmm('0814a'), '08:14');
+  assert.equal(parse_time_input_to_hhmm('814p'), '20:14');
+  assert.equal(parse_time_input_to_hhmm('0814p'), '20:14');
+  assert.equal(parse_time_input_to_hhmm('1130pm'), '23:30');
+  assert.equal(parse_time_input_to_hhmm('1200a'), '00:00');
+  assert.equal(parse_time_input_to_hhmm('1200p'), '12:00');
+  for (const invalid of ['2400', '2360', '1261', '9999']) assert.equal(parse_time_input_to_hhmm(invalid), null);
 });
 
 test('backend settings default and persist time_format', async () => {
