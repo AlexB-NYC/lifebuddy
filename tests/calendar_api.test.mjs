@@ -527,3 +527,36 @@ test('calendar day detail keeps finance entries out of Journal todo sections', a
     ['posted', 'pizza', -500],
   ]);
 });
+
+
+test('calendar transport API preserves multi-day flight layovers in details_json', async () => {
+  const db = new FakeD1();
+  const payload = { date: '2026-09-17', kind: 'transport', mode: 'flight', origin: 'ANC - Anchorage', destination: 'LGA - New York LaGuardia', start_time: '21:54', end_time: '11:30', details: { travel: { departure_date: '2026-09-17', arrival_date: '2026-09-18', origin_airport_code: 'anc', destination_airport_code: 'lga', layovers: [{ airport_code: 'ord', airport_label: "ORD - Chicago O'Hare", arrival_date: '2026-09-18', arrival_time: '07:25', departure_date: '2026-09-18', departure_time: '08:14' }] } } };
+  const response = await createEntry({ request: json_request('/api/calendar/entries', payload), env: env(db) });
+  const body = await response.json();
+  assert.equal(response.status, 201);
+  const entry = body.data.entries[0];
+  assert.equal(entry.origin, 'ANC - Anchorage');
+  assert.equal(entry.destination, 'LGA - New York LaGuardia');
+  assert.equal(entry.start_time, '21:54');
+  assert.equal(entry.end_time, '11:30');
+  assert.equal(entry.details.travel.departure_date, '2026-09-17');
+  assert.equal(entry.details.travel.arrival_date, '2026-09-18');
+  assert.equal(entry.details.travel.origin_airport_code, 'ANC');
+  assert.equal(entry.details.travel.layovers[0].airport_code, 'ORD');
+  const detail = await (await getDay({ request: calendar_request('/api/calendar/day?date=2026-09-17'), env: env(db) })).json();
+  assert.deepEqual(detail.data.entries[0].details.travel, entry.details.travel);
+});
+
+test('calendar transport API validates travel details while legacy details remain optional', async () => {
+  const db = new FakeD1();
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { date: '2026-09-17', kind: 'transport', mode: 'flight', origin: 'A', destination: 'B' }), env: env(db) })).status, 201);
+  const base = { date: '2026-09-17', kind: 'transport', title: 'Flight', details: { travel: {} } };
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { ...base, details: { travel: { departure_date: 'bad' } } }), env: env(new FakeD1()) })).status, 400);
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { ...base, details: { travel: { layovers: {} } } }), env: env(new FakeD1()) })).status, 400);
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { ...base, details: { travel: { origin_airport_code: 'ABCD' } } }), env: env(new FakeD1()) })).status, 400);
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { ...base, details: { travel: { layovers: Array.from({ length: 11 }, () => ({ airport_label: 'X', arrival_date: '2026-09-17', arrival_time: '10:00', departure_date: '2026-09-17', departure_time: '11:00' })) } } }), env: env(new FakeD1()) })).status, 400);
+  assert.equal((await createEntry({ request: json_request('/api/calendar/entries', { ...base, details: { travel: { layovers: [{ airport_label: 'X', arrival_date: '2026-09-17', arrival_time: '12:00', departure_date: '2026-09-17', departure_time: '11:00' }] } } }), env: env(new FakeD1()) })).status, 400);
+  const note = await createEntry({ request: json_request('/api/calendar/entries', { date: '2026-09-17', kind: 'note', title: 'Note', details: { arbitrary: true } }), env: env(new FakeD1()) });
+  assert.equal(note.status, 201);
+});

@@ -5,6 +5,7 @@ import {
   clean_time,
   is_calendar_date,
   is_valid_entry_kind,
+  sanitize_transport_details,
 } from '../../_lib/calendar_validation.mjs';
 import { error_response, json_response, read_json } from '../../_lib/http.mjs';
 import { has_db } from '../../_lib/journal_repository.mjs';
@@ -39,6 +40,9 @@ export async function onRequestPost(context) {
     || (kind === 'transport' ? auto_transport_title({ mode, origin, destination }) : null);
   if (!title) return error_response('Title is required.', 400);
 
+  const clean_details = kind === 'transport' ? sanitize_transport_details(body.details, { date, start_time, end_time }) : { details: body.details || null, error: null };
+  if (clean_details.error) return error_response(clean_details.error, 400);
+
   const user_id = current_user_id(context);
   const app_timezone = get_app_timezone(context.env);
   const now = new Date().toISOString();
@@ -54,7 +58,7 @@ export async function onRequestPost(context) {
     destination,
     mode,
     sort_order: Number.isFinite(Number(body.sort_order)) ? Number(body.sort_order) : 0,
-    details_json: body.details ? JSON.stringify(body.details) : null,
+    details_json: clean_details.details ? JSON.stringify(clean_details.details) : null,
     created_at: now,
     updated_at: now,
   }, { app_timezone });

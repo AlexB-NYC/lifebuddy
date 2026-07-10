@@ -138,3 +138,7 @@ Click the location text in the day-detail modal to set or clear the explicit loc
 - No automatic location color assignment.
 - No finance/budget logic ported from `adventure-calendar`; LifeBuddy finances use the D1 journal model documented in `docs/finances.md`.
 - No JSON itinerary loading from `adventure-calendar`.
+
+## Transport travel details
+
+Transport entries continue to use the existing `calendar_entries` columns for the calendar anchor date, mode, visible origin/destination, and departure/arrival times. Flight-specific structured data is stored in `calendar_entries.details_json` as `details.travel`, including explicit departure and arrival dates, selected airport codes when available, and ordered layovers. The D1 schema is unchanged for this feature.

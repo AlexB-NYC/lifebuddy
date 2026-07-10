@@ -20,6 +20,10 @@ import {
   calendar_card_location,
   calendar_cell_location,
   calendar_card_snippets,
+  normalize_travel_details,
+  transport_route_label,
+  transport_itinerary_detail,
+  format_calendar_date_short,
   calendar_journal_move_updates,
   calendar_item_time_range,
   calendar_item_time,
@@ -1439,4 +1443,21 @@ test('calendar card snippets honor 24-hour time format', () => {
   assert.equal(snippet.text, '13:30 Lunch');
   assert.ok(!snippet.text.includes('1:30 PM'));
   set_calendar_settings({}, { time_format: 'ampm' });
+});
+
+
+test('travel helpers normalize legacy details and render layover routes', () => {
+  const legacy = normalize_travel_details({ date: '2026-09-17' });
+  assert.equal(legacy.departure_date, '2026-09-17');
+  assert.equal(legacy.arrival_date, '2026-09-17');
+  assert.deepEqual(legacy.layovers, []);
+
+  const entry = {
+    kind: 'transport', mode: 'flight', date: '2026-09-17', origin: 'ANC - Anchorage', destination: 'LGA - New York LaGuardia', start_time: '21:54', end_time: '11:30',
+    details: { travel: { departure_date: '2026-09-17', arrival_date: '2026-09-18', layovers: [{ airport_code: 'ORD', airport_label: "ORD - Chicago O'Hare", arrival_date: '2026-09-18', arrival_time: '07:25', departure_date: '2026-09-18', departure_time: '08:14' }] } },
+  };
+  assert.equal(transport_route_label(entry, true), 'ANC → ORD → LGA');
+  assert.equal(transport_route_label(entry), "ANC - Anchorage → ORD - Chicago O'Hare → LGA - New York LaGuardia");
+  assert.match(transport_itinerary_detail(entry), /Arrive Sep 18/);
+  assert.equal(format_calendar_date_short('2026-09-18'), 'Sep 18');
 });

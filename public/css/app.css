@@ -1224,3 +1224,14 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .calendar-month--compact .calendar-day, .calendar-month--year .calendar-day { overflow: hidden; }
   .calendar-month--year .calendar-day::before, .calendar-month--compact .calendar-day::before { content: none; }
 }
+.calendar-date-time-row fieldset { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: .55rem; display: grid; gap: .45rem; min-width: 0; }
+.calendar-date-time-row legend { color: var(--color-muted); font-size: .78rem; padding: 0 .25rem; }
+.calendar-layovers { display: grid; gap: .6rem; }
+.calendar-layover { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: rgba(4, 12, 24, .3); padding: .65rem; display: grid; gap: .55rem; }
+.calendar-layover__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.airport-autocomplete { position: relative; display: block; }
+.airport-autocomplete__list { position: absolute; z-index: 30; top: calc(100% + 2px); left: 0; right: 0; max-height: 15rem; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-lg); }
+.airport-autocomplete__option { width: 100%; border: 0; border-bottom: 1px solid var(--color-border); background: transparent; color: var(--color-text); cursor: pointer; padding: .55rem .65rem; text-align: left; }
+.airport-autocomplete__option:hover, .airport-autocomplete__option.is-active, .airport-autocomplete__option:focus-visible { background: rgba(96, 165, 250, .14); outline: none; }
+.airport-load-status { margin: 0; color: var(--color-muted); font-size: .82rem; }
+@media (max-width: 640px) { .calendar-date-time-row { grid-template-columns: 1fr !important; } }

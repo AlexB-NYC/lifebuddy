@@ -2,6 +2,7 @@ import { calendar_api, finance_api, fitness_api, journal_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
+import { airport_code_from_label, attach_airport_autocomplete } from './airport_autocomplete.js';
 import { format_currency_cents, format_savings_balance_cents, format_signed_currency_cents, format_signed_savings_balance_cents } from './finance_format.js';
 
 const MONTH_NAMES = [
@@ -431,6 +432,53 @@ export function day_detail_sections(day = {}) {
   ];
 }
 
+export function normalize_travel_details(entry = {}) {
+  const travel = entry?.details?.travel && typeof entry.details.travel === 'object' ? entry.details.travel : {};
+  return {
+    departure_date: travel.departure_date || entry.date || null,
+    arrival_date: travel.arrival_date || entry.date || null,
+    origin_airport_code: travel.origin_airport_code || null,
+    destination_airport_code: travel.destination_airport_code || null,
+    layovers: Array.isArray(travel.layovers) ? travel.layovers : [],
+  };
+}
+
+export function format_calendar_date_short(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return value || '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export function transport_route_parts(entry = {}) {
+  const travel = normalize_travel_details(entry);
+  return [entry.origin, ...travel.layovers.map((layover) => layover.airport_label).filter(Boolean), entry.destination].filter(Boolean);
+}
+
+function compact_airport_label(label) {
+  const match = String(label || '').match(/^([A-Z]{3})\s+-/);
+  return match ? match[1] : String(label || '').trim();
+}
+
+export function transport_route_label(entry = {}, compact = false) {
+  const parts = transport_route_parts(entry);
+  const mapped = parts.map((part) => compact ? compact_airport_label(part) : part);
+  const use_arrow = mapped.some((part, index) => part !== parts[index]) || !compact;
+  return mapped.join(use_arrow ? ' → ' : ' -> ');
+}
+
+export function transport_itinerary_detail(entry = {}) {
+  const travel = normalize_travel_details(entry);
+  const bits = [];
+  if (entry.start_time) bits.push(`Depart ${format_calendar_date_short(travel.departure_date)} ${display_time(entry.start_time)}`);
+  travel.layovers.forEach((layover) => {
+    const code = layover.airport_code || compact_airport_label(layover.airport_label);
+    bits.push(`${code} arrive ${format_calendar_date_short(layover.arrival_date)} ${display_time(layover.arrival_time)} / depart ${format_calendar_date_short(layover.departure_date)} ${display_time(layover.departure_time)}`);
+  });
+  if (entry.end_time) bits.push(`Arrive ${format_calendar_date_short(travel.arrival_date)} ${display_time(entry.end_time)}`);
+  return bits.join(' · ');
+}
+
 function transport_label(entry) {
   const mode = String(entry.mode || entry.kind || 'transport').toLowerCase();
   if (mode === 'flight') return 'Flight';
@@ -443,7 +491,7 @@ function transport_label(entry) {
 
 function entry_label(entry) {
   if (entry.kind === 'transport') {
-    const route = [entry.origin, entry.destination].filter(Boolean).join(' -> ');
+    const route = transport_route_label(entry, true) || [entry.origin, entry.destination].filter(Boolean).join(' -> ');
     return [transport_label(entry), route || entry.title].filter(Boolean).join(' ');
   }
   if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
@@ -452,8 +500,9 @@ function entry_label(entry) {
 
 function entry_snippet(entry) {
   if (entry.kind === 'transport') {
-    const time = display_range(normalize_calendar_time(entry.start_time), normalize_calendar_time(entry.end_time));
-    return [transport_label(entry), time, [entry.origin, entry.destination].filter(Boolean).join(' -> ') || entry.title].filter(Boolean).join(' ');
+    const route = transport_route_label(entry, false) || [entry.origin, entry.destination].filter(Boolean).join(' -> ') || entry.title;
+    const detail = transport_itinerary_detail(entry);
+    return [transport_label(entry), route, detail].filter(Boolean).join(' · ');
   }
   if (entry.kind === 'lodging') return `Stay: ${entry.title}`;
   return with_time_prefix(calendar_item_time(entry), entry.title);
@@ -1906,8 +1955,9 @@ function action_form(action, day) {
     `,
     transport: `
       <label>Mode <input name="mode" maxlength="80" placeholder="flight, train, bus"></label>
-      <div class="app-form__row"><label>Origin <input name="origin" maxlength="120"></label><label>Destination <input name="destination" maxlength="120"></label></div>
-      <div class="app-form__row"><label>Departure <input name="start_time" placeholder="09:00"></label><label>Arrival <input name="end_time" placeholder="11:30"></label></div>
+      <div class="app-form__row"><label>Origin <input name="origin" maxlength="120" data-airport-field></label><label>Destination <input name="destination" maxlength="120" data-airport-field></label></div>
+      <div class="app-form__row calendar-date-time-row"><fieldset><legend>Departure</legend><label>Departure time <input type="time" name="start_time"></label><label>Departure date <input type="date" name="departure_date"></label></fieldset><fieldset><legend>Arrival</legend><label>Arrival time <input type="time" name="end_time"></label><label>Arrival date <input type="date" name="arrival_date"></label></fieldset></div>
+      <div class="calendar-layovers" data-layovers></div><button type="button" class="btn-subtle calendar-add-layover" data-add-layover>+ Add layover</button><p class="airport-load-status" data-airport-status></p>
       <label>Title <input name="title" maxlength="160" placeholder="Optional"></label>
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add travel</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
     `,
@@ -1932,6 +1982,77 @@ function form_value(form, name) {
   return String(new FormData(form).get(name) || '').trim();
 }
 
+
+export function renumber_layovers(container) {
+  [...(container?.querySelectorAll?.('[data-layover]') || [])].forEach((row, index) => {
+    const heading = row.querySelector('[data-layover-title]');
+    if (heading) heading.textContent = `Layover ${index + 1}`;
+  });
+}
+
+function add_layover_row(container, day_date) {
+  const row = document.createElement('div');
+  row.className = 'calendar-layover';
+  row.dataset.layover = 'true';
+  row.innerHTML = `
+    <div class="calendar-layover__head"><strong data-layover-title>Layover</strong><button type="button" class="calendar-detail-action" data-remove-layover>Remove</button></div>
+    <label>Airport <input name="layover_airport" maxlength="120" data-airport-field required></label>
+    <div class="app-form__row calendar-date-time-row"><fieldset><legend>Landing</legend><label>Landing time <input type="time" name="layover_arrival_time" required></label><label>Landing date <input type="date" name="layover_arrival_date" required></label></fieldset><fieldset><legend>Takeoff</legend><label>Takeoff time <input type="time" name="layover_departure_time" required></label><label>Takeoff date <input type="date" name="layover_departure_date" required></label></fieldset></div>
+  `;
+  row.querySelector('[name="layover_arrival_date"]').value = day_date;
+  row.querySelector('[name="layover_departure_date"]').value = day_date;
+  row.querySelector('[data-remove-layover]').addEventListener('click', () => { row.remove(); renumber_layovers(container); });
+  container.appendChild(row);
+  renumber_layovers(container);
+  attach_airport_autocomplete(row.querySelector('[data-airport-field]'), { status: container.closest('form')?.querySelector('[data-airport-status]') });
+}
+
+function setup_transport_form(form, day = {}) {
+  form.querySelector('[name="departure_date"]').value = day.date;
+  form.querySelector('[name="arrival_date"]').value = day.date;
+  const status = form.querySelector('[data-airport-status]');
+  form.querySelectorAll('[data-airport-field]').forEach((input) => attach_airport_autocomplete(input, { status }));
+  const layovers = form.querySelector('[data-layovers]');
+  form.querySelector('[data-add-layover]')?.addEventListener('click', () => add_layover_row(layovers, day.date));
+}
+
+export function serialize_transport_form(form, day_date) {
+  const origin = form_value(form, 'origin') || null;
+  const destination = form_value(form, 'destination') || null;
+  const layovers = [...form.querySelectorAll('[data-layover]')].map((row) => {
+    const airport = String(row.querySelector('[name="layover_airport"]')?.value || '').trim();
+    const arrival_date = String(row.querySelector('[name="layover_arrival_date"]')?.value || '').trim();
+    const departure_date = String(row.querySelector('[name="layover_departure_date"]')?.value || '').trim();
+    const arrival_time = parse_time_input_to_hhmm(String(row.querySelector('[name="layover_arrival_time"]')?.value || '').trim()) || null;
+    const departure_time = parse_time_input_to_hhmm(String(row.querySelector('[name="layover_departure_time"]')?.value || '').trim()) || null;
+    return {
+      airport_code: airport_code_from_label(airport) || null,
+      airport_label: airport,
+      arrival_date,
+      arrival_time,
+      departure_date,
+      departure_time,
+    };
+  });
+  return {
+    date: day_date,
+    kind: 'transport',
+    title: form_value(form, 'title') || null,
+    mode: form_value(form, 'mode') || null,
+    origin,
+    destination,
+    start_time: parse_time_input_to_hhmm(form_value(form, 'start_time')) || null,
+    end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
+    details: { travel: {
+      departure_date: form_value(form, 'departure_date') || day_date,
+      arrival_date: form_value(form, 'arrival_date') || day_date,
+      origin_airport_code: airport_code_from_label(origin) || null,
+      destination_airport_code: airport_code_from_label(destination) || null,
+      layovers,
+    } },
+  };
+}
+
 async function submit_day_form(store, form) {
   const action = form.dataset.calendarForm;
   const day = store.selected_day;
@@ -1952,16 +2073,7 @@ async function submit_day_form(store, form) {
       end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
     });
   } else if (action === 'transport') {
-    updated = await calendar_api.create_entry({
-      date: day.date,
-      kind: 'transport',
-      title: form_value(form, 'title') || null,
-      mode: form_value(form, 'mode') || null,
-      origin: form_value(form, 'origin') || null,
-      destination: form_value(form, 'destination') || null,
-      start_time: parse_time_input_to_hhmm(form_value(form, 'start_time')) || null,
-      end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
-    });
+    updated = await calendar_api.create_entry(serialize_transport_form(form, day.date));
   } else if (action === 'lodging') {
     updated = await calendar_api.create_entry({
       date: day.date,
