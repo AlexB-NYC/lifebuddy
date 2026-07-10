@@ -1939,7 +1939,7 @@ async function open_day_modal(store, date) {
   set_status('');
 }
 
-function action_form(action, day) {
+export function action_form(action, day) {
   const form = document.createElement('form');
   form.className = 'calendar-inline-form';
   form.dataset.calendarForm = action;
@@ -1954,9 +1954,9 @@ function action_form(action, day) {
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add activity</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
     `,
     transport: `
-      <label>Mode <input name="mode" maxlength="80" placeholder="flight, train, bus"></label>
+      <label>Mode <select name="mode"><option value="flight">Flight</option><option value="train">Train</option><option value="bus">Bus</option><option value="ferry">Ferry</option><option value="car">Car / Drive</option><option value="other">Other</option></select></label>
       <div class="app-form__row"><label>Origin <input name="origin" maxlength="120" data-airport-field></label><label>Destination <input name="destination" maxlength="120" data-airport-field></label></div>
-      <div class="app-form__row calendar-date-time-row"><fieldset><legend>Departure</legend><label>Departure time <input type="time" name="start_time"></label><label>Departure date <input type="date" name="departure_date"></label></fieldset><fieldset><legend>Arrival</legend><label>Arrival time <input type="time" name="end_time"></label><label>Arrival date <input type="date" name="arrival_date"></label></fieldset></div>
+      <div class="app-form__row calendar-date-time-row"><fieldset><legend>Departure</legend><label>Departure time <input name="start_time" data-travel-time-field></label><label>Departure date <input type="date" name="departure_date"></label></fieldset><fieldset><legend>Arrival</legend><label>Arrival time <input name="end_time" data-travel-time-field></label><label>Arrival date <input type="date" name="arrival_date"></label></fieldset></div>
       <div class="calendar-layovers" data-layovers></div><button type="button" class="btn-subtle calendar-add-layover" data-add-layover>+ Add layover</button><p class="airport-load-status" data-airport-status></p>
       <label>Title <input name="title" maxlength="160" placeholder="Optional"></label>
       <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Add travel</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
@@ -1975,6 +1975,7 @@ function action_form(action, day) {
     const input = form.querySelector('[name="location"]');
     if (input) input.value = explicit_location_for_day(day);
   }
+  if (action === 'transport') setup_transport_form(form, day);
   return form;
 }
 
@@ -1990,6 +1991,29 @@ export function renumber_layovers(container) {
   });
 }
 
+function travel_time_placeholder() { return current_time_format() === '24h' ? '21:54' : '9:54 PM'; }
+
+function normalize_travel_time_field(input) {
+  if (!input) return true;
+  const raw = String(input.value || '').trim();
+  if (!raw) return true;
+  const parsed = parse_time_input_to_hhmm(raw);
+  if (!parsed) return false;
+  input.value = format_hhmm_for_user(parsed, current_time_format()) || parsed;
+  return true;
+}
+
+function setup_travel_time_field(input) {
+  if (!input || input.dataset.travelTimeInitialized === 'true') return;
+  input.dataset.travelTimeInitialized = 'true';
+  input.type = 'text';
+  input.inputMode = 'text';
+  input.placeholder = travel_time_placeholder();
+  const normalize = () => normalize_travel_time_field(input);
+  input.addEventListener('blur', normalize);
+  input.addEventListener('change', normalize);
+}
+
 function add_layover_row(container, day_date) {
   const row = document.createElement('div');
   row.className = 'calendar-layover';
@@ -1997,23 +2021,44 @@ function add_layover_row(container, day_date) {
   row.innerHTML = `
     <div class="calendar-layover__head"><strong data-layover-title>Layover</strong><button type="button" class="calendar-detail-action" data-remove-layover>Remove</button></div>
     <label>Airport <input name="layover_airport" maxlength="120" data-airport-field required></label>
-    <div class="app-form__row calendar-date-time-row"><fieldset><legend>Landing</legend><label>Landing time <input type="time" name="layover_arrival_time" required></label><label>Landing date <input type="date" name="layover_arrival_date" required></label></fieldset><fieldset><legend>Takeoff</legend><label>Takeoff time <input type="time" name="layover_departure_time" required></label><label>Takeoff date <input type="date" name="layover_departure_date" required></label></fieldset></div>
+    <div class="app-form__row calendar-date-time-row"><fieldset><legend>Landing</legend><label>Landing time <input name="layover_arrival_time" data-travel-time-field required></label><label>Landing date <input type="date" name="layover_arrival_date" required></label></fieldset><fieldset><legend>Takeoff</legend><label>Takeoff time <input name="layover_departure_time" data-travel-time-field required></label><label>Takeoff date <input type="date" name="layover_departure_date" required></label></fieldset></div>
   `;
   row.querySelector('[name="layover_arrival_date"]').value = day_date;
   row.querySelector('[name="layover_departure_date"]').value = day_date;
   row.querySelector('[data-remove-layover]').addEventListener('click', () => { row.remove(); renumber_layovers(container); });
+  row.querySelectorAll('[data-travel-time-field]').forEach(setup_travel_time_field);
   container.appendChild(row);
   renumber_layovers(container);
   attach_airport_autocomplete(row.querySelector('[data-airport-field]'), { status: container.closest('form')?.querySelector('[data-airport-status]') });
 }
 
-function setup_transport_form(form, day = {}) {
-  form.querySelector('[name="departure_date"]').value = day.date;
-  form.querySelector('[name="arrival_date"]').value = day.date;
+export function setup_transport_form(form, day = {}) {
+  if (!form) return;
+  const day_date = String(day?.date || '');
+  const departure = form.querySelector('[name="departure_date"]');
+  const arrival = form.querySelector('[name="arrival_date"]');
+  if (departure && day_date) departure.value = day_date;
+  if (arrival && day_date) arrival.value = day_date;
+  const mode = form.querySelector('[name="mode"]');
+  if (mode && !mode.value) mode.value = 'flight';
+  form.querySelectorAll('[data-travel-time-field]').forEach(setup_travel_time_field);
   const status = form.querySelector('[data-airport-status]');
   form.querySelectorAll('[data-airport-field]').forEach((input) => attach_airport_autocomplete(input, { status }));
   const layovers = form.querySelector('[data-layovers]');
-  form.querySelector('[data-add-layover]')?.addEventListener('click', () => add_layover_row(layovers, day.date));
+  const add = form.querySelector('[data-add-layover]');
+  if (add && add.dataset.layoverInitialized !== 'true') {
+    add.dataset.layoverInitialized = 'true';
+    add.addEventListener('click', () => add_layover_row(layovers, day_date));
+  }
+}
+
+export function invalid_transport_time_label(form) {
+  const labels = { start_time: 'Departure time', end_time: 'Arrival time', layover_arrival_time: 'Landing time', layover_departure_time: 'Takeoff time' };
+  for (const input of [...form.querySelectorAll('[data-travel-time-field]')]) {
+    const raw = String(input.value || '').trim();
+    if (raw && !parse_time_input_to_hhmm(raw)) return labels[input.name] || 'Travel time';
+  }
+  return null;
 }
 
 export function serialize_transport_form(form, day_date) {
@@ -2073,6 +2118,9 @@ async function submit_day_form(store, form) {
       end_time: parse_time_input_to_hhmm(form_value(form, 'end_time')) || null,
     });
   } else if (action === 'transport') {
+    const invalid_time = invalid_transport_time_label(form);
+    if (invalid_time) throw new Error(`${invalid_time} is invalid. Use a time like ${travel_time_placeholder()}.`);
+    form.querySelectorAll('[data-travel-time-field]').forEach(normalize_travel_time_field);
     updated = await calendar_api.create_entry(serialize_transport_form(form, day.date));
   } else if (action === 'lodging') {
     updated = await calendar_api.create_entry({
