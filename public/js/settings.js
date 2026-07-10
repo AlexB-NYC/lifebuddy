@@ -401,6 +401,7 @@ export function wire_settings_controls(store, on_change = () => {}) {
     calendar_form,
     journal_form,
     appearance,
+    time_format,
     display_location,
     display_notes,
     notes_immutable,
@@ -429,15 +430,19 @@ export function wire_settings_controls(store, on_change = () => {}) {
     button.addEventListener('click', () => activate_settings_tab(button.dataset.settingsTab));
   });
 
+  async function save_and_apply_settings(next) {
+    store.settings = await save_settings(store, next);
+    apply_user_settings(store.settings);
+    render_settings(store);
+    await on_change(store.settings);
+    return store.settings;
+  }
+
   if (form) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
-        const next = settings_payload_from_form(store);
-        store.settings = await save_settings(store, next);
-        apply_user_settings(store.settings);
-        render_settings(store);
-        await on_change(store.settings);
+        await save_and_apply_settings(settings_payload_from_form(store));
         set_status('Settings saved.');
       } catch (error) {
         set_status(error.message, true);
@@ -445,12 +450,19 @@ export function wire_settings_controls(store, on_change = () => {}) {
     });
   }
 
+  time_format?.addEventListener('change', async () => {
+    try {
+      await save_and_apply_settings(settings_payload_from_form(store));
+      set_status('Time format saved.');
+    } catch (error) {
+      set_status(error.message, true);
+      render_settings(store);
+    }
+  });
+
   async function save_calendar_settings() {
     const next = calendar_payload_from_form(store);
-    store.settings = await save_settings(store, next);
-    apply_user_settings(store.settings);
-    render_settings(store);
-    await on_change(store.settings);
+    await save_and_apply_settings(next);
   }
 
   async function save_journal_settings() {
@@ -462,10 +474,7 @@ export function wire_settings_controls(store, on_change = () => {}) {
         default_snooze: default_snooze_from_form(store),
       },
     });
-    store.settings = await save_settings(store, next);
-    apply_user_settings(store.settings);
-    render_settings(store);
-    await on_change(store.settings);
+    await save_and_apply_settings(next);
   }
 
   calendar_form?.addEventListener('submit', async (event) => {

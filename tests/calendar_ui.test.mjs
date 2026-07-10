@@ -38,6 +38,7 @@ import {
   render_day_finance,
   restore_calendar_scroll_position,
   save_calendar_scroll_position,
+  set_calendar_settings,
   set_calendar_section_loading,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
@@ -1280,6 +1281,7 @@ test('day_has_work_shifts identifies days that should get work styling', () => {
 });
 
 test('whats_going_on_items prefixes timed items in 24-hour format and leaves untimed items clean', () => {
+  set_calendar_settings({}, { time_format: '24h' });
   const items = whats_going_on_items({
     entries: [
       { kind: 'activity', title: 'Untimed training' },
@@ -1312,6 +1314,7 @@ test('whats_going_on_items prefixes timed items in 24-hour format and leaves unt
     'Untimed journal',
   ]);
   assert.equal(items.some((item) => /\bTODO\b|\[ \]|\[\]/.test(item.label)), false);
+  set_calendar_settings({}, { time_format: 'ampm' });
 });
 
 test('calendar view ranges derive week, month, three-month, and year windows', () => {
@@ -1426,4 +1429,14 @@ test('calendar density derives roomy standard compact and symbolic tiers', () =>
   assert.equal(calendar_density_for_range({ days: 31 }), 'standard');
   assert.equal(calendar_density_for_range({ days: 92 }), 'compact');
   assert.equal(calendar_density_for_range({ days: 365 }), 'symbolic');
+});
+
+test('calendar card snippets honor 24-hour time format', () => {
+  set_calendar_settings({}, { time_format: '24h' });
+  const [snippet] = calendar_card_snippets({
+    entries: [{ kind: 'activity', title: 'Lunch', start_time: '13:30' }],
+  });
+  assert.equal(snippet.text, '13:30 Lunch');
+  assert.ok(!snippet.text.includes('1:30 PM'));
+  set_calendar_settings({}, { time_format: 'ampm' });
 });

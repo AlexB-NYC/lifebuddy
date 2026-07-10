@@ -25,6 +25,8 @@ test('backend settings default and persist time_format', async () => {
   assert.equal(defaults.time_format, 'ampm');
   const saved = await save_user_settings(db, 'u1', { time_format: '24h' });
   assert.equal(saved.time_format, '24h');
+  const reloaded = await load_user_settings(db, 'u1');
+  assert.equal(reloaded.time_format, '24h');
   await assert.rejects(() => save_user_settings(db, 'u1', { time_format: 'bad' }), /Time format/);
 });
 
