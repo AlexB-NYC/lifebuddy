@@ -61,6 +61,8 @@ export function load_airports(fetcher = globalThis.fetch) {
 
 export function attach_airport_autocomplete(input, options = {}) {
   if (!input || typeof document === 'undefined') return { destroy() {} };
+  if (input.dataset.airportAutocompleteInitialized === 'true') return { destroy() {} };
+  input.dataset.airportAutocompleteInitialized = 'true';
   const limit = options.limit || 10;
   const status = options.status || null;
   let airports = [];
