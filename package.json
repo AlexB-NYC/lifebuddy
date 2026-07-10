@@ -8,7 +8,11 @@
     "dev": "wrangler pages dev public --d1 DB=lifebuddy_db",
     "deploy": "wrangler pages deploy public --project-name lifebuddy --branch main",
     "d1:migrate:local": "wrangler d1 migrations apply lifebuddy_db --local",
-    "d1:migrate:remote": "wrangler d1 migrations apply lifebuddy_db --remote"
+    "d1:migrate:remote": "wrangler d1 migrations apply lifebuddy_db --remote",
+    "dev:reminder-worker": "wrangler dev --config wrangler.reminder-worker.toml --test-scheduled",
+    "deploy:reminder-worker": "wrangler deploy --config wrangler.reminder-worker.toml",
+    "validate:reminder-worker": "wrangler deploy --config wrangler.reminder-worker.toml --dry-run",
+    "validate:pages": "wrangler pages deploy public --project-name lifebuddy --branch validation --dry-run"
   },
   "keywords": [],
   "author": "",

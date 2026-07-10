@@ -1,0 +1,15 @@
+name = "lifebuddy-reminder-worker"
+main = "src/reminder_worker.mjs"
+compatibility_date = "2026-05-13"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_TIMEZONE = "America/Anchorage"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lifebuddy_db"
+database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"
+
+[triggers]
+crons = ["* * * * *"]
