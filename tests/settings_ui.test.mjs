@@ -127,3 +127,103 @@ test('frontend settings normalization preserves valid journal snooze defaults', 
     amount: 1,
   });
 });
+
+class FakeSettingsElement {
+  constructor({ value = '', checked = false } = {}) {
+    this.value = value;
+    this.checked = checked;
+    this.textContent = '';
+    this.hidden = false;
+    this.children = [];
+    this.className = '';
+    this.dataset = {};
+    this.style = { setProperty() {} };
+    this.listeners = new Map();
+    this.classList = {
+      toggle: () => {},
+      add: () => {},
+      remove: () => {},
+    };
+  }
+
+  addEventListener(type, listener) {
+    this.listeners.set(type, listener);
+  }
+
+  async dispatch(type) {
+    await this.listeners.get(type)?.({ preventDefault() {}, target: this });
+  }
+
+  appendChild(child) { this.children.push(child); return child; }
+
+  append(...children) { children.forEach((child) => this.appendChild(child)); }
+
+  setAttribute() {}
+}
+
+function install_settings_dom() {
+  const elements = new Map();
+  const ids = [
+    'settings-modal', 'open-settings-modal', 'close-settings-modal', 'user-settings-form',
+    'calendar-settings-form', 'journal-settings-form', 'settings-appearance', 'settings-time-format',
+    'settings-normal-day-color', 'settings-work-shift-color', 'settings-display-location',
+    'settings-display-notes', 'settings-notes-immutable', 'settings-default-snooze-mode',
+    'settings-default-snooze-unit', 'settings-default-snooze-amount', 'settings-time-abstractions',
+    'settings-time-abstraction-form', 'settings-location-form', 'settings-location-rules',
+    'settings-generate-telegram-code', 'settings-telegram-code', 'settings-logout', 'settings-status',
+  ];
+  ids.forEach((id) => elements.set(id, new FakeSettingsElement()));
+  elements.get('settings-appearance').value = 'dark';
+  elements.get('settings-time-format').value = 'ampm';
+  elements.get('settings-normal-day-color').value = '#101A2B';
+  elements.get('settings-work-shift-color').value = '#14532D';
+  elements.get('settings-default-snooze-mode').value = 'for';
+  elements.get('settings-default-snooze-unit').value = 'days';
+  elements.get('settings-default-snooze-amount').value = '1';
+
+  globalThis.document = {
+    documentElement: elements.get('documentElement') || new FakeSettingsElement(),
+    body: new FakeSettingsElement(),
+    activeElement: null,
+    getElementById: (id) => elements.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    createElement: () => new FakeSettingsElement(),
+  };
+  globalThis.window = { setTimeout: (fn) => fn(), location: { href: '' } };
+  return elements;
+}
+
+test('frontend settings normalization preserves valid time format', () => {
+  assert.equal(normalize_user_settings({ time_format: '24h' }).time_format, '24h');
+  assert.equal(normalize_user_settings({ time_format: 'bad' }).time_format, 'ampm');
+});
+
+test('time format dropdown change saves settings and notifies app immediately', async () => {
+  const { create_settings_store, render_settings, wire_settings_controls } = await import('../public/js/settings.js');
+  const elements = install_settings_dom();
+  const store = create_settings_store();
+  render_settings(store);
+
+  const saved_payloads = [];
+  globalThis.fetch = async (_path, options = {}) => {
+    saved_payloads.push(JSON.parse(options.body));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: JSON.parse(options.body) }),
+    };
+  };
+  const changes = [];
+  wire_settings_controls(store, (settings) => changes.push(settings.time_format));
+
+  elements.get('settings-time-format').value = '24h';
+  await elements.get('settings-time-format').dispatch('change');
+
+  assert.equal(saved_payloads.length, 1);
+  assert.equal(saved_payloads[0].time_format, '24h');
+  assert.equal(store.settings.time_format, '24h');
+  assert.deepEqual(changes, ['24h']);
+  assert.equal(elements.get('settings-status').textContent, 'Time format saved.');
+});
