@@ -142,3 +142,5 @@ Click the location text in the day-detail modal to set or clear the explicit loc
 ## Transport travel details
 
 Transport entries continue to use the existing `calendar_entries` columns for the calendar anchor date, mode, visible origin/destination, and departure/arrival times. Flight-specific structured data is stored in `calendar_entries.details_json` as `details.travel`, including explicit departure and arrival dates, selected airport codes when available, and ordered layovers. The D1 schema is unchanged for this feature.
+
+Travel time inputs accept canonical `HH:mm`, existing AM/PM shorthand, and compact numeric forms such as `0814`, `814`, `2154`, `814a`, and `814p`. Travel forms display the neutral placeholder `00:00`; empty fields are not prefilled with midnight, and saved values remain canonical 24-hour `HH:mm`.

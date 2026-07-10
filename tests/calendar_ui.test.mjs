@@ -1538,13 +1538,41 @@ test('transport action form initializes selected day controls autocomplete layov
   assert.equal(form.querySelector('[name="arrival_date"]').value, '2026-09-16');
   assert.equal(form.querySelector('[name="origin"]').dataset.airportAutocompleteInitialized, 'true');
   assert.equal(form.querySelector('[name="destination"]').dataset.airportAutocompleteInitialized, 'true');
-  assert.equal(form.querySelector('[name="start_time"]').placeholder, '9:54 PM');
+  assert.equal(form.querySelector('[name="start_time"]').placeholder, '00:00');
   assert.equal(form.querySelector('[data-add-layover]').listeners.click.length, 1);
   form.querySelector('[data-add-layover]').dispatchEvent({ type: 'click' });
   assert.equal(form.querySelector('[name="layover_arrival_date"]').value, '2026-09-16');
-  assert.equal(form.querySelector('[name="layover_departure_time"]').placeholder, '9:54 PM');
+  assert.equal(form.querySelector('[name="layover_arrival_time"]').placeholder, '00:00');
+  assert.equal(form.querySelector('[name="layover_departure_time"]').placeholder, '00:00');
   global.document = oldDocument; global.fetch = oldFetch;
   assert.equal(fetches, 1);
+});
+
+
+
+test('transport compact travel times normalize in AM/PM mode', async () => {
+  const oldDocument = global.document;
+  const oldFetch = global.fetch;
+  global.document = { createElement: (tag) => new TravelMiniElement(tag) };
+  global.fetch = async () => ({ ok: true, json: async () => [] });
+  const { action_form, set_calendar_settings: set_dynamic_calendar_settings } = await import('../public/js/calendar.js?travel-ampm-compact-test=' + Date.now());
+  set_dynamic_calendar_settings({}, { time_format: 'ampm' });
+  const form = action_form('transport', { date: '2026-10-03' });
+  const start = form.querySelector('[name="start_time"]');
+  start.value = '0814';
+  start.dispatchEvent({ type: 'input' });
+  assert.equal(start.value, '08:14');
+  start.dispatchEvent({ type: 'blur' });
+  assert.equal(start.value, '8:14 AM');
+  const end = form.querySelector('[name="end_time"]');
+  end.value = '2154';
+  end.dispatchEvent({ type: 'input' });
+  end.dispatchEvent({ type: 'blur' });
+  assert.equal(end.value, '9:54 PM');
+  end.value = '814p';
+  end.dispatchEvent({ type: 'blur' });
+  assert.equal(end.value, '8:14 PM');
+  global.document = oldDocument; global.fetch = oldFetch;
 });
 
 test('transport time fields normalize and validate without native time inputs', async () => {
@@ -1558,13 +1586,29 @@ test('transport time fields normalize and validate without native time inputs', 
   set_dynamic_calendar_settings({}, { time_format: '24h' });
   const form = action_form('transport', { date: '2026-10-03' });
   assert.equal(form.querySelector('[name="start_time"]').type, 'text');
-  assert.equal(form.querySelector('[name="start_time"]').placeholder, '21:54');
+  assert.equal(form.querySelector('[name="start_time"]').placeholder, '00:00');
+  assert.equal(form.querySelector('[name="end_time"]').placeholder, '00:00');
+  form.querySelector('[name="start_time"]').value = '0814';
+  form.querySelector('[name="start_time"]').dispatchEvent({ type: 'input' });
+  assert.equal(form.querySelector('[name="start_time"]').value, '08:14');
   form.querySelector('[name="start_time"]').value = '9:54 PM';
   form.querySelector('[name="start_time"]').dispatchEvent({ type: 'blur' });
   form.querySelector('[name="end_time"]').value = '11:30 AM';
   assert.equal(form.querySelector('[name="start_time"]').value, '21:54');
   assert.equal(serialize_transport_form(form, '2026-10-03').start_time, '21:54');
   assert.equal(serialize_transport_form(form, '2026-10-03').end_time, '11:30');
+  form.querySelector('[name="start_time"]').value = '0814';
+  assert.equal(serialize_transport_form(form, '2026-10-03').start_time, '08:14');
+  form.querySelector('[data-add-layover]').dispatchEvent({ type: 'click' });
+  form.querySelector('[name="layover_arrival_time"]').value = '2154';
+  form.querySelector('[name="layover_arrival_time"]').dispatchEvent({ type: 'input' });
+  assert.equal(form.querySelector('[name="layover_arrival_time"]').value, '21:54');
+  form.querySelector('[name="layover_departure_time"]').value = '814p';
+  form.querySelector('[name="layover_departure_time"]').dispatchEvent({ type: 'blur' });
+  assert.equal(form.querySelector('[name="layover_departure_time"]').value, '20:14');
+  const with_layover = serialize_transport_form(form, '2026-10-03');
+  assert.equal(with_layover.details.travel.layovers[0].arrival_time, '21:54');
+  assert.equal(with_layover.details.travel.layovers[0].departure_time, '20:14');
   form.querySelector('[name="end_time"]').value = 'not a time';
   assert.equal(invalid_transport_time_label(form), 'Arrival time');
   global.document = oldDocument; global.fetch = oldFetch; global.FormData = oldFormData;
