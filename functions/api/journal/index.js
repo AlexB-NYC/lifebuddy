@@ -116,7 +116,7 @@ export async function onRequestPost(context) {
 
   let created;
   try {
-    created = await create_journal_entry(context.env.DB, entry);
+    created = await create_journal_entry(context.env.DB, { ...entry, reminders: body.reminders }, { env: context.env });
   } catch (error) {
     return error_response(error.message, 400);
   }

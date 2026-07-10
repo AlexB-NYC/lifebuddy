@@ -163,3 +163,7 @@ CREATE INDEX idx_work_employers_user   ON work_employers (user_id, is_archived, 
 CREATE INDEX idx_work_shift_skips_template   ON work_shift_skips (user_id, shift_template_id, occurrence_date);
 CREATE INDEX idx_work_shift_templates_employer   ON work_shift_templates (user_id, employer_id);
 CREATE INDEX idx_work_shift_templates_user   ON work_shift_templates (user_id, is_archived, start_date, end_date);
+CREATE TABLE telegram_reminders (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   entity_type TEXT NOT NULL,   entity_id TEXT NOT NULL,   lead_minutes INTEGER NOT NULL CHECK (lead_minutes >= 0),   anchor_at TEXT,   scheduled_at TEXT,   enabled INTEGER NOT NULL DEFAULT 1,   delivery_state TEXT NOT NULL DEFAULT 'pending' CHECK (delivery_state IN ('pending', 'sending', 'sent', 'failed', 'cancelled', 'expired')),   attempt_count INTEGER NOT NULL DEFAULT 0,   claimed_at TEXT,   next_retry_at TEXT,   sent_at TEXT,   last_error TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL );
+CREATE INDEX idx_telegram_reminders_entity ON telegram_reminders (user_id, entity_type, entity_id);
+CREATE INDEX idx_telegram_reminders_due ON telegram_reminders (enabled, delivery_state, next_retry_at, scheduled_at);
+CREATE UNIQUE INDEX idx_telegram_reminders_unique_active_lead ON telegram_reminders (user_id, entity_type, entity_id, lead_minutes) WHERE delivery_state != 'cancelled';

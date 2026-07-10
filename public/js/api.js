@@ -231,3 +231,10 @@ export const sync_api = {
     return request_json(`/api/sync?${params.toString()}`);
   },
 };
+
+export const reminders_api = {
+  list: (entity_type, entity_id) => request_json(`/api/reminders?entity_type=${encodeURIComponent(entity_type)}&entity_id=${encodeURIComponent(entity_id)}`),
+  create: (reminder) => request_json('/api/reminders', { method: 'POST', body: JSON.stringify(reminder) }),
+  update: (id, updates) => request_json(`/api/reminders/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+  delete: (id) => request_json(`/api/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};

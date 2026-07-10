@@ -8,7 +8,7 @@ export async function onRequestPatch(context) {
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
   try {
-    const template = await update_work_shift_template(context.env.DB, current_user_id(context), context.params.id, body);
+    const template = await update_work_shift_template(context.env.DB, current_user_id(context), context.params.id, body, new Date(), { env: context.env });
     return json_response({ success: true, data: template, error: null });
   } catch (error) {
     return error_response(error.message, /not found/i.test(error.message) ? 404 : 400);

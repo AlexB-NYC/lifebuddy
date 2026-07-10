@@ -1,5 +1,6 @@
 import { compare_date_strings } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
+import { apply_default_reminders, recalculate_entity_reminders, cancel_entity_reminders } from './reminder_service.mjs';
 
 const EXERCISE_FIELDS = `
   id, user_id, name, normalized_name, is_default,
@@ -1877,7 +1878,7 @@ export async function get_scheduled_workout(db, user_id, scheduled_workout_id) {
   return normalize_scheduled_workout(row, block_rows.get(Number(row.workout_id)) || []);
 }
 
-export async function schedule_fitness_workout(db, user_id, input, now = new Date()) {
+export async function schedule_fitness_workout(db, user_id, input, now = new Date(), options = {}) {
   const workout_id = validate_positive_integer(input?.workout_id, 'workout_id');
   const workout = await get_fitness_workout(db, user_id, workout_id);
   if (!workout) throw new Error('Scheduled workout must reference an existing workout.');
@@ -1921,6 +1922,8 @@ export async function schedule_fitness_workout(db, user_id, input, now = new Dat
     ));
   if (!created) throw new Error('Unable to load scheduled workout.');
 
+  await apply_default_reminders(db, options.env || {}, user_id, 'fitness_scheduled_workout', created.id, { reminders: input.reminders, now, entity: created });
+
   await record_sync_change(db, {
     user_id,
     entity_type: 'fitness_scheduled_workout',
@@ -1933,7 +1936,7 @@ export async function schedule_fitness_workout(db, user_id, input, now = new Dat
   return created;
 }
 
-export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input = {}, now = new Date()) {
+export async function update_scheduled_workout(db, user_id, scheduled_workout_id, input = {}, now = new Date(), options = {}) {
   const current = await get_scheduled_workout(db, user_id, scheduled_workout_id);
   if (!current) throw new Error('Scheduled workout not found.');
 
@@ -1966,6 +1969,8 @@ export async function update_scheduled_workout(db, user_id, scheduled_workout_id
 
   const updated = await get_scheduled_workout(db, user_id, scheduled_workout_id);
   if (!updated) throw new Error('Unable to load scheduled workout.');
+  await recalculate_entity_reminders(db, options.env || {}, user_id, 'fitness_scheduled_workout', updated.id, now);
+
   await record_sync_change(db, {
     user_id,
     entity_type: 'fitness_scheduled_workout',
@@ -1987,6 +1992,8 @@ export async function delete_scheduled_workout(db, user_id, scheduled_workout_id
     DELETE FROM fitness_scheduled_workouts
     WHERE user_id = ?1 AND id = ?2
   `).bind(user_id, id).run();
+
+  await cancel_entity_reminders(db, user_id, 'fitness_scheduled_workout', id, now);
 
   await record_sync_change(db, {
     user_id,

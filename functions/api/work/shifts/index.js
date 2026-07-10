@@ -59,7 +59,7 @@ export async function onRequestPost(context) {
   const body = await read_json(context.request);
   if (!body) return error_response('Invalid request payload.', 400);
   try {
-    const template = await create_work_shift_template(context.env.DB, current_user_id(context), body);
+    const template = await create_work_shift_template(context.env.DB, current_user_id(context), body, new Date(), { env: context.env });
     return json_response({ success: true, data: template, error: null }, { status: 201 });
   } catch (error) {
     return error_response(error.message, 400);

@@ -61,7 +61,8 @@ export async function onRequestPost(context) {
     details_json: clean_details.details ? JSON.stringify(clean_details.details) : null,
     created_at: now,
     updated_at: now,
-  }, { app_timezone });
+    reminders: body.reminders,
+  }, { app_timezone, env: context.env });
 
   if (kind === 'lodging') {
     const refreshed = await upsert_calendar_day(context.env.DB, {

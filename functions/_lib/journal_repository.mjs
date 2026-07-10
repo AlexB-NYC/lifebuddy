@@ -1,6 +1,7 @@
 import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { attach_snoozes_to_journal_entries, filter_journal_entries_by_snooze } from './journal_snooze_repository.mjs';
+import { apply_default_reminders, recalculate_entity_reminders, cancel_entity_reminders } from './reminder_service.mjs';
 
 const JOURNAL_FIELDS = `
   id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
@@ -69,7 +70,7 @@ function journal_sync_scope(...entries) {
   };
 }
 
-export async function create_journal_entry(db, entry) {
+export async function create_journal_entry(db, entry, options = {}) {
   const normalized_entry_type = normalize_entry_type(entry.entry_type, entry);
   if ((entry.status || 'open') === 'done' && normalized_entry_type !== 'todo') {
     throw new Error('Only To-Dos can be completed.');
@@ -114,6 +115,8 @@ export async function create_journal_entry(db, entry) {
   if (entry.tags !== undefined || entry.tag_names !== undefined) {
     created.tags = await set_entity_tags(db, created.user_id, 'journal_entry', created.id, entry.tags ?? entry.tag_names);
   }
+
+  await apply_default_reminders(db, options.env || {}, created.user_id, 'journal_entry', created.id, { reminders: entry.reminders, now: options.now || new Date(), entity: created });
 
   await record_sync_change(db, {
     user_id: created.user_id,
@@ -244,7 +247,7 @@ export async function list_journal_entries_for_calendar(db, { user_id, start_dat
     .filter((entry) => entry.calendar_date >= start_date && entry.calendar_date <= end_date);
 }
 
-export async function update_journal_entry(db, entry_id, updates, user_id = null) {
+export async function update_journal_entry(db, entry_id, updates, user_id = null, options = {}) {
   const current = await get_journal_entry(db, entry_id, user_id);
   if (!current) return null;
 
@@ -302,6 +305,9 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
   }
 
   const updated = await get_journal_entry(db, entry_id, user_id);
+  const time_changed = ['entry_date', 'start_time', 'start_at', 'timezone'].some((field) => Object.prototype.hasOwnProperty.call(updates, field) && current[field] !== updated[field]);
+  if (updated.status === 'cancelled') await cancel_entity_reminders(db, updated.user_id, 'journal_entry', updated.id, options.now || new Date());
+  else if (time_changed) await recalculate_entity_reminders(db, options.env || {}, updated.user_id, 'journal_entry', updated.id, options.now || new Date());
   await record_sync_change(db, {
     user_id: updated.user_id,
     entity_type: 'journal_entry',
