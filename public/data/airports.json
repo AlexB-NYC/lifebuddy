@@ -1,0 +1,1322 @@
+[
+  {
+    "code": "ABQ",
+    "display_location": "Albuquerque",
+    "city": "Albuquerque",
+    "name": "Albuquerque Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ACC",
+    "display_location": "Accra",
+    "city": "Accra",
+    "name": "Accra Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ADD",
+    "display_location": "Addis Ababa",
+    "city": "Addis",
+    "name": "Addis Ababa Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ADL",
+    "display_location": "Adelaide",
+    "city": "Adelaide",
+    "name": "Adelaide Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "AKL",
+    "display_location": "Auckland",
+    "city": "Auckland",
+    "name": "Auckland Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "AMD",
+    "display_location": "Ahmedabad",
+    "city": "Ahmedabad",
+    "name": "Ahmedabad Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "AMS",
+    "display_location": "Amsterdam Schiphol",
+    "city": "Amsterdam",
+    "name": "Amsterdam Schiphol Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ANC",
+    "display_location": "Anchorage",
+    "city": "Anchorage",
+    "name": "Anchorage Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ARN",
+    "display_location": "Stockholm Arlanda",
+    "city": "Stockholm",
+    "name": "Stockholm Arlanda Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ATH",
+    "display_location": "Athens",
+    "city": "Athens",
+    "name": "Athens Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ATL",
+    "display_location": "Atlanta Hartsfield-Jackson",
+    "city": "Atlanta",
+    "name": "Atlanta Hartsfield-Jackson Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "AUH",
+    "display_location": "Abu Dhabi",
+    "city": "Abu",
+    "name": "Abu Dhabi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "AUS",
+    "display_location": "Austin",
+    "city": "Austin",
+    "name": "Austin Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BCN",
+    "display_location": "Barcelona",
+    "city": "Barcelona",
+    "name": "Barcelona Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BER",
+    "display_location": "Berlin Brandenburg",
+    "city": "Berlin",
+    "name": "Berlin Brandenburg Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BKK",
+    "display_location": "Bangkok Suvarnabhumi",
+    "city": "Bangkok",
+    "name": "Bangkok Suvarnabhumi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BLR",
+    "display_location": "Bengaluru",
+    "city": "Bengaluru",
+    "name": "Bengaluru Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BNA",
+    "display_location": "Nashville",
+    "city": "Nashville",
+    "name": "Nashville Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BNE",
+    "display_location": "Brisbane",
+    "city": "Brisbane",
+    "name": "Brisbane Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BOG",
+    "display_location": "Bogota El Dorado",
+    "city": "Bogota",
+    "name": "Bogota El Dorado Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BOI",
+    "display_location": "Boise",
+    "city": "Boise",
+    "name": "Boise Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BOM",
+    "display_location": "Mumbai",
+    "city": "Mumbai",
+    "name": "Mumbai Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BOS",
+    "display_location": "Boston Logan",
+    "city": "Boston",
+    "name": "Boston Logan Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BRU",
+    "display_location": "Brussels",
+    "city": "Brussels",
+    "name": "Brussels Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BUD",
+    "display_location": "Budapest",
+    "city": "Budapest",
+    "name": "Budapest Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BUR",
+    "display_location": "Burbank",
+    "city": "Burbank",
+    "name": "Burbank Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "BWI",
+    "display_location": "Baltimore Washington",
+    "city": "Baltimore",
+    "name": "Baltimore Washington Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CAI",
+    "display_location": "Cairo",
+    "city": "Cairo",
+    "name": "Cairo Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CAN",
+    "display_location": "Guangzhou",
+    "city": "Guangzhou",
+    "name": "Guangzhou Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CCU",
+    "display_location": "Kolkata",
+    "city": "Kolkata",
+    "name": "Kolkata Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CDG",
+    "display_location": "Paris Charles de Gaulle",
+    "city": "Paris",
+    "name": "Paris Charles de Gaulle Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CGK",
+    "display_location": "Jakarta",
+    "city": "Jakarta",
+    "name": "Jakarta Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CHC",
+    "display_location": "Christchurch",
+    "city": "Christchurch",
+    "name": "Christchurch Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CHS",
+    "display_location": "Charleston",
+    "city": "Charleston",
+    "name": "Charleston Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CLE",
+    "display_location": "Cleveland",
+    "city": "Cleveland",
+    "name": "Cleveland Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CLT",
+    "display_location": "Charlotte",
+    "city": "Charlotte",
+    "name": "Charlotte Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CMB",
+    "display_location": "Colombo",
+    "city": "Colombo",
+    "name": "Colombo Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CMH",
+    "display_location": "Columbus",
+    "city": "Columbus",
+    "name": "Columbus Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CMN",
+    "display_location": "Casablanca",
+    "city": "Casablanca",
+    "name": "Casablanca Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CPH",
+    "display_location": "Copenhagen",
+    "city": "Copenhagen",
+    "name": "Copenhagen Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CPT",
+    "display_location": "Cape Town",
+    "city": "Cape",
+    "name": "Cape Town Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CTU",
+    "display_location": "Chengdu",
+    "city": "Chengdu",
+    "name": "Chengdu Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CUN",
+    "display_location": "Cancun",
+    "city": "Cancun",
+    "name": "Cancun Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "CVG",
+    "display_location": "Cincinnati",
+    "city": "Cincinnati",
+    "name": "Cincinnati Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DCA",
+    "display_location": "Washington Reagan",
+    "city": "Washington",
+    "name": "Washington Reagan Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DEL",
+    "display_location": "Delhi",
+    "city": "Delhi",
+    "name": "Delhi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DEN",
+    "display_location": "Denver",
+    "city": "Denver",
+    "name": "Denver Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DFW",
+    "display_location": "Dallas Fort Worth",
+    "city": "Dallas",
+    "name": "Dallas Fort Worth Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DME",
+    "display_location": "Moscow Domodedovo",
+    "city": "Moscow",
+    "name": "Moscow Domodedovo Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DOH",
+    "display_location": "Doha Hamad",
+    "city": "Doha",
+    "name": "Doha Hamad Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DTW",
+    "display_location": "Detroit Metro",
+    "city": "Detroit",
+    "name": "Detroit Metro Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DUB",
+    "display_location": "Dublin",
+    "city": "Dublin",
+    "name": "Dublin Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DUS",
+    "display_location": "Düsseldorf",
+    "city": "Düsseldorf",
+    "name": "Düsseldorf Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "DXB",
+    "display_location": "Dubai",
+    "city": "Dubai",
+    "name": "Dubai Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "EDI",
+    "display_location": "Edinburgh",
+    "city": "Edinburgh",
+    "name": "Edinburgh Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "EWR",
+    "display_location": "Newark Liberty",
+    "city": "Newark",
+    "name": "Newark Liberty Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "EZE",
+    "display_location": "Buenos Aires Ezeiza",
+    "city": "Buenos",
+    "name": "Buenos Aires Ezeiza Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "FAI",
+    "display_location": "Fairbanks",
+    "city": "Fairbanks",
+    "name": "Fairbanks Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "FCO",
+    "display_location": "Rome Fiumicino",
+    "city": "Rome",
+    "name": "Rome Fiumicino Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "FRA",
+    "display_location": "Frankfurt",
+    "city": "Frankfurt",
+    "name": "Frankfurt Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "GDL",
+    "display_location": "Guadalajara",
+    "city": "Guadalajara",
+    "name": "Guadalajara Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "GEG",
+    "display_location": "Spokane",
+    "city": "Spokane",
+    "name": "Spokane Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "GIG",
+    "display_location": "Rio de Janeiro Galeao",
+    "city": "Rio",
+    "name": "Rio de Janeiro Galeao Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "GRU",
+    "display_location": "Sao Paulo Guarulhos",
+    "city": "Sao",
+    "name": "Sao Paulo Guarulhos Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "GVA",
+    "display_location": "Geneva",
+    "city": "Geneva",
+    "name": "Geneva Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HAN",
+    "display_location": "Hanoi",
+    "city": "Hanoi",
+    "name": "Hanoi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HAV",
+    "display_location": "Havana",
+    "city": "Havana",
+    "name": "Havana Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HEL",
+    "display_location": "Helsinki",
+    "city": "Helsinki",
+    "name": "Helsinki Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HKG",
+    "display_location": "Hong Kong",
+    "city": "Hong",
+    "name": "Hong Kong Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HND",
+    "display_location": "Tokyo Haneda",
+    "city": "Tokyo",
+    "name": "Tokyo Haneda Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HNL",
+    "display_location": "Honolulu",
+    "city": "Honolulu",
+    "name": "Honolulu Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "HYD",
+    "display_location": "Hyderabad",
+    "city": "Hyderabad",
+    "name": "Hyderabad Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "IAD",
+    "display_location": "Washington Dulles",
+    "city": "Washington",
+    "name": "Washington Dulles Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "IAH",
+    "display_location": "Houston George Bush",
+    "city": "Houston",
+    "name": "Houston George Bush Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ICN",
+    "display_location": "Seoul Incheon",
+    "city": "Seoul",
+    "name": "Seoul Incheon Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "IND",
+    "display_location": "Indianapolis",
+    "city": "Indianapolis",
+    "name": "Indianapolis Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ISB",
+    "display_location": "Islamabad",
+    "city": "Islamabad",
+    "name": "Islamabad Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "IST",
+    "display_location": "Istanbul",
+    "city": "Istanbul",
+    "name": "Istanbul Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "JAX",
+    "display_location": "Jacksonville",
+    "city": "Jacksonville",
+    "name": "Jacksonville Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "JED",
+    "display_location": "Jeddah",
+    "city": "Jeddah",
+    "name": "Jeddah Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "JFK",
+    "display_location": "New York JFK",
+    "city": "New",
+    "name": "New York JFK Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "JNB",
+    "display_location": "Johannesburg",
+    "city": "Johannesburg",
+    "name": "Johannesburg Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "KHI",
+    "display_location": "Karachi",
+    "city": "Karachi",
+    "name": "Karachi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "KIX",
+    "display_location": "Osaka Kansai",
+    "city": "Osaka",
+    "name": "Osaka Kansai Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "KOA",
+    "display_location": "Kona",
+    "city": "Kona",
+    "name": "Kona Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "KTM",
+    "display_location": "Kathmandu",
+    "city": "Kathmandu",
+    "name": "Kathmandu Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "KUL",
+    "display_location": "Kuala Lumpur",
+    "city": "Kuala",
+    "name": "Kuala Lumpur Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LAS",
+    "display_location": "Las Vegas",
+    "city": "Las",
+    "name": "Las Vegas Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LAX",
+    "display_location": "Los Angeles",
+    "city": "Los",
+    "name": "Los Angeles Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LGA",
+    "display_location": "New York LaGuardia",
+    "city": "New York",
+    "name": "New York LaGuardia Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LGW",
+    "display_location": "London Gatwick",
+    "city": "London",
+    "name": "London Gatwick Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LHE",
+    "display_location": "Lahore",
+    "city": "Lahore",
+    "name": "Lahore Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LHR",
+    "display_location": "London Heathrow",
+    "city": "London",
+    "name": "London Heathrow Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LIH",
+    "display_location": "Kauai Lihue",
+    "city": "Kauai",
+    "name": "Kauai Lihue Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LIM",
+    "display_location": "Lima",
+    "city": "Lima",
+    "name": "Lima Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LIS",
+    "display_location": "Lisbon",
+    "city": "Lisbon",
+    "name": "Lisbon Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "LOS",
+    "display_location": "Lagos",
+    "city": "Lagos",
+    "name": "Lagos Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MAA",
+    "display_location": "Chennai",
+    "city": "Chennai",
+    "name": "Chennai Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MAD",
+    "display_location": "Madrid Barajas",
+    "city": "Madrid",
+    "name": "Madrid Barajas Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MAN",
+    "display_location": "Manchester",
+    "city": "Manchester",
+    "name": "Manchester Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MCI",
+    "display_location": "Kansas City",
+    "city": "Kansas",
+    "name": "Kansas City Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MCO",
+    "display_location": "Orlando",
+    "city": "Orlando",
+    "name": "Orlando Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MEL",
+    "display_location": "Melbourne",
+    "city": "Melbourne",
+    "name": "Melbourne Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MEM",
+    "display_location": "Memphis",
+    "city": "Memphis",
+    "name": "Memphis Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MEX",
+    "display_location": "Mexico City",
+    "city": "Mexico",
+    "name": "Mexico City Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MIA",
+    "display_location": "Miami",
+    "city": "Miami",
+    "name": "Miami Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MNL",
+    "display_location": "Manila",
+    "city": "Manila",
+    "name": "Manila Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MSP",
+    "display_location": "Minneapolis St Paul",
+    "city": "Minneapolis",
+    "name": "Minneapolis St Paul Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MSY",
+    "display_location": "New Orleans",
+    "city": "New",
+    "name": "New Orleans Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "MUC",
+    "display_location": "Munich",
+    "city": "Munich",
+    "name": "Munich Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "NBO",
+    "display_location": "Nairobi",
+    "city": "Nairobi",
+    "name": "Nairobi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "NRT",
+    "display_location": "Tokyo Narita",
+    "city": "Tokyo",
+    "name": "Tokyo Narita Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OAK",
+    "display_location": "Oakland",
+    "city": "Oakland",
+    "name": "Oakland Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OGG",
+    "display_location": "Maui Kahului",
+    "city": "Maui",
+    "name": "Maui Kahului Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OKC",
+    "display_location": "Oklahoma City",
+    "city": "Oklahoma",
+    "name": "Oklahoma City Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OMA",
+    "display_location": "Omaha",
+    "city": "Omaha",
+    "name": "Omaha Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ONT",
+    "display_location": "Ontario",
+    "city": "Ontario",
+    "name": "Ontario Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OPO",
+    "display_location": "Porto",
+    "city": "Porto",
+    "name": "Porto Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ORD",
+    "display_location": "Chicago O'Hare",
+    "city": "Chicago",
+    "name": "Chicago O'Hare Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "OSL",
+    "display_location": "Oslo",
+    "city": "Oslo",
+    "name": "Oslo Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PBI",
+    "display_location": "Palm Beach",
+    "city": "Palm",
+    "name": "Palm Beach Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PDX",
+    "display_location": "Portland",
+    "city": "Portland",
+    "name": "Portland Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PEK",
+    "display_location": "Beijing Capital",
+    "city": "Beijing",
+    "name": "Beijing Capital Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PER",
+    "display_location": "Perth",
+    "city": "Perth",
+    "name": "Perth Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PHL",
+    "display_location": "Philadelphia",
+    "city": "Philadelphia",
+    "name": "Philadelphia Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PHX",
+    "display_location": "Phoenix Sky Harbor",
+    "city": "Phoenix",
+    "name": "Phoenix Sky Harbor Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PIT",
+    "display_location": "Pittsburgh",
+    "city": "Pittsburgh",
+    "name": "Pittsburgh Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PRG",
+    "display_location": "Prague",
+    "city": "Prague",
+    "name": "Prague Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PTY",
+    "display_location": "Panama City Tocumen",
+    "city": "Panama",
+    "name": "Panama City Tocumen Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "PVG",
+    "display_location": "Shanghai Pudong",
+    "city": "Shanghai",
+    "name": "Shanghai Pudong Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "RDU",
+    "display_location": "Raleigh Durham",
+    "city": "Raleigh",
+    "name": "Raleigh Durham Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "RSW",
+    "display_location": "Fort Myers",
+    "city": "Fort",
+    "name": "Fort Myers Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "RUH",
+    "display_location": "Riyadh",
+    "city": "Riyadh",
+    "name": "Riyadh Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SAN",
+    "display_location": "San Diego",
+    "city": "San",
+    "name": "San Diego Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SAT",
+    "display_location": "San Antonio",
+    "city": "San",
+    "name": "San Antonio Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SAV",
+    "display_location": "Savannah",
+    "city": "Savannah",
+    "name": "Savannah Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SCL",
+    "display_location": "Santiago",
+    "city": "Santiago",
+    "name": "Santiago Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SEA",
+    "display_location": "Seattle Tacoma",
+    "city": "Seattle",
+    "name": "Seattle Tacoma Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SFO",
+    "display_location": "San Francisco",
+    "city": "San",
+    "name": "San Francisco Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SGN",
+    "display_location": "Ho Chi Minh City",
+    "city": "Ho",
+    "name": "Ho Chi Minh City Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SIN",
+    "display_location": "Singapore Changi",
+    "city": "Singapore",
+    "name": "Singapore Changi Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SJC",
+    "display_location": "San Jose",
+    "city": "San",
+    "name": "San Jose Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SJO",
+    "display_location": "San Jose Costa Rica",
+    "city": "San",
+    "name": "San Jose Costa Rica Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SLC",
+    "display_location": "Salt Lake City",
+    "city": "Salt",
+    "name": "Salt Lake City Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SMF",
+    "display_location": "Sacramento",
+    "city": "Sacramento",
+    "name": "Sacramento Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SNA",
+    "display_location": "Orange County",
+    "city": "Orange",
+    "name": "Orange County Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "STL",
+    "display_location": "St Louis",
+    "city": "St",
+    "name": "St Louis Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SVO",
+    "display_location": "Moscow Sheremetyevo",
+    "city": "Moscow",
+    "name": "Moscow Sheremetyevo Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SYD",
+    "display_location": "Sydney",
+    "city": "Sydney",
+    "name": "Sydney Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "SZX",
+    "display_location": "Shenzhen",
+    "city": "Shenzhen",
+    "name": "Shenzhen Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "TLV",
+    "display_location": "Tel Aviv Ben Gurion",
+    "city": "Tel",
+    "name": "Tel Aviv Ben Gurion Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "TPA",
+    "display_location": "Tampa",
+    "city": "Tampa",
+    "name": "Tampa Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "TPE",
+    "display_location": "Taipei Taoyuan",
+    "city": "Taipei",
+    "name": "Taipei Taoyuan Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "TUL",
+    "display_location": "Tulsa",
+    "city": "Tulsa",
+    "name": "Tulsa Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "TXL",
+    "display_location": "Berlin Tegel",
+    "city": "Berlin",
+    "name": "Berlin Tegel Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "UIO",
+    "display_location": "Quito",
+    "city": "Quito",
+    "name": "Quito Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "VIE",
+    "display_location": "Vienna",
+    "city": "Vienna",
+    "name": "Vienna Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "WAW",
+    "display_location": "Warsaw",
+    "city": "Warsaw",
+    "name": "Warsaw Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YEG",
+    "display_location": "Edmonton",
+    "city": "Edmonton",
+    "name": "Edmonton Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YOW",
+    "display_location": "Ottawa",
+    "city": "Ottawa",
+    "name": "Ottawa Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YUL",
+    "display_location": "Montreal Trudeau",
+    "city": "Montreal",
+    "name": "Montreal Trudeau Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YVR",
+    "display_location": "Vancouver",
+    "city": "Vancouver",
+    "name": "Vancouver Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YYC",
+    "display_location": "Calgary",
+    "city": "Calgary",
+    "name": "Calgary Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "YYZ",
+    "display_location": "Toronto Pearson",
+    "city": "Toronto",
+    "name": "Toronto Pearson Airport",
+    "region": "",
+    "country": ""
+  },
+  {
+    "code": "ZRH",
+    "display_location": "Zurich",
+    "city": "Zurich",
+    "name": "Zurich Airport",
+    "region": "",
+    "country": ""
+  }
+]
