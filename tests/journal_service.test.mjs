@@ -137,6 +137,55 @@ test('preserves dated timed and time-abstraction To-Do creation behavior', async
   assert.equal(abstraction.text, 'Added To-Do: call Mom (2026-06-08 morning)');
 });
 
+
+test('creates Telegram To-Dos from deterministic relative offsets', async () => {
+  const relative_now = new Date('2026-07-14T06:30:00.000Z');
+
+  const dated_db = new FakeD1();
+  const dated = await handle_incoming_message({
+    db: dated_db,
+    env,
+    message: telegram_message('Need to do something in 10 days', 'relative-date'),
+    now: relative_now,
+  });
+  assert.equal(dated.text, 'Added To-Do: do something (2026-07-23)');
+  const dated_entries = await list_journal_entries(dated_db, { user_id: 'test-user', status: 'open' });
+  assert.equal(dated_entries.length, 1);
+  assert.equal(dated_entries[0].title, 'do something');
+  assert.equal(dated_entries[0].entry_date, '2026-07-23');
+  assert.equal(dated_entries[0].start_time, null);
+
+  const elapsed_db = new FakeD1();
+  const elapsed = await handle_incoming_message({
+    db: elapsed_db,
+    env,
+    message: telegram_message('Need to do something in 3 hours', 'relative-elapsed'),
+    now: relative_now,
+  });
+  assert.equal(elapsed.text, 'Added To-Do: do something (2026-07-14 02:30)');
+  const elapsed_entries = await list_journal_entries(elapsed_db, { user_id: 'test-user', status: 'open' });
+  assert.equal(elapsed_entries.length, 1);
+  assert.equal(elapsed_entries[0].title, 'do something');
+  assert.equal(elapsed_entries[0].entry_date, '2026-07-14');
+  assert.equal(elapsed_entries[0].start_time, '02:30');
+  assert.equal(elapsed_entries[0].start_at, '2026-07-14T02:30');
+  assert.equal(elapsed_entries[0].duration_minutes, null);
+});
+
+test('Telegram relative date with ambiguous clock asks AM or PM before creating entry', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env,
+    message: telegram_message('Need to do something day after tomorrow at 9', 'relative-ambiguous'),
+    now: new Date('2026-07-14T06:30:00.000Z'),
+  });
+
+  assert.equal(response.text, am_pm_prompt);
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 0);
+});
+
 test('creates note with no date time duration or action prefix', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({ db, env, message: api_message('buy duct tape'), now });

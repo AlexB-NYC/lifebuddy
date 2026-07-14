@@ -121,6 +121,28 @@ Run for 90 minutes for fitness
 
 Duration: 90 minutes. Tag: `fitness`.
 
+## Relative Dates And Times
+
+Telegram To-Dos support deterministic relative due dates and elapsed due times. Calendar offsets use the app timezone and resolve from the current local calendar date:
+
+```text
+Need to do something in 10 days
+Need to do something 10 days from now
+Need to do something in 2 weeks
+Need to do something day after tomorrow
+Need to do something in 10 days at 3pm
+```
+
+Minute and hour offsets are elapsed time from when LifeBuddy receives the message, so they can cross midnight or daylight-saving transitions:
+
+```text
+Need to do something in 45 minutes
+Need to do something in 3 hours
+Need to do something in 1 hour 30 minutes
+```
+
+`for 3 hours` remains a duration. `in 3 hours` is a calculated due time.
+
 ## Durations And Ranges
 
 Supported duration examples:

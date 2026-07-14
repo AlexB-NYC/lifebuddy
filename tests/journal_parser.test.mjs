@@ -105,6 +105,79 @@ test('preserves temporal To-Do parsing for dates times durations ranges and abst
   assert.equal(range.duration_minutes, 60);
 });
 
+
+test('parses deterministic relative calendar and elapsed To-Do offsets', () => {
+  const relative_options = { timezone: 'America/Los_Angeles', now: new Date('2026-07-14T06:30:00.000Z') };
+  const cases = [
+    ['Need to do something in 10 days', 'do something', '2026-07-23', null, []],
+    ['Need to do something 10 days from now.', 'do something', '2026-07-23', null, []],
+    ['Need to do something in one day', 'do something', '2026-07-14', null, []],
+    ['Need to do something in 2 weeks', 'do something', '2026-07-27', null, []],
+    ['Need to do something day after tomorrow', 'do something', '2026-07-15', null, []],
+    ['Need to do something the day after tomorrow for errands', 'do something', '2026-07-15', null, ['errands']],
+    ['Need to do something in 10 days at 3pm', 'do something', '2026-07-23', '15:00', []],
+    ['Need to do something for GOAT in 10 days', 'do something', '2026-07-23', null, ['GOAT']],
+    ['Need to do something in 10 days for GOAT', 'do something', '2026-07-23', null, ['GOAT']],
+  ];
+
+  for (const [input, title, date, time, tags] of cases) {
+    const parsed = parse_journal_input(input, relative_options);
+    assert.equal(parsed.kind, 'entry', input);
+    assert.equal(parsed.entry_type, 'todo', input);
+    assert.equal(parsed.title, title, input);
+    assert.equal(parsed.entry_date, date, input);
+    assert.equal(parsed.start_time, time, input);
+    assert.equal(parsed.duration_minutes, null, input);
+    assert.deepEqual(parsed.tags, tags, input);
+  }
+
+  const elapsed_cases = [
+    ['Need to do something in 3 hours', '2026-07-14', '02:30', '2026-07-14T09:30:00.000Z', []],
+    ['Need to do something in 45 minutes', '2026-07-14', '00:15', '2026-07-14T07:15:00.000Z', []],
+    ['Need to do something in 1 hour 30 minutes', '2026-07-14', '01:00', '2026-07-14T08:00:00.000Z', []],
+    ['Need to do something for GOAT in 3 hours', '2026-07-14', '02:30', '2026-07-14T09:30:00.000Z', ['GOAT']],
+  ];
+
+  for (const [input, date, time, utc, tags] of elapsed_cases) {
+    const parsed = parse_journal_input(input, relative_options);
+    assert.equal(parsed.title, 'do something', input);
+    assert.equal(parsed.entry_date, date, input);
+    assert.equal(parsed.start_time, time, input);
+    assert.equal(parsed.due_at_utc, utc, input);
+    assert.equal(parsed.duration_minutes, null, input);
+    assert.equal(parsed.needs_meridiem, false, input);
+    assert.match(parsed.source_time_text, /in \d|in one|in 1/, input);
+    assert.deepEqual(parsed.tags, tags, input);
+    assert.doesNotMatch(parsed.parser_warnings.join(' '), /No date supplied/i, input);
+  }
+});
+
+test('handles relative offset DST and meridiem boundaries', () => {
+  const elapsed = parse_journal_input('Need to do something in 2 hours', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-03-08T09:30:00.000Z'),
+  });
+  assert.equal(elapsed.entry_date, '2026-03-08');
+  assert.equal(elapsed.start_time, '04:30');
+  assert.equal(elapsed.due_at_utc, '2026-03-08T11:30:00.000Z');
+
+  const calendar = parse_journal_input('Need to do something in 1 day', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-03-08T07:30:00.000Z'),
+  });
+  assert.equal(calendar.entry_date, '2026-03-08');
+  assert.equal(calendar.start_time, null);
+
+  const ambiguous = parse_journal_input('Need to do something day after tomorrow at 9', {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-07-14T06:30:00.000Z'),
+  });
+  assert.equal(ambiguous.title, 'do something');
+  assert.equal(ambiguous.entry_date, '2026-07-15');
+  assert.equal(ambiguous.start_time, null);
+  assert.equal(ambiguous.needs_meridiem, true);
+});
+
 test('extracts tomorrow and time labels', () => {
   const parsed = parse_journal_input('I need to call the dentist tomorrow morning', options);
   assert.equal(parsed.title, 'call the dentist');

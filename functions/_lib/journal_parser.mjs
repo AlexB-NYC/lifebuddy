@@ -107,6 +107,7 @@ const EXPLICIT_TIME_PATTERN = new RegExp([
   '\\b(0?[1-9]|1[0-2]):([0-5]\\d)\\b',
   `\\b(@|(?:due|do)\\s+at|at|by)\\s*(0?[1-9]|1[0-2])(?!\\s*(?::|${MERIDIEM_MARKER_PATTERN}))(?=\\s|[,.!?]|$)`,
 ].join('|'), 'gi');
+const RELATIVE_QUANTITY_PATTERN = '(?:\\d+(?:\\.\\d+)?|an?|[a-z]+(?:[-\\s]+[a-z]+)*)';
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -290,6 +291,7 @@ function split_trailing_due_phrase_from_tag(input) {
 
   const meridiem_time = `(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\\d)?\\s*${MERIDIEM_MARKER_PATTERN})`;
   const relative_date = '(?:today|tonight|tomorrow|tmrw|tmr|tmw)';
+  const relative_offset = `(?:(?:the\\s+)?day\\s+after\\s+tomorrow|in\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)(?:\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:minutes?|mins?|min|m))?|${RELATIVE_QUANTITY_PATTERN}\\s+(?:days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)(?:\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:minutes?|mins?|min|m))?\\s+from\\s+now)`;
   const time_due_pattern = new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time})`, 'gi');
   let time_due_match = null;
   for (const match of text.matchAll(time_due_pattern)) time_due_match = match;
@@ -312,6 +314,7 @@ function split_trailing_due_phrase_from_tag(input) {
   const patterns = [
     new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time}(?:\\s+${relative_date})?)\\s*$`, 'i'),
     new RegExp(`\\s+((?:by|on)\\s+${relative_date})\\s*$`, 'i'),
+    new RegExp(`\\s+(${relative_offset})\\s*$`, 'i'),
   ];
 
   for (const pattern of patterns) {
@@ -429,6 +432,14 @@ function detect_relative_date(input, options) {
 
   if (/\btoday\b/i.test(input)) return { due_date: today, fragment: 'today' };
   if (/\btonight\b/i.test(input)) return { due_date: today, fragment: 'tonight' };
+  const day_after_tomorrow = input.match(/\b(?:the\s+)?day\s+after\s+tomorrow\b/i);
+  if (day_after_tomorrow) {
+    return { due_date: add_days_to_date_string(today, 2), fragment: day_after_tomorrow[0] };
+  }
+  const calendar_offset = detect_relative_offset(input, { timezone, now });
+  if (calendar_offset?.kind === 'calendar') {
+    return { due_date: calendar_offset.due_date, fragment: calendar_offset.fragment };
+  }
   const tomorrow = input.match(TOMORROW_PATTERN);
   if (tomorrow) {
     return { due_date: add_days_to_date_string(today, 1), fragment: tomorrow[0] };
@@ -465,6 +476,65 @@ function detect_relative_date(input, options) {
   }
 
   return { due_date: null, fragment: null };
+}
+
+function parse_positive_quantity(text, { integer = false } = {}) {
+  const parsed = number_value(text);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  if (integer && !Number.isInteger(parsed)) return null;
+  return parsed;
+}
+
+function elapsed_time_info(minutes, fragment, options) {
+  const app_timezone = options.timezone || 'America/Los_Angeles';
+  const now = options.now || new Date();
+  const due = new Date(now.getTime() + (minutes * 60000));
+  const due_date = to_local_date_string(due, app_timezone);
+  const due_time = to_local_time_string(due, app_timezone);
+  return {
+    due_date,
+    due_time,
+    due_at: `${due_date}T${due_time}`,
+    due_at_utc: due.toISOString(),
+    source_timezone: app_timezone,
+    source_due_time: fragment,
+    time_was_converted: false,
+    needs_timezone: false,
+    ambiguous_timezone: null,
+    needs_meridiem: false,
+    ambiguous_time: null,
+  };
+}
+
+function detect_relative_offset(input, options) {
+  const timezone = options.timezone || 'America/Los_Angeles';
+  const now = options.now || new Date();
+  const today = to_local_date_string(now, timezone);
+  const unit_pattern = '(days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)';
+  const in_pattern = new RegExp(`\\bin\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+${unit_pattern}(?:\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+(minutes?|mins?|min|m))?\\b`, 'i');
+  const from_now_pattern = new RegExp(`\\b(${RELATIVE_QUANTITY_PATTERN})\\s+${unit_pattern}(?:\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+(minutes?|mins?|min|m))?\\s+from\\s+now\\b`, 'i');
+  const match = input.match(in_pattern) || input.match(from_now_pattern);
+  if (!match) return null;
+
+  const quantity = parse_positive_quantity(match[1], { integer: /^(?:days?|weeks?)$/i.test(match[2]) });
+  if (quantity == null) return null;
+  const unit = match[2].toLowerCase();
+  const extra_minutes = match[3] ? parse_positive_quantity(match[3], { integer: false }) : 0;
+  if (match[3] && extra_minutes == null) return null;
+
+  if (/^weeks?$/.test(unit)) {
+    return { kind: 'calendar', due_date: add_days_to_date_string(today, quantity * 7), fragment: match[0] };
+  }
+  if (/^days?$/.test(unit)) {
+    return { kind: 'calendar', due_date: add_days_to_date_string(today, quantity), fragment: match[0] };
+  }
+  if (/^(?:hours?|hrs?)$/.test(unit)) {
+    return { kind: 'elapsed', ...elapsed_time_info(Math.round((quantity * 60) + extra_minutes), match[0], { timezone, now }), fragment: match[0] };
+  }
+  if (/^(?:minutes?|mins?|min|m)$/.test(unit)) {
+    return { kind: 'elapsed', ...elapsed_time_info(Math.round(quantity + extra_minutes), match[0], { timezone, now }), fragment: match[0] };
+  }
+  return null;
 }
 
 function detect_time_label(input) {
@@ -949,9 +1019,10 @@ function cleanup_title(input) {
     .trim();
 }
 
-function clean_title(input, date_info, time_candidates, due_time_label_fragment) {
+function clean_title(input, date_info, time_candidates, due_time_label_fragment, offset_fragment = null) {
   let title = input;
   for (const candidate of time_candidates) title = remove_literal_fragment(title, candidate.fragment);
+  title = remove_literal_fragment(title, offset_fragment);
   if (due_time_label_fragment) title = remove_date_fragment(title, due_time_label_fragment);
   title = remove_date_fragment(title, date_info.fragment);
   title = cleanup_title(title);
@@ -981,8 +1052,10 @@ export function parse_journal_input(input, options = {}) {
   const time_candidates = range_info ? [] : extract_time_candidates(journal_text, timezone, options);
   const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
   const date_info = detect_relative_date(range_info?.date_fragment || journal_text, { timezone: date_timezone, now });
+  const offset_info = !range_info ? detect_relative_offset(journal_text, { timezone, now }) : null;
   const detected_abstraction = detect_time_abstraction(journal_text, options.time_abstractions || BUILTIN_TIME_ABSTRACTIONS);
-  const time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now }, parser_warnings);
+  const resolved_time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now }, parser_warnings);
+  const time_info = resolved_time_info || (offset_info?.kind === 'elapsed' ? offset_info : null);
   const abstraction_info = !time_info?.due_time && !time_info?.needs_meridiem && !time_info?.needs_timezone
     ? abstraction_time_info(detected_abstraction, date_info, { timezone, now })
     : null;
@@ -1022,7 +1095,7 @@ export function parse_journal_input(input, options = {}) {
     parser_warnings.push('"do at" was interpreted as "due at".');
   }
 
-  const title = clean_title(journal_text, date_info, time_candidates, due_time_label_fragment || range_info?.date_fragment);
+  const title = clean_title(journal_text, date_info, time_candidates, due_time_label_fragment || range_info?.date_fragment, offset_info?.fragment || null);
   if (!title) parser_warnings.push('No journal title found.');
 
   const has_temporal_signal = has_user_temporal_signal || !!default_abstraction_info;
