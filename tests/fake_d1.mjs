@@ -1193,11 +1193,16 @@ class FakeStatement {
       return { success: true };
     }
     if (normalized.startsWith('update work_shift_templates set is_archived = 1')) {
-      const [updated_at, user_id, shift_id] = this.values;
-      const template = this.db.work_shift_templates.get(shift_id);
+      const template = this.db.work_shift_templates.get(this.values.at(-1));
+      const user_id = this.values.at(-2);
       if (template && template.user_id === user_id) {
         template.is_archived = 1;
-        template.updated_at = updated_at;
+        if (normalized.includes('end_date = ?1')) {
+          template.end_date = this.values[0];
+          template.updated_at = this.values[1];
+        } else {
+          template.updated_at = this.values[0];
+        }
       }
       return { success: true };
     }

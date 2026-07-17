@@ -103,7 +103,11 @@ export const work_api = {
     delete: (id) => request_json(`/api/work/employers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
   shifts: {
-    list: (start_date, end_date) => request_json(`/api/work/shifts?start=${encodeURIComponent(start_date)}&end=${encodeURIComponent(end_date)}`),
+    list: (start_date, end_date, { include_archived = false } = {}) => {
+      const params = new URLSearchParams({ start: start_date, end: end_date });
+      if (include_archived) params.set('include_archived', '1');
+      return request_json(`/api/work/shifts?${params.toString()}`);
+    },
     create: (shift) => request_json('/api/work/shifts', { method: 'POST', body: JSON.stringify(shift) }),
     update: (id, updates) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
     delete: (id) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'DELETE' }),

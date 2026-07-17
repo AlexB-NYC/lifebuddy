@@ -4,7 +4,7 @@ import test from 'node:test';
 import { onRequestGet as list_employers, onRequestPost as create_employer } from '../functions/api/work/employers/index.js';
 import { onRequestPatch as patch_employer } from '../functions/api/work/employers/[id].js';
 import { onRequestGet as list_shifts, onRequestPost as create_shift } from '../functions/api/work/shifts/index.js';
-import { onRequestPatch as patch_shift } from '../functions/api/work/shifts/[id].js';
+import { onRequestDelete as delete_shift, onRequestPatch as patch_shift } from '../functions/api/work/shifts/[id].js';
 import { onRequestPost as set_shift_skip } from '../functions/api/work/shifts/[id]/skips.js';
 import { FakeD1 } from './fake_d1.mjs';
 
@@ -215,4 +215,24 @@ test('work PATCH APIs reject invalid edit payloads', async () => {
     });
     assert.equal(response.status, 400);
   }
+});
+
+
+test('work shift API hides archived by default and includes bounded archived shifts on request', async () => {
+  const db = new FakeD1();
+  const employer = await make_employer(db);
+  await create_shift({
+    request: request('/api/work/shifts', { id: 'shift-archived-api', employer_id: employer.id, start_date: '2026-06-01', start_time: '08:00', end_time: '16:00', weekdays: [1] }),
+    env: env(db),
+  });
+  const archived = await delete_shift({ request: request('/api/work/shifts/shift-archived-api', null, 'DELETE'), params: { id: 'shift-archived-api' }, env: { ...env(db), APP_TIMEZONE: 'UTC' } });
+  assert.equal(archived.status, 200);
+
+  const hidden = await json(await list_shifts({ request: request('/api/work/shifts?start=2026-06-01&end=2026-06-30'), env: env(db) }));
+  const shown = await json(await list_shifts({ request: request('/api/work/shifts?start=2026-06-01&end=2026-06-30&include_archived=1'), env: env(db) }));
+
+  assert.equal(hidden.data.templates.length, 0);
+  assert.equal(hidden.data.occurrences.length, 0);
+  assert.equal(shown.data.templates.length, 1);
+  assert.ok(shown.data.occurrences.every((occurrence) => occurrence.date <= shown.data.templates[0].end_date));
 });

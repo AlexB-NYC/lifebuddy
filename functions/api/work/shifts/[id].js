@@ -18,7 +18,7 @@ export async function onRequestPatch(context) {
 export async function onRequestDelete(context) {
   if (!has_db(context.env)) return error_response('Work storage is not configured.', 503);
   try {
-    const template = await archive_work_shift_template(context.env.DB, current_user_id(context), context.params.id);
+    const template = await archive_work_shift_template(context.env.DB, current_user_id(context), context.params.id, new Date(), { env: context.env });
     return json_response({ success: true, data: template, error: null });
   } catch (error) {
     return error_response(error.message, /not found/i.test(error.message) ? 404 : 400);

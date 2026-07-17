@@ -17,6 +17,10 @@ function range_days(start, end) {
   return Math.round((Date.UTC(end_year, end_month - 1, end_day) - Date.UTC(start_year, start_month - 1, start_day)) / 86400000) + 1;
 }
 
+function include_archived_param(url) {
+  return url.searchParams.get('include_archived') === '1';
+}
+
 function validate_range(url) {
   const start = url.searchParams.get('start');
   const end = url.searchParams.get('end');
@@ -31,13 +35,15 @@ export async function onRequestGet(context) {
   try {
     const url = new URL(context.request.url);
     const range = validate_range(url);
+    const include_archived = include_archived_param(url);
     const current_user = current_user_id(context);
     const [templates, occurrences] = await Promise.all([
-      list_work_shift_templates(context.env.DB, current_user),
+      list_work_shift_templates(context.env.DB, current_user, { include_archived }),
       list_work_shift_occurrences(context.env.DB, {
         user_id: current_user,
         start_date: range.start,
         end_date: range.end,
+        include_archived,
       }),
     ]);
     return json_response({

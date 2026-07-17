@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { list_calendar_range } from '../functions/_lib/calendar_repository.mjs';
 import {
+  archive_work_shift_template,
   create_work_employer,
   create_work_shift_template,
   expand_work_shift_template,
@@ -298,4 +299,43 @@ test('skips remain effective for unchanged dates and stale skips do not suppress
     '2026-06-23',
     '2026-06-30',
   ]);
+});
+
+test('archived work shifts expand through effective end dates and respect skips', async () => {
+  const db = new FakeD1();
+  const employer = await seed_employer(db);
+  const template = await create_work_shift_template(db, 'test-user', {
+    id: 'shift-archive-expand', employer_id: employer.id, start_date: '2026-06-01', end_date: '2026-06-15', start_time: '08:00', end_time: '16:00', weekdays: [1],
+  });
+  const archived = await archive_work_shift_template(db, 'test-user', template.id, new Date('2026-06-20T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } });
+  await set_work_shift_skip(db, 'test-user', template.id, '2026-06-08', true);
+
+  const occurrences = await list_work_shift_occurrences(db, { user_id: 'test-user', start_date: '2026-06-01', end_date: '2026-06-30', include_archived: true });
+
+  assert.equal(archived.end_date, '2026-06-15');
+  assert.deepEqual(occurrences.map((occurrence) => occurrence.date), ['2026-06-01', '2026-06-15']);
+});
+
+test('archiving work shifts sets or shortens end_date without extending on re-archive', async () => {
+  const db = new FakeD1();
+  const employer = await seed_employer(db);
+  const open = await create_work_shift_template(db, 'test-user', { id: 'shift-open-archive', employer_id: employer.id, start_date: '2026-06-01', start_time: '08:00', end_time: '16:00', weekdays: [1] });
+  const later = await create_work_shift_template(db, 'test-user', { id: 'shift-later-archive', employer_id: employer.id, start_date: '2026-06-01', end_date: '2026-07-31', start_time: '08:00', end_time: '16:00', weekdays: [1] });
+  const earlier = await create_work_shift_template(db, 'test-user', { id: 'shift-earlier-archive', employer_id: employer.id, start_date: '2026-06-01', end_date: '2026-06-10', start_time: '08:00', end_time: '16:00', weekdays: [1] });
+
+  assert.equal((await archive_work_shift_template(db, 'test-user', open.id, new Date('2026-06-15T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } })).end_date, '2026-06-15');
+  assert.equal((await archive_work_shift_template(db, 'test-user', later.id, new Date('2026-06-15T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } })).end_date, '2026-06-15');
+  assert.equal((await archive_work_shift_template(db, 'test-user', earlier.id, new Date('2026-06-15T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } })).end_date, '2026-06-10');
+  assert.equal((await archive_work_shift_template(db, 'test-user', earlier.id, new Date('2026-06-20T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } })).end_date, '2026-06-10');
+});
+
+test('future-starting shift archived before start has no calendar occurrences', async () => {
+  const db = new FakeD1();
+  const employer = await seed_employer(db);
+  const template = await create_work_shift_template(db, 'test-user', { id: 'shift-future-archive', employer_id: employer.id, start_date: '2026-07-01', start_time: '08:00', end_time: '16:00', weekdays: [3] });
+  await archive_work_shift_template(db, 'test-user', template.id, new Date('2026-06-15T18:00:00Z'), { env: { APP_TIMEZONE: 'UTC' } });
+
+  const days = await list_calendar_range(db, { user_id: 'test-user', start_date: '2026-06-01', end_date: '2026-07-31' });
+
+  assert.equal(days.some((day) => day.work_shifts.length), false);
 });

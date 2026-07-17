@@ -108,6 +108,7 @@ export function create_work_store() {
     editing_employer_id: null,
     editing_shift_id: null,
     shift_job_title_is_manual: false,
+    show_archived_shifts: false,
   };
   set_default_ranges(store);
   return store;
@@ -119,7 +120,7 @@ export async function load_work_data(store) {
   set_status('Loading work...');
   const [employers, shifts] = await Promise.all([
     work_api.employers.list(),
-    work_api.shifts.list(store.start_date, store.end_date),
+    work_api.shifts.list(store.start_date, store.end_date, { include_archived: store.show_archived_shifts }),
   ]);
   store.employers = employers || [];
   store.templates = shifts?.templates || [];
@@ -208,18 +209,20 @@ function render_shifts(store) {
   store.templates.forEach((template) => {
     const occurrences = expand_work_template_for_ui(template, store.start_date, window_end);
     const job_title = effective_shift_job_title(template);
+    const is_archived = Number(template.is_archived || 0) === 1;
     const override_note = has_shift_job_title_override(template) ? '<span class="work-shift__meta">override</span>' : '';
+    const archived_badge = is_archived ? '<span class="work-shift__badge">Archived</span>' : '';
     const item = document.createElement('details');
     item.className = 'work-shift finance-recurring-item';
     item.innerHTML = `
       <summary>
-        <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(job_title)} ${override_note}</span>
+        <span><strong>${escape_html(employer_name(store, template.employer_id))}</strong> ${escape_html(job_title)} ${override_note} ${archived_badge}</span>
         <span>${escape_html(format_hhmm_for_user(template.start_time, work_time_format) || template.start_time)}-${escape_html(format_hhmm_for_user(template.end_time, work_time_format) || template.end_time)} ${escape_html(weekday_text(template))}</span>
       </summary>
       <div class="work-occurrences finance-occurrences"></div>
       <div class="work-shift__actions">
         <button class="btn-subtle" type="button" data-work-edit-shift="${escape_html(template.id)}">Edit shift</button>
-        <button class="btn-subtle btn-danger" type="button" data-work-delete-shift="${escape_html(template.id)}">Archive shift</button>
+        ${is_archived ? '' : `<button class="btn-subtle btn-danger" type="button" data-work-delete-shift="${escape_html(template.id)}">Archive shift</button>`}
       </div>
     `;
     const occurrence_box = item.querySelector('.work-occurrences');
@@ -230,7 +233,7 @@ function render_shifts(store) {
         const label = document.createElement('label');
         label.className = 'finance-occurrence app-toggle';
         label.innerHTML = `
-          <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} data-work-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}">
+          <input type="checkbox" ${occurrence.skipped ? '' : 'checked'} ${is_archived ? 'disabled' : `data-work-skip="${escape_html(template.id)}" data-occurrence-date="${escape_html(occurrence.date)}"`}>
           <span>${escape_html(occurrence.date)}</span>
         `;
         occurrence_box.appendChild(label);
@@ -267,6 +270,8 @@ export function render_work(store) {
   const end = document.getElementById('work-range-end');
   if (start && !start.value) start.value = store.start_date;
   if (end && !end.value) end.value = store.end_date;
+  const show_archived = document.getElementById('work-show-archived-shifts');
+  if (show_archived) show_archived.checked = !!store.show_archived_shifts;
   render_employers(store);
   render_employer_select(store);
   render_shifts(store);
@@ -392,6 +397,7 @@ export function wire_work_controls(store, refresh) {
   const refresh_button = document.getElementById('work-refresh');
   const range_start = document.getElementById('work-range-start');
   const range_end = document.getElementById('work-range-end');
+  const show_archived_shifts = document.getElementById('work-show-archived-shifts');
   const shift_modal_controller = setup_modal({
     modal: shift_modal,
     close_button: close_shift_modal_button,
@@ -416,6 +422,11 @@ export function wire_work_controls(store, refresh) {
   open_shift_modal_button?.addEventListener('click', () => {
     set_shift_form_mode(store, null);
     shift_modal_controller?.open();
+  });
+
+  show_archived_shifts?.addEventListener('change', async () => {
+    store.show_archived_shifts = !!show_archived_shifts.checked;
+    await refresh();
   });
 
   refresh_button?.addEventListener('click', async () => {
