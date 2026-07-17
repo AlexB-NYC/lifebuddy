@@ -164,7 +164,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date, i
     list_calendar_days(db, { user_id, start_date, end_date }),
     list_calendar_entries(db, { user_id, start_date, end_date }),
     list_journal_entries_for_calendar(db, { user_id, start_date, end_date, include_notes: true }),
-    list_work_shift_occurrences(db, { user_id, start_date, end_date }),
+    list_work_shift_occurrences(db, { user_id, start_date, end_date, include_archived: true }),
     list_scheduled_workouts_for_calendar(db, { user_id, start_date, end_date }),
     daily_finance_totals(db, { user_id, start_date, end_date }).catch(() => new Map()),
   ]);

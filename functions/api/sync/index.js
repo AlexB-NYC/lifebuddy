@@ -91,6 +91,7 @@ async function bootstrap_payload(db, current_user_id, url, env = {}) {
       user_id: current_user_id,
       start_date: work_range.start,
       end_date: work_range.end,
+      include_archived: false,
     }),
     latest_sync_cursor(db, current_user_id),
   ]);

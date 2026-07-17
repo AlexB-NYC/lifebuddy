@@ -1,4 +1,4 @@
-import { add_days_to_date_string, compare_date_strings } from './date_utils.mjs';
+import { add_days_to_date_string, compare_date_strings, get_app_timezone, to_local_date_string } from './date_utils.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { apply_default_reminders, recalculate_entity_reminders, cancel_entity_reminders } from './reminder_service.mjs';
 
@@ -460,14 +460,17 @@ export async function update_work_shift_template(db, user_id, shift_id, updates,
   return updated;
 }
 
-export async function archive_work_shift_template(db, user_id, shift_id, now = new Date()) {
+export async function archive_work_shift_template(db, user_id, shift_id, now = new Date(), options = {}) {
   const current = await get_work_shift_template(db, user_id, shift_id);
   if (!current) throw new Error('Work shift not found.');
+  const timestamp = now_iso(now);
+  const archive_date = to_local_date_string(now, get_app_timezone(options.env || {}));
+  const next_end_date = current.end_date && compare_date_strings(current.end_date, archive_date) <= 0 ? current.end_date : archive_date;
   await db.prepare(`
     UPDATE work_shift_templates
-    SET is_archived = 1, updated_at = ?1
-    WHERE user_id = ?2 AND id = ?3
-  `).bind(now_iso(now), user_id, shift_id).run();
+    SET is_archived = 1, end_date = ?1, updated_at = ?2
+    WHERE user_id = ?3 AND id = ?4
+  `).bind(next_end_date, timestamp, user_id, shift_id).run();
 
   const archived = await get_work_shift_template(db, user_id, shift_id);
   await record_sync_change(db, {
@@ -476,7 +479,7 @@ export async function archive_work_shift_template(db, user_id, shift_id, now = n
     entity_id: archived.id,
     operation: 'archive',
     record_json: archived,
-    scope_json: work_sync_scope({ start_date: current.start_date }),
+    scope_json: work_sync_scope({ start_date: [current.start_date, current.end_date, archived.end_date].filter(Boolean).sort()[0] }),
     source: 'api',
   });
   return archived;
@@ -485,13 +488,14 @@ export async function archive_work_shift_template(db, user_id, shift_id, now = n
 export function expand_work_shift_template(template, { start_date, end_date, skips = new Set(), include_skipped = false }) {
   require_range(start_date, end_date);
   const normalized = normalize_work_shift_template(template);
-  if (!normalized || normalized.is_archived) return [];
+  if (!normalized) return [];
   const weekdays = new Set(normalized.weekdays || []);
   if (!weekdays.size) return [];
 
   const rows = [];
   const range_start = compare_date_strings(start_date, normalized.start_date) > 0 ? start_date : normalized.start_date;
-  const range_end = normalized.end_date && compare_date_strings(normalized.end_date, end_date) < 0 ? normalized.end_date : end_date;
+  const effective_end_date = archived_effective_end_date(normalized);
+  const range_end = effective_end_date && compare_date_strings(effective_end_date, end_date) < 0 ? effective_end_date : end_date;
   if (compare_date_strings(range_start, range_end) > 0) return rows;
 
   for (let date = range_start; compare_date_strings(date, range_end) <= 0 && rows.length < MAX_OCCURRENCES; date = add_days_to_date_string(date, 1)) {
@@ -501,6 +505,14 @@ export function expand_work_shift_template(template, { start_date, end_date, ski
     rows.push(work_shift_occurrence(normalized, date, skipped));
   }
   return rows;
+}
+
+function archived_effective_end_date(template) {
+  if (!template?.is_archived) return template?.end_date || null;
+  const updated_date = is_work_date(String(template.updated_at || '').slice(0, 10)) ? String(template.updated_at).slice(0, 10) : null;
+  if (!updated_date) return template.end_date || null;
+  if (!template.end_date || compare_date_strings(template.end_date, updated_date) > 0) return updated_date;
+  return template.end_date;
 }
 
 function work_shift_occurrence(template, occurrence_date, skipped = false) {
@@ -582,9 +594,10 @@ export async function list_work_shift_occurrences(db, {
   start_date,
   end_date,
   include_skipped = false,
+  include_archived = false,
 }) {
   require_range(start_date, end_date);
-  const templates = await list_work_shift_templates(db, user_id);
+  const templates = await list_work_shift_templates(db, user_id, { include_archived });
   const skips = await list_work_shift_skips(db, user_id, templates.map((template) => template.id));
   return templates
     .flatMap((template) => expand_work_shift_template(template, {
