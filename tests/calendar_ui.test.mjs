@@ -13,6 +13,8 @@ import {
   calendar_zoom_label,
   calendar_density_for_range,
   calendar_range_step,
+  calendar_buffer_plan,
+  calendar_section_key,
   calendar_adjacent_anchor_date,
   calendar_day_indicator_categories,
   format_calendar_range_title,
@@ -209,6 +211,48 @@ test('scroll threshold helpers detect top and bottom extension points', () => {
   assert.equal(should_extend_scroll_bottom({ scroll_top: 910, client_height: 100, scroll_height: 1000 }), true);
   assert.equal(should_extend_scroll_bottom({ scroll_top: 700, client_height: 100, scroll_height: 1000 }), false);
 });
+
+
+test('calendar buffer plan requests one next range for active July only', () => {
+  const july = calendar_range_for_months(new Date(2026, 6, 1), new Date(2026, 6, 1));
+  const august = calendar_range_for_months(new Date(2026, 7, 1), new Date(2026, 7, 1));
+  july.view = august.view = 'month';
+  july.zoom_value = august.zoom_value = 35;
+  july.days = august.days = 31;
+  july.density = august.density = 'standard';
+  const plan = calendar_buffer_plan({ loaded_keys: new Set([calendar_section_key(july, 35)]), active_range: july, zoom_value: 35 });
+  assert.equal(plan.direction, 1);
+  assert.equal(plan.key, calendar_section_key(august, 35));
+});
+
+test('calendar buffer plan does not duplicate an already loaded or loading next month', () => {
+  const july = calendar_range_for_months(new Date(2026, 6, 1), new Date(2026, 6, 1));
+  const august = calendar_range_for_months(new Date(2026, 7, 1), new Date(2026, 7, 1));
+  [july, august].forEach((range) => Object.assign(range, { view: 'month', zoom_value: 35, days: 31, density: 'standard' }));
+  const july_key = calendar_section_key(july, 35);
+  const august_key = calendar_section_key(august, 35);
+  assert.equal(calendar_buffer_plan({ loaded_keys: new Set([july_key, august_key]), active_range: july, zoom_value: 35 }), null);
+  assert.equal(calendar_buffer_plan({ loaded_keys: new Set([july_key]), loading_keys: new Set([august_key]), active_range: july, zoom_value: 35 }), null);
+});
+
+test('calendar buffer plan advances with active August and preserves range adjacency across views', () => {
+  const august = calendar_range_for_months(new Date(2026, 7, 1), new Date(2026, 7, 1));
+  Object.assign(august, { view: 'month', zoom_value: 35, days: 31, density: 'standard' });
+  const plan = calendar_buffer_plan({ loaded_keys: new Set([calendar_section_key(august, 35)]), active_range: august, zoom_value: 35 });
+  assert.equal(plan.range.start, '2026-09-01');
+  assert.equal(plan.range.end, '2026-09-30');
+
+  for (const zoom of [0, 35, 65, 100]) {
+    const range = calendar_range_for_zoom(new Date(2026, 6, 15), zoom);
+    const adjacent = calendar_buffer_plan({ loaded_keys: new Set([calendar_section_key(range, zoom)]), active_range: range, zoom_value: zoom }).range;
+    assert.equal(calendar_section_key(adjacent, zoom), calendar_section_key(calendar_range_for_zoom(calendar_adjacent_anchor_date(parse_date_string_for_test(range.end), 1, zoom), zoom), zoom));
+  }
+});
+
+function parse_date_string_for_test(value) {
+  const [year, month, day] = String(value).split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
 
 test('get_scroll_container prefers the Calendar panel over the shared main pane', () => {
   const original_document = globalThis.document;
