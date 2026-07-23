@@ -34,8 +34,10 @@ const files_store = create_files_store();
 const health_store = create_health_store();
 const settings_store = create_settings_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
+const DESKTOP_NAV_CLOSE_DELAY_MS = 140;
 let cache_storage = null;
 let cache_meta = null;
+let desktop_nav_close_timer = null;
 
 function finance_debug_enabled() {
   try {
@@ -379,6 +381,7 @@ function nav_elements() {
   return {
     toggle: document.getElementById('mobile-nav-toggle'),
     close: document.getElementById('mobile-nav-close'),
+    edge: document.getElementById('desktop-nav-edge'),
     overlay: document.getElementById('mobile-nav-overlay'),
     sidebar: document.getElementById('primary-sidebar'),
   };
@@ -386,14 +389,53 @@ function nav_elements() {
 
 function sync_nav_accessibility() {
   const { toggle, overlay, sidebar } = nav_elements();
-  const is_open = document.body.classList.contains('is-nav-open');
   const is_mobile = mobile_nav_query.matches;
+  const is_open = document.body.classList.contains(is_mobile ? 'is-nav-open' : 'is-desktop-nav-open');
   toggle?.setAttribute('aria-expanded', is_open ? 'true' : 'false');
-  overlay?.setAttribute('aria-hidden', is_open ? 'false' : 'true');
+  if (toggle) toggle.tabIndex = is_open ? -1 : 0;
+  overlay?.setAttribute('aria-hidden', is_mobile && is_open ? 'false' : 'true');
   if (sidebar) {
-    sidebar.setAttribute('aria-hidden', is_mobile && !is_open ? 'true' : 'false');
-    sidebar.inert = is_mobile && !is_open;
+    sidebar.setAttribute('aria-hidden', is_open ? 'false' : 'true');
+    sidebar.inert = !is_open;
   }
+}
+
+function cancel_desktop_nav_close() {
+  if (desktop_nav_close_timer === null) return;
+  window.clearTimeout(desktop_nav_close_timer);
+  desktop_nav_close_timer = null;
+}
+
+function open_desktop_nav({ focus_sidebar = false } = {}) {
+  if (mobile_nav_query.matches) return;
+  cancel_desktop_nav_close();
+  document.body.classList.add('is-desktop-nav-open');
+  sync_nav_accessibility();
+  if (focus_sidebar) {
+    window.setTimeout(() => {
+      nav_elements().sidebar?.querySelector('.nav__item:not(:disabled)')?.focus();
+    }, 0);
+  }
+}
+
+function close_desktop_nav({ return_focus = false } = {}) {
+  const { sidebar, toggle } = nav_elements();
+  const was_open = document.body.classList.contains('is-desktop-nav-open');
+  const focus_was_inside = sidebar?.contains(document.activeElement);
+  cancel_desktop_nav_close();
+  document.body.classList.remove('is-desktop-nav-open');
+  sync_nav_accessibility();
+  if (was_open && return_focus && focus_was_inside) toggle?.focus();
+}
+
+function schedule_desktop_nav_close() {
+  if (mobile_nav_query.matches) return;
+  cancel_desktop_nav_close();
+  desktop_nav_close_timer = window.setTimeout(() => {
+    desktop_nav_close_timer = null;
+    const { sidebar } = nav_elements();
+    if (!sidebar?.contains(document.activeElement)) close_desktop_nav();
+  }, DESKTOP_NAV_CLOSE_DELAY_MS);
 }
 
 function open_nav_drawer() {
@@ -414,17 +456,32 @@ function close_nav_drawer({ return_focus = true } = {}) {
   if (was_open && return_focus && mobile_nav_query.matches) toggle?.focus();
 }
 
-function wire_mobile_nav() {
-  const { toggle, close, overlay } = nav_elements();
+function wire_navigation() {
+  const { toggle, close, edge, overlay, sidebar } = nav_elements();
   sync_nav_accessibility();
-  toggle?.addEventListener('click', open_nav_drawer);
-  close?.addEventListener('click', () => close_nav_drawer());
+  toggle?.addEventListener('click', () => {
+    if (mobile_nav_query.matches) open_nav_drawer();
+    else open_desktop_nav({ focus_sidebar: true });
+  });
+  close?.addEventListener('click', () => {
+    if (mobile_nav_query.matches) close_nav_drawer();
+    else close_desktop_nav({ return_focus: true });
+  });
   overlay?.addEventListener('click', () => close_nav_drawer());
+  edge?.addEventListener('pointerenter', () => open_desktop_nav());
+  edge?.addEventListener('pointerleave', schedule_desktop_nav_close);
+  sidebar?.addEventListener('pointerenter', cancel_desktop_nav_close);
+  sidebar?.addEventListener('pointerleave', schedule_desktop_nav_close);
+  sidebar?.addEventListener('focusin', cancel_desktop_nav_close);
+  sidebar?.addEventListener('focusout', schedule_desktop_nav_close);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && document.body.classList.contains('is-nav-open')) close_nav_drawer();
+    if (event.key !== 'Escape') return;
+    if (document.body.classList.contains('is-nav-open')) close_nav_drawer();
+    if (document.body.classList.contains('is-desktop-nav-open')) close_desktop_nav({ return_focus: true });
   });
   mobile_nav_query.addEventListener('change', () => {
-    if (!mobile_nav_query.matches) document.body.classList.remove('is-nav-open');
+    cancel_desktop_nav_close();
+    document.body.classList.remove('is-nav-open', 'is-desktop-nav-open');
     sync_nav_accessibility();
   });
 }
@@ -437,7 +494,7 @@ document.querySelectorAll('[data-view-target]').forEach((button) => {
 });
 
 async function initialize_app() {
-  wire_mobile_nav();
+  wire_navigation();
   wire_journal_controls(journal_store, refresh, render_current);
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
