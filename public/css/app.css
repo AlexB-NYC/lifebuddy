@@ -110,6 +110,7 @@ body {
   pointer-events: none;
   transition: opacity 220ms ease;
 }
+.desktop-nav-edge { display: none; }
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -1060,9 +1061,29 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 }
 
 @media (min-width: 780px) {
-  .layout { grid-template-columns: 250px 1fr; }
-  .mobile-nav-toggle, .mobile-nav-overlay, .mobile-nav-close { display: none; }
-  .sidebar { position: static; z-index: auto; display: grid; align-content: start; gap: var(--space-4); width: auto; height: 100vh; padding: var(--space-4); box-shadow: none; overflow-y: auto; transform: none; transition: none; visibility: visible; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .mobile-nav-overlay { display: none; }
+  .desktop-nav-edge {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 29;
+    display: block;
+    width: 10px;
+  }
+  .sidebar {
+    width: 250px;
+    height: 100vh;
+    padding: var(--space-4);
+    pointer-events: none;
+    transform: translateX(calc(-100% - 1px));
+    transition: transform 180ms ease, visibility 0s linear 180ms;
+  }
+  body.is-desktop-nav-open .sidebar {
+    pointer-events: auto;
+    transform: translateX(0);
+    transition-delay: 0s;
+    visibility: visible;
+  }
   .main { padding: var(--space-4); }
   body.is-calendar-view .main { width: 100%; max-width: none; margin: 0; }
   body.is-calendar-view .calendar-panel { width: 100%; }
@@ -1079,7 +1100,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobile-nav-overlay, .sidebar { transition-duration: 1ms; }
+  .mobile-nav-overlay, .sidebar { transition-duration: 1ms, 0s; transition-delay: 0s; }
   .section-loading__indicator span { animation: none; opacity: .72; transform: none; }
 }
 
