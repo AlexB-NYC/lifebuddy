@@ -27,6 +27,7 @@ import {
   transport_itinerary_detail,
   format_calendar_date_short,
   calendar_journal_move_updates,
+  capture_calendar_scroll_anchor,
   calendar_item_time_range,
   calendar_item_time,
   day_has_work_shifts,
@@ -42,6 +43,7 @@ import {
   calendar_day_colors,
   normalize_calendar_time,
   render_day_finance,
+  restore_calendar_scroll_anchor,
   restore_calendar_scroll_position,
   save_calendar_scroll_position,
   set_calendar_settings,
@@ -65,6 +67,7 @@ class FakeElement {
     this.scrollHeight = 0;
     this.clientHeight = 0;
     this.dataset = {};
+    this.rectTop = 0;
     this.classList = {
       add: (...names) => {
         const next = new Set(this.className.split(/\s+/).filter(Boolean));
@@ -121,10 +124,14 @@ class FakeElement {
   }
 
   getBoundingClientRect() {
-    return { top: 0, height: 0 };
+    return { top: this.rectTop, height: 0 };
   }
 
   querySelector(selector) {
+    const date_match = selector.match(/^\.calendar-day\[data-date=\"(.+)\"\]$/);
+    if (date_match) {
+      return this.querySelectorAll('.calendar-day[data-date]').find((node) => node.dataset.date === date_match[1]) || null;
+    }
     if (!selector.startsWith('.')) return null;
     const class_name = selector.slice(1);
     const visit = (node) => {
@@ -138,8 +145,15 @@ class FakeElement {
     return visit(this);
   }
 
-  querySelectorAll() {
-    return [];
+  querySelectorAll(selector = '') {
+    const results = [];
+    const visit = (node) => {
+      const is_calendar_day = node.classList?.contains('calendar-day') && node.dataset?.date;
+      if (selector === '.calendar-day[data-date]' && is_calendar_day) results.push(node);
+      for (const child of node.children || []) visit(child);
+    };
+    visit(this);
+    return results;
   }
 }
 
@@ -325,6 +339,42 @@ test('calendar scroll helpers save visible position and restore with clamping', 
     else globalThis.document = original_document;
     if (original_window === undefined) delete globalThis.window;
     else globalThis.window = original_window;
+  }
+});
+
+
+test('calendar scroll anchors restore the same visible date after rerender', () => {
+  const original_document = globalThis.document;
+  const calendar_view = new FakeElement('section');
+  calendar_view.scrollTop = 300;
+  calendar_view.scrollHeight = 2000;
+  calendar_view.clientHeight = 500;
+  calendar_view.rectTop = 100;
+  const container = new FakeElement('div');
+  const day = new FakeElement('button');
+  day.className = 'calendar-day';
+  day.dataset.date = '2026-06-15';
+  day.rectTop = 180;
+  container.appendChild(day);
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-container') return container;
+      return null;
+    },
+    querySelector() { return null; },
+  };
+
+  try {
+    const anchor = capture_calendar_scroll_anchor(container, calendar_view);
+    assert.deepEqual(anchor, { date: '2026-06-15', offset: 80, scroll_top: 300 });
+    calendar_view.scrollTop = 0;
+    day.rectTop = 520;
+    assert.equal(restore_calendar_scroll_anchor(anchor, container, calendar_view), true);
+    assert.equal(calendar_view.scrollTop, 340);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
   }
 });
 
