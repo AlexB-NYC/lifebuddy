@@ -70,6 +70,14 @@ The mutation endpoints return the refreshed day payload so the frontend can upda
 - Day cards also show daily finance totals from the default bank account: debit/spend totals in the bottom-left and credit/income totals in the bottom-right. Empty daily totals are hidden.
 - Workouts, work shifts, and finance entries stay in their own modules and are not duplicated as Journal entries.
 
+## Scroll and Refresh Model
+
+`#calendar-view` is the only vertical calendar scroll container. Its passive scroll listener coalesces viewport work into one animation frame, and the calendar permits only one adjacent-range request at a time. Appends do not write `scrollTop`. Prepends measure `scrollTop` and `scrollHeight` only after fetching and rendering the new section, then compensate once by the inserted height while scroll anchoring is temporarily disabled on `#calendar-view`.
+
+Routine data refreshes fetch the full mounted date span into detached results and repaint existing day cells without replacing mounted calendar sections. Day mutations update affected cells in place; drag-and-drop refreshes its source and destination dates together. A visible-day offset is preserved synchronously when an in-place repaint changes row heights above the viewport.
+
+Previous, Next, and zoom changes are intentional structural resets. Each reset invalidates older range work, renders and positions the new range, and only then starts background lookahead. Returning from another module restores the saved visible-date anchor without rebuilding the calendar.
+
 ## Time Abstractions
 
 The Settings modal's Calendar Config tab includes configurable time abstractions. Built-ins are created lazily per user:

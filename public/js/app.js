@@ -75,7 +75,6 @@ function finance_cache_counts(finances = {}) {
 function render_current() {
   render_journal(journal_store, refresh);
   render_settings(settings_store);
-  refresh_calendar_view(calendar_store);
   if (finance_store.initialized) render_finances(finance_store);
   if (work_store.initialized) render_work(work_store);
   if (files_store.initialized) render_my_files(files_store);
@@ -275,6 +274,7 @@ async function sync_incremental_cache() {
     const sync_data = await sync_api.changes(cache_meta?.last_change_id || 0);
     if (sync_data.requires_full_resync) {
       await bootstrap_cache_from_server();
+      if (calendar_store.initialized) await reload_calendar_data(calendar_store);
       render_current();
       return;
     }
@@ -355,7 +355,6 @@ async function show_view(view_id, { persist = true } = {}) {
   if (resolved_view_id === 'calendar-view') {
     const was_initialized = calendar_store.initialized;
     await initialize_calendar_view(calendar_store);
-    refresh_calendar_view(calendar_store);
     if (was_initialized) restore_calendar_scroll_position(calendar_store);
   }
   if (resolved_view_id === 'finances-view') {
