@@ -15,6 +15,12 @@ import {
   calendar_range_step,
   calendar_buffer_plan,
   calendar_section_key,
+  get_adjacent_calendar_range,
+  commit_calendar_fetch_result,
+  detect_active_calendar_section,
+  fetch_calendar_data_result,
+  preserve_calendar_viewport,
+  start_calendar_extension,
   calendar_adjacent_anchor_date,
   calendar_day_indicator_categories,
   format_calendar_range_title,
@@ -45,11 +51,14 @@ import {
   render_day_finance,
   restore_calendar_scroll_anchor,
   restore_calendar_scroll_position,
+  reload_calendar_data,
+  refresh_calendar_days,
   save_calendar_scroll_position,
   set_calendar_settings,
   set_calendar_section_loading,
   should_extend_scroll_bottom,
   should_extend_scroll_top,
+  update_current_month,
   weekday_short_label,
   whats_going_on_items,
 } from '../public/js/calendar.js';
@@ -259,8 +268,555 @@ test('calendar buffer plan advances with active August and preserves range adjac
   for (const zoom of [0, 35, 65, 100]) {
     const range = calendar_range_for_zoom(new Date(2026, 6, 15), zoom);
     const adjacent = calendar_buffer_plan({ loaded_keys: new Set([calendar_section_key(range, zoom)]), active_range: range, zoom_value: zoom }).range;
-    assert.equal(calendar_section_key(adjacent, zoom), calendar_section_key(calendar_range_for_zoom(calendar_adjacent_anchor_date(parse_date_string_for_test(range.end), 1, zoom), zoom), zoom));
+    const expected_start = parse_date_string_for_test(range.end);
+    expected_start.setDate(expected_start.getDate() + 1);
+    assert.equal(adjacent.start, expected_start.toISOString().slice(0, 10));
   }
+});
+
+test('adjacent calendar ranges never overlap or leave gaps at any zoom', () => {
+  for (const zoom_value of [0, 20, 35, 50, 65, 80, 100]) {
+    const current = calendar_range_for_zoom(new Date(2026, 6, 15), zoom_value);
+    const previous = get_adjacent_calendar_range(current, -1, zoom_value);
+    const next = get_adjacent_calendar_range(current, 1, zoom_value);
+    const day_before = parse_date_string_for_test(current.start);
+    day_before.setDate(day_before.getDate() - 1);
+    const day_after = parse_date_string_for_test(current.end);
+    day_after.setDate(day_after.getDate() + 1);
+    assert.equal(previous.end, day_before.toISOString().slice(0, 10), `previous ${zoom_value}`);
+    assert.equal(next.start, day_after.toISOString().slice(0, 10), `next ${zoom_value}`);
+  }
+});
+
+test('calendar planner prioritizes current geometry and keeps one forward lookahead', () => {
+  const june = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const july = calendar_range_for_zoom(new Date(2026, 6, 15), 35);
+  const loaded_ranges = [june, july];
+  const loaded_keys = new Set(loaded_ranges.map((range) => calendar_section_key(range, 35)));
+
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 20, client_height: 500, scroll_height: 2400 },
+    active_section_index: 1,
+    loaded_ranges,
+    loaded_keys,
+    zoom_value: 35,
+  }).direction, -1);
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 1700, client_height: 500, scroll_height: 2200 },
+    active_section_index: 1,
+    loaded_ranges,
+    loaded_keys,
+    zoom_value: 35,
+  }).direction, 1);
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 0, client_height: 900, scroll_height: 700 },
+    active_section_index: 0,
+    loaded_ranges: [june],
+    loaded_keys: new Set([calendar_section_key(june, 35)]),
+    zoom_value: 35,
+  }).direction, 1);
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 700, client_height: 500, scroll_height: 2400 },
+    active_section_index: 1,
+    loaded_ranges,
+    loaded_keys,
+    zoom_value: 35,
+  }).direction, 1);
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 700, client_height: 500, scroll_height: 2400 },
+    active_section_index: 0,
+    loaded_ranges,
+    loaded_keys,
+    zoom_value: 35,
+  }), null);
+  assert.equal(calendar_buffer_plan({
+    geometry: { scroll_top: 1700, client_height: 500, scroll_height: 2200 },
+    active_section_index: 1,
+    loaded_ranges,
+    loaded_keys,
+    zoom_value: 35,
+    extension_request: { key: 'in-flight' },
+  }), null);
+});
+
+test('active calendar section follows viewport geometry for every zoom mode', () => {
+  for (const zoom_value of [0, 35, 50, 65, 100]) {
+    const first = calendar_range_for_zoom(new Date(2026, 5, 15), zoom_value);
+    const second = calendar_range_for_zoom(calendar_adjacent_anchor_date(parse_date_string_for_test(first.end), 1, zoom_value), zoom_value);
+    const sections = [first, second].map((range, index) => ({
+      dataset: { calendarSection: calendar_section_key(range, zoom_value) },
+      getBoundingClientRect: () => index === 0
+        ? { top: -800, bottom: -100, height: 700 }
+        : { top: -100, bottom: 700, height: 800 },
+    }));
+    const container = { querySelectorAll: () => sections };
+    const scroll_container = { getBoundingClientRect: () => ({ top: 0, bottom: 600, height: 600 }) };
+    const active = detect_active_calendar_section({
+      container,
+      scroll_container,
+      loaded_sections: [first, second],
+      zoom_value,
+      sticky_height: 80,
+    });
+    assert.equal(active.index, 1);
+    assert.equal(active.range, second);
+  }
+});
+
+test('prepend extension captures geometry after the deferred fetch', async () => {
+  const june = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const may = calendar_range_for_zoom(new Date(2026, 4, 15), 35);
+  const store = {
+    loaded_sections: [june],
+    loaded_section_keys: new Set([calendar_section_key(june, 35)]),
+    loaded_months: new Set(['2026-06']),
+    day_data_by_date: new Map(),
+    finance_balances_by_date: new Map(),
+    calendar_zoom_value: 35,
+    structure_generation: 3,
+    extension_request: null,
+  };
+  const scroll_container = new FakeElement('section');
+  scroll_container.scrollTop = 100;
+  scroll_container.scrollHeight = 1000;
+  scroll_container.clientHeight = 500;
+  const existing = new FakeElement('section');
+  const inserted = new FakeElement('section');
+  const container = new FakeElement('div');
+  container.appendChild(existing);
+  container.insertBefore = (child) => {
+    child.parentNode = container;
+    container.children.unshift(child);
+    scroll_container.scrollHeight += 250;
+  };
+  let resolve_fetch;
+  const deferred = new Promise((resolve) => { resolve_fetch = resolve; });
+  const request = start_calendar_extension(store, {
+    direction: -1,
+    range: may,
+    key: calendar_section_key(may, 35),
+  }, {
+    container,
+    scroll_container,
+    fetch_range: () => deferred,
+    render_section: () => inserted,
+    schedule_evaluation: () => {},
+  });
+
+  scroll_container.scrollTop = 180;
+  resolve_fetch({
+    days: [],
+    balances: [],
+    covered_month_keys: ['2026-05'],
+    start: may.start,
+    end: may.end,
+    finance_succeeded: true,
+    optional_failures: [],
+  });
+  await request.promise;
+
+  assert.equal(scroll_container.scrollTop, 430);
+  assert.equal(container.children[0], inserted);
+  assert.equal(store.loaded_sections[0], may);
+});
+
+test('append extension never writes scrollTop and only one request can be active', async () => {
+  const june = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const july = calendar_range_for_zoom(new Date(2026, 6, 15), 35);
+  const store = {
+    loaded_sections: [june],
+    loaded_section_keys: new Set([calendar_section_key(june, 35)]),
+    loaded_months: new Set(['2026-06']),
+    day_data_by_date: new Map(),
+    finance_balances_by_date: new Map(),
+    calendar_zoom_value: 35,
+    structure_generation: 1,
+    extension_request: null,
+  };
+  const scroll_container = new FakeElement('section');
+  scroll_container.scrollTop = 275;
+  scroll_container.scrollHeight = 1000;
+  const container = new FakeElement('div');
+  container.appendChild(new FakeElement('section'));
+  const result = Promise.resolve({
+    days: [],
+    balances: [],
+    covered_month_keys: ['2026-07'],
+    start: july.start,
+    end: july.end,
+    finance_succeeded: true,
+    optional_failures: [],
+  });
+  const request = start_calendar_extension(store, {
+    direction: 1,
+    range: july,
+    key: calendar_section_key(july, 35),
+  }, {
+    container,
+    scroll_container,
+    fetch_range: () => result,
+    render_section: () => new FakeElement('section'),
+    schedule_evaluation: () => {},
+  });
+  assert.equal(start_calendar_extension(store, {
+    direction: 1,
+    range: july,
+    key: calendar_section_key(july, 35),
+  }), null);
+  await request.promise;
+  assert.equal(scroll_container.scrollTop, 275);
+});
+
+test('stale and duplicate extension completions cannot mutate structure or scroll', async () => {
+  for (const stale_kind of ['generation', 'duplicate']) {
+    const june = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+    const may = calendar_range_for_zoom(new Date(2026, 4, 15), 35);
+    const may_key = calendar_section_key(may, 35);
+    const store = {
+      loaded_sections: [june],
+      loaded_section_keys: new Set([calendar_section_key(june, 35)]),
+      loaded_months: new Set(['2026-06']),
+      day_data_by_date: new Map(),
+      finance_balances_by_date: new Map(),
+      calendar_zoom_value: 35,
+      structure_generation: 5,
+      extension_request: null,
+    };
+    const scroll_container = new FakeElement('section');
+    scroll_container.scrollTop = 90;
+    scroll_container.scrollHeight = 1000;
+    const container = new FakeElement('div');
+    const original = new FakeElement('section');
+    container.appendChild(original);
+    let resolve_fetch;
+    const request = start_calendar_extension(store, { direction: -1, range: may, key: may_key }, {
+      container,
+      scroll_container,
+      fetch_range: () => new Promise((resolve) => { resolve_fetch = resolve; }),
+      render_section: () => new FakeElement('section'),
+      schedule_evaluation: () => {},
+    });
+    if (stale_kind === 'generation') store.structure_generation += 1;
+    else store.loaded_section_keys.add(may_key);
+    resolve_fetch({
+      days: [{ date: '2026-05-01' }],
+      balances: [],
+      covered_month_keys: ['2026-05'],
+      start: may.start,
+      end: may.end,
+      finance_succeeded: true,
+      optional_failures: [],
+    });
+    await request.promise;
+    assert.deepEqual(container.children, [original]);
+    assert.equal(scroll_container.scrollTop, 90);
+    assert.equal(store.day_data_by_date.has('2026-05-01'), false);
+  }
+});
+
+test('calendar data success marks months loaded when optional balances fail', async () => {
+  const result = await fetch_calendar_data_result('2026-06-01', '2026-06-30', {
+    covered_month_keys: ['2026-06'],
+    calendar_client: { list_range: async () => ({ days: [{ date: '2026-06-02', notes: 'kept' }] }) },
+    finance_client: { balances: async () => { throw new Error('finance unavailable'); } },
+  });
+  const store = {
+    loaded_months: new Set(),
+    day_data_by_date: new Map(),
+    finance_balances_by_date: new Map(),
+  };
+  commit_calendar_fetch_result(store, result);
+  assert.equal(store.loaded_months.has('2026-06'), true);
+  assert.equal(store.day_data_by_date.get('2026-06-02').notes, 'kept');
+  assert.equal(result.optional_failures.length, 1);
+});
+
+test('synchronous in-place repaint preserves the same mounted day and offset', () => {
+  const original_document = globalThis.document;
+  const scroll_container = new FakeElement('section');
+  scroll_container.rectTop = 0;
+  scroll_container.scrollTop = 320;
+  const container = new FakeElement('div');
+  const day = new FakeElement('button');
+  day.className = 'calendar-day';
+  day.dataset.date = '2026-06-15';
+  day.rectTop = 120;
+  container.appendChild(day);
+  globalThis.document = {
+    getElementById: (id) => id === 'calendar-view' ? scroll_container : id === 'calendar-container' ? container : null,
+    querySelector: () => null,
+  };
+  try {
+    preserve_calendar_viewport(container, scroll_container, () => {
+      day.rectTop += 45;
+    });
+    assert.equal(container.children[0], day);
+    assert.equal(scroll_container.scrollTop, 365);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+  }
+});
+
+test('broad refresh preserves mounted section identity and commits one in-place repaint', async () => {
+  const original_document = globalThis.document;
+  const calendar_view = new FakeElement('section');
+  const container = new FakeElement('div');
+  const mounted_child = new FakeElement('section');
+  container.appendChild(mounted_child);
+  const range = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const loaded_sections = [range];
+  const store = {
+    initialized: true,
+    loaded_sections,
+    loaded_section_keys: new Set([calendar_section_key(range, 35)]),
+    loaded_months: new Set(['2026-06']),
+    day_data_by_date: new Map([['2026-06-01', { date: '2026-06-01', notes: 'old' }]]),
+    finance_balances_by_date: new Map(),
+    data_refresh_generation: 0,
+    structure_generation: 2,
+  };
+  let repaint_count = 0;
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-container') return container;
+      if (id === 'calendar-status') return new FakeElement('div');
+      return null;
+    },
+  };
+  try {
+    await reload_calendar_data(store, {
+      fetch_range: async (start, end, options) => ({
+        start,
+        end,
+        days: [{ date: '2026-06-01', notes: 'new' }],
+        balances: [],
+        covered_month_keys: options.covered_month_keys,
+        finance_succeeded: true,
+        optional_failures: [],
+      }),
+      repaint: () => { repaint_count += 1; },
+    });
+    assert.equal(container.children[0], mounted_child);
+    assert.equal(store.loaded_sections, loaded_sections);
+    assert.equal(store.day_data_by_date.get('2026-06-01').notes, 'new');
+    assert.equal(repaint_count, 1);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+  }
+});
+
+test('failed and superseded broad refreshes cannot replace valid calendar data', async () => {
+  const original_document = globalThis.document;
+  const calendar_view = new FakeElement('section');
+  const container = new FakeElement('div');
+  container.appendChild(new FakeElement('section'));
+  const range = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const store = {
+    initialized: true,
+    loaded_sections: [range],
+    loaded_section_keys: new Set([calendar_section_key(range, 35)]),
+    loaded_months: new Set(['2026-06']),
+    day_data_by_date: new Map([['2026-06-01', { date: '2026-06-01', notes: 'valid' }]]),
+    finance_balances_by_date: new Map(),
+    data_refresh_generation: 0,
+    structure_generation: 1,
+  };
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-container') return container;
+      if (id === 'calendar-status') return new FakeElement('div');
+      return null;
+    },
+  };
+  try {
+    await assert.rejects(reload_calendar_data(store, {
+      fetch_range: async () => { throw new Error('offline'); },
+      repaint: () => assert.fail('failed refresh must not repaint'),
+    }), /offline/);
+    assert.equal(store.day_data_by_date.get('2026-06-01').notes, 'valid');
+
+    let resolve_old;
+    const old_refresh = reload_calendar_data(store, {
+      fetch_range: () => new Promise((resolve) => { resolve_old = resolve; }),
+      repaint: () => assert.fail('superseded refresh must not repaint'),
+    });
+    await reload_calendar_data(store, {
+      fetch_range: async (start, end) => ({
+        start, end, days: [{ date: '2026-06-01', notes: 'newest' }], balances: [],
+        covered_month_keys: ['2026-06'], finance_succeeded: true, optional_failures: [],
+      }),
+      repaint: () => {},
+    });
+    resolve_old({
+      start: range.start, end: range.end, days: [{ date: '2026-06-01', notes: 'obsolete' }], balances: [],
+      covered_month_keys: ['2026-06'], finance_succeeded: true, optional_failures: [],
+    });
+    assert.equal(await old_refresh, false);
+    assert.equal(store.day_data_by_date.get('2026-06-01').notes, 'newest');
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+  }
+});
+
+test('affected-day refresh commits source and destination together without structural changes', async () => {
+  const range = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const loaded_sections = [range];
+  const store = {
+    initialized: true,
+    loaded_sections,
+    loaded_section_keys: new Set([calendar_section_key(range, 35)]),
+    day_data_by_date: new Map(),
+    finance_balances_by_date: new Map(),
+    data_refresh_generation: 0,
+  };
+  const requested = [];
+  const repaints = [];
+  const days = await refresh_calendar_days(store, ['2026-06-10', '2026-06-11'], {
+    get_day: async (date) => {
+      requested.push(date);
+      return { date, notes: `refreshed ${date}` };
+    },
+    repaint: (_store, dates) => repaints.push(dates),
+  });
+  assert.deepEqual(requested.sort(), ['2026-06-10', '2026-06-11']);
+  assert.deepEqual(days.map((day) => day.date).sort(), ['2026-06-10', '2026-06-11']);
+  assert.equal(store.loaded_sections, loaded_sections);
+  assert.deepEqual(repaints, [['2026-06-10', '2026-06-11']]);
+});
+
+test('updating the visible calendar label is pure and schedules no viewport work', () => {
+  const original_document = globalThis.document;
+  const original_window = globalThis.window;
+  const range = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  const month_title = new FakeElement('h4');
+  month_title.textContent = 'June 2026';
+  const month = {
+    dataset: { month: '2026-06' },
+    getBoundingClientRect: () => ({ top: 70, bottom: 700, height: 630 }),
+    querySelector: () => month_title,
+  };
+  const section = {
+    dataset: { calendarSection: calendar_section_key(range, 35) },
+    getBoundingClientRect: () => ({ top: 60, bottom: 800, height: 740 }),
+    querySelectorAll: () => [month],
+    querySelector: () => month,
+  };
+  const container = { querySelectorAll: () => [section] };
+  const calendar_view = new FakeElement('section');
+  calendar_view.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600 });
+  const display = new FakeElement('div');
+  let frame_count = 0;
+  globalThis.window = { requestAnimationFrame: () => { frame_count += 1; return frame_count; } };
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-current-month') return display;
+      return null;
+    },
+    querySelector: () => null,
+  };
+  try {
+    update_current_month(container, calendar_view, {
+      initialized: true,
+      controller_started: true,
+      calendar_zoom_value: 35,
+      loaded_sections: [range],
+      scroll_check_frame: null,
+    });
+    assert.equal(display.textContent, 'June 2026');
+    assert.equal(frame_count, 0);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+    if (original_window === undefined) delete globalThis.window;
+    else globalThis.window = original_window;
+  }
+});
+
+test('calendar initialization positions before starting the controller and uses no timer', () => {
+  const calendar_js = readFileSync(new URL('../public/js/calendar.js', import.meta.url), 'utf8');
+  const start = calendar_js.indexOf('export async function initialize_calendar_view');
+  const end = calendar_js.indexOf('export function refresh_calendar_view', start);
+  const initializer = calendar_js.slice(start, end);
+  assert.ok(initializer.indexOf('scroll_to_today') < initializer.indexOf('store.controller_started = true'));
+  assert.ok(initializer.indexOf('store.controller_started = true') < initializer.indexOf('schedule_calendar_viewport_evaluation'));
+  assert.doesNotMatch(initializer, /setTimeout/);
+});
+
+test('returning to the mounted calendar restores once and schedules one evaluation', () => {
+  const original_document = globalThis.document;
+  const original_window = globalThis.window;
+  const calendar_view = new FakeElement('section');
+  calendar_view.scrollHeight = 1800;
+  calendar_view.clientHeight = 500;
+  const container = new FakeElement('div');
+  const display = new FakeElement('div');
+  const range = calendar_range_for_zoom(new Date(2026, 5, 15), 35);
+  let frame_count = 0;
+  globalThis.window = {
+    requestAnimationFrame() {
+      frame_count += 1;
+      return frame_count;
+    },
+  };
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'calendar-view') return calendar_view;
+      if (id === 'calendar-container') return container;
+      if (id === 'calendar-current-month') return display;
+      return null;
+    },
+    querySelector: () => null,
+  };
+  const store = {
+    initialized: true,
+    controller_started: false,
+    scroll_check_frame: null,
+    saved_scroll_top: 640,
+    saved_scroll_anchor: null,
+    calendar_zoom_value: 35,
+    loaded_sections: [range],
+    loaded_section_keys: new Set([calendar_section_key(range, 35)]),
+  };
+  try {
+    assert.equal(restore_calendar_scroll_position(store, container, calendar_view), true);
+    assert.equal(calendar_view.scrollTop, 640);
+    assert.equal(store.controller_started, true);
+    assert.equal(frame_count, 1);
+  } finally {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
+    if (original_window === undefined) delete globalThis.window;
+    else globalThis.window = original_window;
+  }
+});
+
+test('calendar source has one extension slot and no stale direction queue or scroll timer', () => {
+  const calendar_js = readFileSync(new URL('../public/js/calendar.js', import.meta.url), 'utf8');
+  assert.match(calendar_js, /extension_request: null/);
+  assert.doesNotMatch(calendar_js, /pending_extension_directions|extension_draining|is_programmatic_scroll|guard_programmatic_scroll/);
+  assert.doesNotMatch(calendar_js, /Loading more calendar range|Loading earlier calendar range/);
+  const reload_start = calendar_js.indexOf('export async function reload_calendar_data');
+  const reload_body = calendar_js.slice(reload_start);
+  assert.doesNotMatch(reload_body, /render_calendar_view|container\.innerHTML|restore_calendar_scroll_position/);
+});
+
+test('app refresh and view-switch paths do not repaint the calendar twice', () => {
+  const app_js = readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  const render_start = app_js.indexOf('function render_current');
+  const refresh_start = app_js.indexOf('async function refresh', render_start);
+  const render_body = app_js.slice(render_start, refresh_start);
+  assert.doesNotMatch(render_body, /refresh_calendar_view|reload_calendar_data/);
+  const show_start = app_js.indexOf('async function show_view');
+  const nav_start = app_js.indexOf('function nav_elements', show_start);
+  const show_body = app_js.slice(show_start, nav_start);
+  assert.doesNotMatch(show_body, /refresh_calendar_view/);
+  assert.match(show_body, /restore_calendar_scroll_position/);
 });
 
 function parse_date_string_for_test(value) {
@@ -268,7 +824,7 @@ function parse_date_string_for_test(value) {
   return new Date(year, month - 1, day);
 }
 
-test('get_scroll_container prefers the Calendar panel over the shared main pane', () => {
+test('get_scroll_container uses only the Calendar panel', () => {
   const original_document = globalThis.document;
   const calendar_panel = { id: 'calendar-view' };
   const main = { className: 'main' };
@@ -284,6 +840,8 @@ test('get_scroll_container prefers the Calendar panel over the shared main pane'
 
   try {
     assert.equal(get_scroll_container(), calendar_panel);
+    globalThis.document.getElementById = () => null;
+    assert.equal(get_scroll_container(), null);
   } finally {
     if (original_document === undefined) delete globalThis.document;
     else globalThis.document = original_document;
