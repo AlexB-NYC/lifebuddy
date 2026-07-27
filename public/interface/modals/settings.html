@@ -1,0 +1,123 @@
+      <div class="modal-backdrop" id="settings-modal" hidden>
+        <div class="modal-card settings-modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+          <div class="modal-card__head">
+            <h3 id="settings-modal-title">Settings</h3>
+            <button class="modal-close" type="button" id="close-settings-modal" aria-label="Close settings dialog">x</button>
+          </div>
+          <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+            <button class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" id="settings-tab-appearance" data-settings-tab="appearance">Appearance</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-calendar" id="settings-tab-calendar" data-settings-tab="calendar" tabindex="-1">Calendar Config</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-journal" id="settings-tab-journal" data-settings-tab="journal" tabindex="-1">Journal</button>
+            <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" id="settings-tab-account" data-settings-tab="account" tabindex="-1">Account</button>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
+            <form id="user-settings-form" class="settings-form" novalidate>
+              <label>Appearance
+                <select id="settings-appearance" name="appearance">
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              </label>
+              <label>Time format
+                <select id="settings-time-format" name="time_format">
+                  <option value="ampm">AM/PM</option>
+                  <option value="24h">24-hour</option>
+                </select>
+              </label>
+              <div class="settings-color-row">
+                <label>Normal day
+                  <input id="settings-normal-day-color" name="normal_day_color" type="color" value="#101A2B">
+                </label>
+                <label>Work shift
+                  <input id="settings-work-shift-color" name="work_shift_color" type="color" value="#14532D">
+                </label>
+              </div>
+              <button class="btn-subtle" type="submit">Save settings</button>
+            </form>
+            <div class="settings-location-colors">
+              <div class="settings-location-colors__head">
+                <strong>Location colors</strong>
+              </div>
+              <div id="settings-location-rules" class="settings-location-rules"></div>
+              <form id="settings-location-form" class="settings-location-form" novalidate>
+                <input name="location" maxlength="160" placeholder="Location" aria-label="Location name">
+                <input name="color" type="color" value="#4CC9F0" aria-label="Location color">
+                <button class="btn-subtle" type="submit">Add</button>
+              </form>
+            </div>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-calendar" role="tabpanel" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden>
+            <form id="calendar-settings-form" class="settings-form" novalidate>
+              <label class="app-toggle settings-checkbox">
+                <input id="settings-display-location" name="display_location" type="checkbox">
+                Display location
+              </label>
+              <label class="app-toggle settings-checkbox">
+                <input id="settings-display-notes" name="display_notes" type="checkbox">
+                Display notes on calendar grid
+              </label>
+              <button class="btn-subtle" type="submit">Save calendar settings</button>
+            </form>
+            <section class="settings-time-abstractions" aria-labelledby="settings-time-abstractions-title">
+              <div class="settings-location-colors__head">
+                <strong id="settings-time-abstractions-title">Time abstractions</strong>
+              </div>
+              <div id="settings-time-abstractions" class="settings-time-abstractions__list"></div>
+              <form id="settings-time-abstraction-form" class="settings-time-abstraction-form" novalidate>
+                <input name="name" maxlength="80" placeholder="Name" aria-label="Time abstraction name">
+                <input name="aliases" maxlength="500" placeholder="Aliases, comma-separated" aria-label="Time abstraction aliases">
+                <input name="start_time" type="text" inputmode="numeric" value="08:00" aria-label="Start time">
+                <input name="duration_minutes" type="number" min="1" max="1440" step="1" value="60" aria-label="Duration minutes">
+                <button class="btn-subtle" type="submit">Add</button>
+              </form>
+            </section>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-journal" role="tabpanel" aria-labelledby="settings-tab-journal" data-settings-panel="journal" hidden>
+            <form id="journal-settings-form" class="settings-form" novalidate>
+              <label class="app-toggle settings-checkbox">
+                <input id="settings-notes-immutable" name="notes_immutable" type="checkbox">
+                Make notes immutable
+              </label>
+              <div class="settings-snooze-defaults" aria-label="Default Journal snooze settings">
+                <strong>Default snooze</strong>
+                <div class="settings-snooze-defaults__grid">
+                  <label>Mode
+                    <select id="settings-default-snooze-mode" name="default_snooze_mode">
+                      <option value="for">For</option>
+                      <option value="until">Until</option>
+                    </select>
+                  </label>
+                  <label>Unit
+                    <select id="settings-default-snooze-unit" name="default_snooze_unit">
+                      <option value="hours">Hours</option>
+                      <option value="days">Days</option>
+                    </select>
+                  </label>
+                  <label>Amount
+                    <input id="settings-default-snooze-amount" name="default_snooze_amount" type="number" min="1" max="8760" step="1" value="1">
+                  </label>
+                </div>
+              </div>
+              <button class="btn-subtle" type="submit">Save journal settings</button>
+            </form>
+          </div>
+          <div class="settings-tab-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
+            <section class="settings-account">
+              <div>
+                <strong>Telegram</strong>
+                <p>Generate a one-time code, then send it to your configured LifeBuddy Telegram bot.</p>
+              </div>
+              <button class="btn-subtle" type="button" id="settings-generate-telegram-code">Generate Telegram link code</button>
+              <div class="settings-telegram-code" id="settings-telegram-code" hidden></div>
+            </section>
+            <section class="settings-account">
+              <div>
+                <strong>Session</strong>
+                <p>Log out on this browser and clear local LifeBuddy cache.</p>
+              </div>
+              <button class="btn-subtle btn-danger" type="button" id="settings-logout">Log out</button>
+            </section>
+          </div>
+          <p class="settings-status" id="settings-status" aria-live="polite"></p>
+        </div>
+      </div>

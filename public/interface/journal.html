@@ -1,0 +1,29 @@
+<section class="journal-panel card app-view" id="journal-view" aria-labelledby="journal-panel-title" hidden>
+        <div class="journal-panel__head">
+          <h3 id="journal-panel-title">Journal</h3>
+        </div>
+
+        <div class="journal-toolbar" aria-label="Journal controls">
+          <label class="journal-search" for="journal-search-input">
+            <span class="sr-only">Search Journal</span>
+            <input id="journal-search-input" type="search" placeholder="Search Journal" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="journal-filter" role="group" aria-label="Journal status filter">
+            <button class="journal-filter__button is-active" type="button" data-journal-filter="all" aria-pressed="true">All</button>
+            <button class="journal-filter__button" type="button" data-journal-filter="open" aria-pressed="false">Open</button>
+            <button class="journal-filter__button" type="button" data-journal-filter="completed" aria-pressed="false">Completed</button>
+            <button class="journal-filter__button" type="button" data-journal-filter="snoozed" aria-pressed="false">Snoozed</button>
+          </div>
+          <label class="app-toggle journal-toolbar__toggle">
+            <input type="checkbox" id="show-completed-toggle">
+            Show completed entries
+          </label>
+          <button class="btn-primary journal-add-entry-button" type="button" id="open-task-modal">
+            <span aria-hidden="true">+</span>
+            Add Journal Item
+          </button>
+        </div>
+
+        <div class="app-states" id="journal-status" aria-live="polite"></div>
+        <ul id="journal-list" class="journal-list" aria-label="Journal items"></ul>
+      </section>

@@ -1,0 +1,51 @@
+<section class="work-panel card app-view" id="work-view" aria-labelledby="work-panel-title" hidden>
+        <div class="work-panel__head">
+          <div>
+            <h3 id="work-panel-title">Work</h3>
+            <p class="work-panel__subtitle">Employers, recurring shift schedules, and skipped occurrences.</p>
+          </div>
+          <div class="work-panel__actions">
+            <div class="work-range">
+              <label>Start <input type="date" id="work-range-start"></label>
+              <label>End <input type="date" id="work-range-end"></label>
+              <button class="btn-subtle" type="button" id="work-refresh">Refresh</button>
+            </div>
+            <button class="btn-primary work-add-shift-button" type="button" id="open-work-shift-modal">
+              <span aria-hidden="true">+</span>
+              Add Shift
+            </button>
+          </div>
+        </div>
+
+        <div class="app-states" id="work-status" aria-live="polite"></div>
+
+        <div class="work-grid">
+          <section class="work-card work-card--wide" aria-labelledby="work-shifts-title">
+            <div class="work-card__head">
+              <h4 id="work-shifts-title">Shift Schedules</h4>
+              <label class="app-toggle work-show-archived"><input id="work-show-archived-shifts" type="checkbox"> Show Archived</label>
+            </div>
+            <div id="work-shift-list" class="work-shift-list"></div>
+          </section>
+
+          <section class="work-card work-card--wide" aria-labelledby="work-employers-title">
+            <div class="work-card__head">
+              <h4 id="work-employers-title">Employers</h4>
+            </div>
+            <div id="work-employer-list" class="work-employer-list"></div>
+            <form id="work-employer-form" class="work-form" novalidate>
+              <div class="work-form__head">
+                <strong id="work-employer-form-title">Add Employer</strong>
+                <button class="btn-subtle" type="button" id="work-employer-cancel" hidden>Cancel edit</button>
+              </div>
+              <div class="app-form__row">
+                <label>Name <input name="name" required maxlength="160" placeholder="ACME"></label>
+                <label>Job title <input name="job_title" maxlength="160" placeholder="Server"></label>
+                <label>Location <input name="location" maxlength="160" placeholder="Optional"></label>
+              </div>
+              <label>Notes <textarea name="notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
+              <button class="btn-primary" type="submit" id="work-employer-submit">Add Employer</button>
+            </form>
+          </section>
+        </div>
+      </section>

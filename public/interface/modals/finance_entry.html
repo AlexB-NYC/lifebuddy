@@ -1,0 +1,69 @@
+
+      <div class="modal-backdrop" id="finance-entry-modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="finance-entry-modal-title">
+          <div class="modal-card__head">
+            <h3 id="finance-entry-modal-title">Add Entry</h3>
+            <button class="modal-close" type="button" id="close-finance-entry-modal" aria-label="Close add finance entry dialog">x</button>
+          </div>
+
+          <form id="finance-entry-form" class="finance-form finance-form--modal" novalidate>
+            <div class="app-form__row">
+              <label>Kind
+                <select name="entry_kind">
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                  <option value="transfer">Checking/Savings Transfer</option>
+                  <option value="savings_deposit">Savings Deposit</option>
+                  <option value="savings_withdrawal">Savings Withdrawal</option>
+                  <option value="loan">Loan</option>
+                </select>
+              </label>
+              <label>Amount <input name="amount" required inputmode="decimal" placeholder="$25.00"></label>
+            </div>
+            <label data-finance-description-field>Description <input name="description" required maxlength="160" placeholder="Groceries"></label>
+            <label data-finance-loan-field hidden>Borrowed from <input name="lender" maxlength="160" placeholder="Loan" disabled></label>
+            <div class="app-form__row" data-finance-loan-field hidden>
+              <label>Due date <input type="date" name="due_date" disabled></label>
+              <label>Interest / fee <input name="charge" maxlength="80" placeholder="5% APR or $25" disabled></label>
+            </div>
+            <p class="form-hint" data-finance-loan-field hidden>% / pct / percent = percentage. APR annualizes by days. Plain number or $ = fixed fee.</p>
+            <label>Tags <input name="tags" maxlength="180" placeholder="Finances, subscriptions"></label>
+            <div class="app-form__row">
+              <label>Date <input type="date" name="entry_date" required></label>
+              <label>Bank account <select name="bank_account_id" id="finance-entry-bank"></select></label>
+            </div>
+            <div class="app-form__row" data-finance-transfer-field hidden>
+              <label>From <select name="source_account_id" id="finance-transfer-source" disabled></select></label>
+              <label>To <select name="destination_account_id" id="finance-transfer-destination" disabled></select></label>
+            </div>
+            <label class="app-toggle finance-checkbox" id="finance-repeat-control"><input type="checkbox" name="repeat" id="finance-repeat-toggle"> Repeat</label>
+            <div class="finance-repeat-fields" id="finance-repeat-fields" hidden>
+              <div class="app-form__row">
+                <label>Beginning <input type="date" name="start_date"></label>
+                <label>Ending <input type="date" name="end_date"></label>
+              </div>
+              <label>Frequency
+                <select name="frequency">
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="monthly" selected>Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </label>
+              <div class="finance-monthly-days" id="finance-monthly-days" hidden>
+                <div class="finance-monthly-days__head">
+                  <span>Days of month</span>
+                  <span id="finance-monthly-days-summary" class="finance-card__meta">Selected: none</span>
+                </div>
+                <div class="finance-monthly-days__grid" id="finance-monthly-days-grid" aria-label="Days of month"></div>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-finance-entry-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Save Entry</button>
+            </div>
+            <p class="form-message" id="finance-entry-form-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>

@@ -1,0 +1,32 @@
+
+
+      <div class="modal-backdrop" id="journal-snooze-modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="journal-snooze-modal-title">
+          <div class="modal-card__head">
+            <h3 id="journal-snooze-modal-title">Snooze Journal Entry</h3>
+            <button class="modal-close" type="button" id="close-journal-snooze-modal" aria-label="Close snooze dialog">x</button>
+          </div>
+
+          <form id="journal-snooze-form" class="app-form app-form--modal" novalidate>
+            <fieldset class="segmented-control">
+              <legend>Snooze mode</legend>
+              <label><input type="radio" name="mode" value="for" checked> <span>For</span></label>
+              <label><input type="radio" name="mode" value="until"> <span>Until</span></label>
+            </fieldset>
+            <fieldset class="segmented-control">
+              <legend>Unit</legend>
+              <label><input type="radio" name="unit" value="hours"> <span>Hours</span></label>
+              <label><input type="radio" name="unit" value="days" checked> <span>Days</span></label>
+            </fieldset>
+            <label>Amount
+              <input id="journal-snooze-amount" name="amount" type="number" min="1" max="8760" step="1" value="1" required>
+            </label>
+            <p class="journal-snooze-preview" id="journal-snooze-preview" aria-live="polite"></p>
+            <div class="modal-actions">
+              <button class="btn-subtle" type="button" id="cancel-journal-snooze-modal">Cancel</button>
+              <button class="btn-primary" type="submit">Snooze</button>
+            </div>
+            <p class="form-message" id="journal-snooze-message" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>

@@ -1,0 +1,83 @@
+<section class="finance-panel card app-view" id="finances-view" aria-labelledby="finance-panel-title" hidden>
+        <div class="finance-panel__head">
+          <div>
+            <h3 id="finance-panel-title">Finances</h3>
+            <p class="finance-panel__subtitle">Journal-backed accounts, one-off entries, repeats, and projected balances.</p>
+          </div>
+          <div class="finance-panel__actions">
+            <div class="finance-range">
+              <label>Start <input type="date" id="finance-range-start"></label>
+              <label>End <input type="date" id="finance-range-end"></label>
+              <button class="btn-subtle" type="button" id="finance-refresh">Refresh</button>
+            </div>
+            <button class="btn-primary finance-add-entry-button" type="button" id="open-finance-entry-modal">
+              <span aria-hidden="true">+</span>
+              Add Entry
+            </button>
+          </div>
+        </div>
+
+        <div class="app-states" id="finance-status" aria-live="polite"></div>
+
+        <div class="finance-grid">
+          <section class="finance-card finance-card--wide finance-overview-card" aria-labelledby="finance-overview-title">
+            <div class="finance-card__head">
+              <div>
+                <h4 id="finance-overview-title">Today’s Balance</h4>
+                <p class="finance-card__meta" id="finance-overview-date"></p>
+              </div>
+              <strong class="finance-overview-balance" id="finance-overview-balance">Loading...</strong>
+            </div>
+            <div id="finance-balance-chart" class="finance-balance-chart" aria-live="polite"></div>
+            <p class="finance-empty" id="finance-overview-message"></p>
+          </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-journal-title">
+            <div class="finance-card__head">
+              <h4 id="finance-journal-title">Journal & Upcoming</h4>
+              <label class="finance-sort-control">Sort
+                <select id="finance-entry-sort" aria-label="Sort finance entries">
+                  <option value="desc">Newest first</option>
+                  <option value="asc">Oldest first</option>
+                </select>
+              </label>
+            </div>
+            <div id="finance-journal-list" class="finance-journal-list"></div>
+          </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-recurring-title">
+            <div class="finance-card__head">
+              <h4 id="finance-recurring-title">Recurring</h4>
+            </div>
+            <div id="finance-recurring-list" class="finance-recurring-list"></div>
+          </section>
+
+          <section class="finance-card finance-card--wide" aria-labelledby="finance-accounts-title">
+            <div class="finance-card__head">
+              <h4 id="finance-accounts-title">Bank Accounts</h4>
+              <span class="finance-card__meta" id="finance-default-balance"></span>
+            </div>
+            <div id="finance-account-list" class="finance-account-list"></div>
+            <details class="finance-add-account" id="finance-add-account-details">
+              <summary>Add bank account</summary>
+              <form id="finance-account-form" class="finance-form" novalidate>
+                <div class="app-form__row">
+                  <label>Name <input name="name" required maxlength="120" placeholder="Checking"></label>
+                  <label>Type
+                    <select name="bank_account_type">
+                      <option value="checking">Checking</option>
+                      <option value="savings">Savings</option>
+                    </select>
+                  </label>
+                  <label>Initial balance <input name="initial_balance" inputmode="decimal" placeholder="$0.00"></label>
+                </div>
+                <div class="app-form__row">
+                  <label>Currency <input name="currency" maxlength="3" value="USD"></label>
+                  <label class="app-toggle finance-checkbox"><input type="checkbox" name="is_default"> Default account</label>
+                </div>
+                <button class="btn-primary" type="submit">Add Account</button>
+              </form>
+            </details>
+          </section>
+        </div>
+      </section>
