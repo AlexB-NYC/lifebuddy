@@ -539,6 +539,26 @@ test('extracts numeric and ISO dates', () => {
   assert.equal(iso.due_time, '15:00');
 });
 
+test('extracts M-D dates used by Telegram workout scheduling', () => {
+  const parser_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T14:53:00.000Z'),
+  };
+  const cases = [
+    ['on 8-12 at 2pm', '2026-08-12', '14:00'],
+    ['at 8am on 8-15', '2026-08-15', '08:00'],
+    ['on 1-15 at 8am', '2027-01-15', '08:00'],
+    ['on 8-12-27 at 2pm', '2027-08-12', '14:00'],
+  ];
+
+  for (const [input, expected_date, expected_time] of cases) {
+    const parsed = parse_journal_input(input, parser_options);
+    assert.equal(parsed.due_date, expected_date, input);
+    assert.equal(parsed.due_time, expected_time, input);
+    assert.doesNotMatch(parsed.parser_warnings.join(' '), /No date supplied/i, input);
+  }
+});
+
 test('handles UTC conversion date rollover into app timezone', () => {
   const parsed = parse_journal_input('standup Friday at 1am UTC', alaska_options);
   assert.equal(parsed.title, 'standup');
