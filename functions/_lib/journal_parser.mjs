@@ -399,16 +399,16 @@ function detect_explicit_date(input, options) {
     if (due_date) return { due_date, fragment: month_date[0] };
   }
 
-  const numeric = input.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  const numeric = input.match(/(?:^|[^\w/-])((\d{1,2})([/-])(\d{1,2})(?:\3(\d{2,4}))?)(?![\w/-])/);
   if (numeric) {
-    let year = numeric[3] ? Number(numeric[3]) : null;
+    let year = numeric[5] ? Number(numeric[5]) : null;
     if (year && year < 100) year += 2000;
     const due_date = upcoming_explicit_date({
       year,
-      month: Number(numeric[1]),
-      day: Number(numeric[2]),
+      month: Number(numeric[2]),
+      day: Number(numeric[4]),
     }, options);
-    if (due_date) return { due_date, fragment: numeric[0] };
+    if (due_date) return { due_date, fragment: numeric[1] };
   }
 
   return null;
