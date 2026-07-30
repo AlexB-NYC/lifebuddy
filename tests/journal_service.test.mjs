@@ -745,6 +745,35 @@ test('direct Telegram workout messages schedule saved workouts before entry pars
   assert.equal((await scheduled_workouts_for_test(db)).length, 2);
 });
 
+test('direct Telegram workout messages schedule M-D dates instead of today', async () => {
+  const cases = [
+    ['Workout 3 on 8-12 at 2pm', '2026-08-12', '14:00'],
+    ['Workout 3 at 8am on 8-15', '2026-08-15', '08:00'],
+  ];
+
+  for (const [input, expected_date, expected_time] of cases) {
+    const db = new FakeD1();
+    await seed_telegram_workouts(db);
+
+    const response = await handle_incoming_message({
+      db,
+      env,
+      message: telegram_message(input, `direct-workout-${expected_date}`),
+      now,
+    });
+
+    assert.match(response.text, /^Scheduled workout: Push Day/, input);
+    const rows = await list_scheduled_workouts(db, {
+      user_id: 'test-user',
+      start_date: '2026-08-01',
+      end_date: '2026-08-31',
+    });
+    assert.equal(rows.length, 1, input);
+    assert.equal(rows[0].scheduled_date, expected_date, input);
+    assert.equal(rows[0].start_time, expected_time, input);
+  }
+});
+
 test('direct workout number without time asks when and out-of-range errors clearly', async () => {
   const db = new FakeD1();
   await seed_telegram_workouts(db);
