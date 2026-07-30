@@ -214,6 +214,23 @@ test('creates Journal entry with converted explicit timezone time', async () => 
   assert.equal(entries[0].source, 'api');
 });
 
+test('telegram preserves Midnight Sun event title and uses the explicit 9pm time', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Midnight Sun Tour at 9pm', 'midnight-sun-tour'),
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.equal(response.text, 'Added event: Midnight Sun Tour (2026-07-30 21:00)');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'Midnight Sun Tour');
+  assert.equal(entries[0].entry_date, '2026-07-30');
+  assert.equal(entries[0].start_time, '21:00');
+});
+
 test('creates Journal entry tags from project phrase', async () => {
   const db = new FakeD1();
   const response = await handle_incoming_message({
