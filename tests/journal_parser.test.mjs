@@ -294,6 +294,11 @@ test('parses weekday abbreviations and keeps bare today weekday on today', () =>
   const alternate = parse_journal_input('wash truck Thurs', options);
   assert.equal(alternate.title, 'wash truck');
   assert.equal(alternate.due_date, '2026-06-11');
+
+  const abbreviated_with_time = parse_journal_input('Flight Sat 9am', options);
+  assert.equal(abbreviated_with_time.title, 'Flight');
+  assert.equal(abbreviated_with_time.due_date, '2026-06-13');
+  assert.equal(abbreviated_with_time.due_time, '09:00');
 });
 
 test('parses next weekday strictly after today', () => {
@@ -518,6 +523,18 @@ test('extracts noon and midnight', () => {
   assert.equal(maintenance.title, 'server maintenance');
   assert.equal(maintenance.due_date, '2026-06-12');
   assert.equal(maintenance.due_time, '00:00');
+});
+
+test('does not parse Midnight Sun in an event title as a time and weekday', () => {
+  const parsed = parse_journal_input('Midnight Sun Tour at 9pm', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'Midnight Sun Tour');
+  assert.equal(parsed.due_date, '2026-07-30');
+  assert.equal(parsed.due_time, '21:00');
+  assert.equal(parsed.parser_warnings.some((warning) => /conflict/i.test(warning)), false);
 });
 
 test('extracts explicit month date', () => {
