@@ -422,6 +422,11 @@ function weekday_alias_pattern(aliases) {
     .join('|');
 }
 
+function bare_weekday_alias_has_temporal_context(input, match) {
+  const suffix = input.slice(match.index + match[0].length);
+  return /^\s*(?:[,.;:!?]\s*)?(?:$|(?:at|by|@)\b|noon\b|midnight\b|(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*(?:a|p)(?:\.?\s*m\.?)?\b|(?:morning|afternoon|evening|tonight)\b)/i.test(suffix);
+}
+
 function detect_relative_date(input, options) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const now = options.now || new Date();
@@ -468,6 +473,12 @@ function detect_relative_date(input, options) {
     const weekday_pattern = new RegExp(`\\b(?:(?:by|on)\\s+)?(${aliases})\\b`, 'i');
     const weekday_match = input.match(weekday_pattern);
     if (weekday_match) {
+      const matched_alias = weekday_match[1].toLowerCase();
+      const has_date_connector = /^(?:by|on)\s+/i.test(weekday_match[0]);
+      const is_short_alias = matched_alias !== weekday_info.weekday;
+      if (is_short_alias && !has_date_connector && !bare_weekday_alias_has_temporal_context(input, weekday_match)) {
+        continue;
+      }
       return {
         due_date: weekday_date(weekday_info.weekday, { timezone, now, allow_today: true }),
         fragment: weekday_match[0],
@@ -707,7 +718,7 @@ function pending_ambiguous_time(candidate, source_date) {
 
 function find_time_removal_fragment(input, start_index, end_index, timezone_raw) {
   const prefix = input.slice(Math.max(0, start_index - 24), start_index);
-  const connector = prefix.match(/(?:,\s*)?(?:@|(?:due|do)\s+at|at|by)\s*$/i);
+  const connector = prefix.match(/(?:,\s*)?(?:@|\b(?:due|do)\s+at|\bat|\bby)\s*$/i);
   const comma = prefix.match(/,\s*$/);
   const remove_start = connector
     ? start_index - connector[0].length
@@ -717,6 +728,7 @@ function find_time_removal_fragment(input, start_index, end_index, timezone_raw)
   return {
     raw: input.slice(remove_start, end_index + (timezone_raw ? timezone_raw.length : 0)),
     interpreted_do_at: /do\s+at\s*$/i.test(prefix),
+    has_explicit_connector: !!connector,
   };
 }
 
@@ -758,12 +770,17 @@ function extract_time_candidates(input, app_timezone, options = {}) {
       minute: parsed.minute ?? null,
       fragment: removal.raw,
       interpreted_do_at: removal.interpreted_do_at || /^do\s+at\b/i.test(parsed.source_due_time),
+      is_named_time: !!match[1],
+      has_explicit_connector: removal.has_explicit_connector,
     });
     pattern.lastIndex = timezone?.end_index || time_end_index;
     match = pattern.exec(input);
   }
 
-  return candidates;
+  const has_connector_qualified_time = candidates.some((candidate) => candidate.has_explicit_connector);
+  return has_connector_qualified_time
+    ? candidates.filter((candidate) => !candidate.is_named_time || candidate.has_explicit_connector)
+    : candidates;
 }
 
 function resolve_time_candidates(candidates, date_info, options, parser_warnings) {
