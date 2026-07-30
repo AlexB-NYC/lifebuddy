@@ -5,7 +5,7 @@ import { create_telegram_link_code, create_user_with_password } from '../functio
 import { handle_incoming_message, parse_telegram_date_range } from '../functions/_lib/journal_service.mjs';
 import { create_simple_finance_entry, list_finance_entries } from '../functions/_lib/finance_repository.mjs';
 import { create_fitness_exercise, create_fitness_workout, list_scheduled_workouts } from '../functions/_lib/fitness_repository.mjs';
-import { create_journal_entry, list_journal_entries } from '../functions/_lib/journal_repository.mjs';
+import { create_journal_entry, list_journal_entries, update_journal_entry } from '../functions/_lib/journal_repository.mjs';
 
 const env = {
   DEFAULT_USER_ID: 'test-user',
@@ -229,6 +229,79 @@ test('telegram preserves Midnight Sun event title and uses the explicit 9pm time
   assert.equal(entries[0].title, 'Midnight Sun Tour');
   assert.equal(entries[0].entry_date, '2026-07-30');
   assert.equal(entries[0].start_time, '21:00');
+});
+
+test('telegram creates one untimed inclusive multi-day event and lists it on an interior day', async () => {
+  const db = new FakeD1();
+  const created_response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Packrafting trip from Aug 8 to Aug 10', 'packrafting-trip'),
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.equal(created_response.text, 'Added event: Packrafting trip (2026-08-08 to 2026-08-10)');
+  const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].title, 'Packrafting trip');
+  assert.equal(entries[0].entry_date, '2026-08-08');
+  assert.equal(entries[0].end_date, '2026-08-10');
+  assert.equal(entries[0].start_time, null);
+  assert.equal(entries[0].end_time, null);
+  assert.equal(entries[0].duration_minutes, null);
+
+  const irrelevant_template = db.journal_entries.get(entries[0].id);
+  for (let index = 0; index < 101; index += 1) {
+    const id = `irrelevant-before-trip-${index}`;
+    db.journal_entries.set(id, {
+      ...irrelevant_template,
+      id,
+      title: `Irrelevant entry ${index}`,
+      entry_date: '2026-07-01',
+      end_date: null,
+      created_at: `2026-07-01T00:00:${String(index % 60).padStart(2, '0')}.000Z`,
+    });
+  }
+
+  const list_response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('list today', 'packrafting-list'),
+    now: new Date('2026-08-09T18:00:00.000Z'),
+  });
+  assert.match(list_response.text, /Packrafting trip \(2026-08-08 to 2026-08-10\)/);
+});
+
+test('telegram rejects an explicitly reversed multi-day event without writing an entry', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Trip from Aug 10, 2026 to Aug 8, 2026', 'reversed-trip'),
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.match(response.text, /End date must be on or after start date/);
+  assert.deepEqual(
+    await list_journal_entries(db, { user_id: 'test-user', status: 'open' }),
+    [],
+  );
+});
+
+test('telegram rejects ranged To-Do intent without throwing or writing an entry', async () => {
+  const db = new FakeD1();
+  const response = await handle_incoming_message({
+    db,
+    env: { ...env, APP_TIMEZONE: 'America/Anchorage' },
+    message: telegram_message('Remind me to packraft from Aug 8 to Aug 10', 'ranged-todo'),
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.match(response.text, /Only events can have an end date/);
+  assert.deepEqual(
+    await list_journal_entries(db, { user_id: 'test-user', status: 'open' }),
+    [],
+  );
 });
 
 test('creates Journal entry tags from project phrase', async () => {
@@ -1066,6 +1139,17 @@ test('/list journal supports inclusive date ranges and keeps done numbering scop
     updated_at: '2026-06-07T02:00:00.000Z',
     completed_at: null,
   });
+  const irrelevant_template = db.journal_entries.get('out-of-range');
+  for (let index = 0; index < 101; index += 1) {
+    const id = `range-limit-irrelevant-${index}`;
+    db.journal_entries.set(id, {
+      ...irrelevant_template,
+      id,
+      title: `Range limit irrelevant ${index}`,
+      entry_date: '2026-06-01',
+      created_at: `2026-06-01T00:00:${String(index % 60).padStart(2, '0')}.000Z`,
+    });
+  }
 
   const list = await handle_incoming_message({
     db,
@@ -1085,7 +1169,12 @@ test('/list journal supports inclusive date ranges and keeps done numbering scop
     now: new Date('2026-06-14T12:01:00.000Z'),
   });
   assert.equal(done.text, 'Done: in range task');
-  assert.equal((await list_journal_entries(db, { user_id: 'test-user', status: 'open' })).map((entry) => entry.title).join(','), 'out of range task');
+  assert.equal(db.journal_entries.get('in-range').status, 'done');
+  assert.deepEqual((await list_journal_entries(db, {
+    user_id: 'test-user',
+    status: 'open',
+    entry_date: '2026-06-22',
+  })).map((entry) => entry.title), ['out of range task']);
 });
 
 test('/list expenses supports date ranges and totals', async () => {
@@ -1681,6 +1770,107 @@ test('repository lists Journal feed entries newest-first with date-only 06:00 an
 
   const entries = await list_journal_entries(db, { user_id: 'test-user', status: 'open', order: 'feed' });
   assert.deepEqual(entries.map((entry) => entry.id), ['tomorrow', 'evening', 'date-only', 'morning']);
+});
+
+test('repository enforces multi-day event date and untimed range invariants', async () => {
+  const db = new FakeD1();
+  const base = {
+    user_id: 'test-user',
+    kind: 'entry',
+    entry_type: 'event',
+    title: 'Trip',
+    body: null,
+    status: 'open',
+    priority: 'normal',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    source_timezone: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
+    created_at: '2026-08-01T00:00:00.000Z',
+    updated_at: '2026-08-01T00:00:00.000Z',
+    completed_at: null,
+    migrated_from_todo_id: null,
+  };
+  const candidate = (id, overrides = {}) => ({ ...base, id, ...overrides });
+
+  await assert.rejects(
+    create_journal_entry(db, candidate('invalid-start', { entry_date: '2026-02-30', end_date: null })),
+    /entry_date must be a valid YYYY-MM-DD date/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('invalid-end', { end_date: '2026-02-30' })),
+    /end_date must be a valid YYYY-MM-DD date/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('reversed', { end_date: '2026-08-07' })),
+    /End date must be on or after start date/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('todo-range', { entry_type: 'todo' })),
+    /Only events can have an end date/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('timed-range', { start_time: '08:00' })),
+    /Multi-day events cannot have a time or duration/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('duration-range', { duration_minutes: 60 })),
+    /Multi-day events cannot have a time or duration/,
+  );
+  await assert.rejects(
+    create_journal_entry(db, candidate('derived-start', {
+      entry_date: null,
+      start_at: '2026-08-08T08:00',
+    })),
+    /A multi-day event requires a start date/,
+  );
+  assert.equal(db.journal_entries.has('derived-start'), false);
+
+  const empty_end = await create_journal_entry(db, candidate('empty-end', {
+    end_date: '',
+  }));
+  assert.equal(empty_end.end_date, null);
+  assert.equal(db.journal_entries.get('empty-end').end_date, null);
+
+  const same_day = await create_journal_entry(db, candidate('same-day', {
+    end_date: '2026-08-08',
+    start_time: '08:00',
+  }));
+  assert.equal(same_day.start_time, '08:00');
+
+  const range = await create_journal_entry(db, candidate('valid-range'));
+  assert.equal(range.end_date, '2026-08-10');
+  assert.deepEqual(
+    (await list_journal_entries(db, {
+      user_id: 'test-user',
+      status: 'open',
+      entry_date: '2026-08-09',
+    })).map((entry) => entry.id),
+    ['valid-range'],
+  );
+  await assert.rejects(
+    update_journal_entry(db, range.id, { entry_date: '2026-08-11' }, 'test-user'),
+    /End date must be on or after start date/,
+  );
+  await assert.rejects(
+    update_journal_entry(db, range.id, { entry_type: 'todo' }, 'test-user'),
+    /Only events can have an end date/,
+  );
+  const converted = await update_journal_entry(db, range.id, {
+    entry_type: 'todo',
+    end_date: null,
+  }, 'test-user');
+  assert.equal(converted.entry_type, 'todo');
+  assert.equal(converted.end_date, null);
 });
 
 test('repository uses prepared statements', async () => {

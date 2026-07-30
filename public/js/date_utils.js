@@ -140,7 +140,17 @@ function journal_window(entry = {}) {
   return { start, end: add_minutes(start, duration) };
 }
 
+function format_journal_date_range(entry = {}) {
+  if (!entry.due_date || !entry.due_end_date || entry.due_end_date <= entry.due_date) return null;
+  const start = format_date_only(entry.due_date);
+  const end = format_date_only(entry.due_end_date);
+  return start && end ? `${start} – ${end}` : null;
+}
+
 export function format_journal_entry_date_label(entry = {}, now = new Date(), time_format = 'ampm') {
+  const date_range = format_journal_date_range(entry);
+  if (date_range) return date_range;
+
   if (entry.time_abstraction_name && entry.due_date) {
     const date = relative_date_only_label(entry.due_date, now) || format_date_only(entry.due_date) || entry.due_date;
     return `${date}, ${entry.time_abstraction_name}`;
@@ -157,6 +167,9 @@ export function format_journal_entry_date_label(entry = {}, now = new Date(), ti
 }
 
 export function format_journal_schedule_label(entry = {}, time_format = 'ampm') {
+  const date_range = format_journal_date_range(entry);
+  if (date_range) return date_range;
+
   if (entry.time_abstraction_name && entry.due_date) {
     const date = format_date_only(entry.due_date) || entry.due_date;
     return `${date}, ${entry.time_abstraction_name}`;

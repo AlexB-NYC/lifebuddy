@@ -775,13 +775,14 @@
             <label>Title <input type="text" name="title" required maxlength="200" placeholder="e.g. Saw an eagle near the trailhead"></label>
             <label>Body <textarea name="body" rows="2" maxlength="1000" placeholder="Optional details"></textarea></label>
             <div class="app-form__row">
-              <label>Date <input type="date" name="entry_date"></label>
-              <label>Start <input type="text" inputmode="numeric" name="start_time"></label>
+              <label>Start date <input type="date" name="entry_date"></label>
+              <label>End date <input type="date" name="end_date"></label>
             </div>
             <div class="app-form__row">
-              <label>End <input type="text" inputmode="numeric" name="end_time"></label>
-              <label>Duration minutes <input type="number" name="duration_minutes" min="1" step="1"></label>
+              <label>Start time <input type="text" inputmode="numeric" name="start_time"></label>
+              <label>End time <input type="text" inputmode="numeric" name="end_time"></label>
             </div>
+            <label>Duration minutes <input type="number" name="duration_minutes" min="1" step="1"></label>
             <label class="app-toggle">
               <input type="checkbox" name="entry_type_todo">
               To-Do

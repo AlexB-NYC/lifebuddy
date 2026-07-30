@@ -29,6 +29,16 @@ test('adapters require exact semantic times and handle DST conversion', () => {
   assert.equal(REMINDABLE_ENTITY_ADAPTERS.calendar_entry.anchor({ date: '2026-03-08', start_time: '03:30' }, env), '2026-03-08T07:30:00.000Z');
 });
 
+test('multi-day event display ranges do not synthesize reminder times', () => {
+  const adapter = REMINDABLE_ENTITY_ADAPTERS.journal_entry;
+  const env = { APP_TIMEZONE: 'America/Anchorage' };
+  assert.equal(adapter.anchor({
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    start_time: null,
+  }, env), null);
+});
+
 test('message renderer uses configured timezone labels', () => {
   const adapter = REMINDABLE_ENTITY_ADAPTERS.journal_entry;
   const message = format_reminder_message({

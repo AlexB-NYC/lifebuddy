@@ -71,6 +71,7 @@ function journal_entry_filter_text(entry = {}) {
     entry.kind === 'note' ? 'note' : entry.entry_type === 'todo' ? 'to-do todo task' : 'event',
     entry.status,
     entry.entry_date,
+    entry.end_date,
     entry.start_time,
     entry.end_time,
     entry.time_abstraction_name,
@@ -80,6 +81,51 @@ function journal_entry_filter_text(entry = {}) {
 
 function valid_hhmm(value) {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(value || ''));
+}
+
+export function journal_payload_from_form_data(form_data) {
+  const title = String(form_data?.get?.('title') || '').trim();
+  if (!title) return { payload: null, error: 'Title is required.' };
+
+  const entry_date = String(form_data.get('entry_date') || '').trim();
+  const end_date = String(form_data.get('end_date') || '').trim();
+  const start_time_input = String(form_data.get('start_time') || '').trim();
+  const end_time_input = String(form_data.get('end_time') || '').trim();
+  const duration_input = String(form_data.get('duration_minutes') || '').trim();
+  const start_time = start_time_input ? parse_time_input_to_hhmm(start_time_input) : '';
+  const end_time = end_time_input ? parse_time_input_to_hhmm(end_time_input) : '';
+  if (start_time_input && !start_time) return { payload: null, error: 'Start time must be a valid time.' };
+  if (end_time_input && !end_time) return { payload: null, error: 'End time must be a valid time.' };
+
+  const is_todo = form_data.get('entry_type_todo') === 'on';
+  if (end_date && is_todo) return { payload: null, error: 'End date is only available for events.' };
+  if (end_date && !entry_date) return { payload: null, error: 'Start date is required when an end date is set.' };
+  if (end_date && end_date < entry_date) return { payload: null, error: 'End date must be on or after start date.' };
+  if (end_date > entry_date && (start_time || end_time || duration_input)) {
+    return { payload: null, error: 'Multi-day events cannot have a time or duration.' };
+  }
+
+  const duration = Number(duration_input || 0);
+  const tags = String(form_data.get('tags') || '')
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+
+  return {
+    payload: {
+      title,
+      body: String(form_data.get('body') || '').trim() || null,
+      kind: (is_todo || entry_date || end_date || start_time || end_time || duration > 0) ? 'entry' : 'note',
+      entry_type: is_todo ? 'todo' : 'event',
+      entry_date: entry_date || null,
+      end_date: end_date || null,
+      start_time: start_time || null,
+      end_time: end_time || null,
+      duration_minutes: duration > 0 ? duration : null,
+      tags,
+    },
+    error: null,
+  };
 }
 
 function local_occurrence_time(entry = {}) {
@@ -244,6 +290,7 @@ function entry_due_shape(entry = {}) {
     entry_type: entry.entry_type || 'event',
     due_at: entry.start_at || null,
     due_date: entry.entry_date || null,
+    due_end_date: entry.end_date || null,
     due_time: entry.start_time || null,
     due_start_time: entry.start_time || null,
     due_duration_minutes: entry.duration_minutes || null,
@@ -551,6 +598,7 @@ function edit_journal_item(store, entry) {
   form.elements.title.value = entry.title || '';
   form.elements.body.value = entry.body || '';
   form.elements.entry_date.value = entry.kind === 'note' ? '' : entry.entry_date || '';
+  if (form.elements.end_date) form.elements.end_date.value = entry.kind === 'note' ? '' : entry.end_date || '';
   form.elements.start_time.value = entry.kind === 'note' ? '' : format_hhmm_for_user(entry.start_time, store.time_format) || entry.start_time || '';
   form.elements.end_time.value = entry.kind === 'note' ? '' : format_hhmm_for_user(entry.end_time, store.time_format) || entry.end_time || '';
   form.elements.duration_minutes.value = entry.kind === 'note' ? '' : entry.duration_minutes || '';
@@ -1032,34 +1080,8 @@ export function wire_journal_controls(store, refresh_handler, render_handler = r
 
   _form.addEventListener('submit', async (_event) => {
     _event.preventDefault();
-    const _form_data = new FormData(_form);
-    const _title = String(_form_data.get('title') || '').trim();
-    if (!_title) return set_form_message('Title is required.');
-    const _entry_date = String(_form_data.get('entry_date') || '').trim();
-    const _start_time_input = String(_form_data.get('start_time') || '').trim();
-    const _end_time_input = String(_form_data.get('end_time') || '').trim();
-    const _start_time = _start_time_input ? parse_time_input_to_hhmm(_start_time_input) : '';
-    const _end_time = _end_time_input ? parse_time_input_to_hhmm(_end_time_input) : '';
-    if (_start_time_input && !_start_time) return set_form_message('Start time must be a valid time.');
-    if (_end_time_input && !_end_time) return set_form_message('End time must be a valid time.');
-    const _duration = Number(_form_data.get('duration_minutes') || 0);
-    const _is_todo_payload = _form_data.get('entry_type_todo') === 'on';
-    const _tags = String(_form_data.get('tags') || '')
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean);
-
-    const _payload = {
-      title: _title,
-      body: String(_form_data.get('body') || '').trim() || null,
-      kind: (_is_todo_payload || _entry_date || _start_time || _end_time || _duration > 0) ? 'entry' : 'note',
-      entry_type: _is_todo_payload ? 'todo' : 'event',
-      entry_date: _entry_date || null,
-      start_time: _start_time || null,
-      end_time: _end_time || null,
-      duration_minutes: _duration > 0 ? _duration : null,
-      tags: _tags,
-    };
+    const { payload: _payload, error: _payload_error } = journal_payload_from_form_data(new FormData(_form));
+    if (_payload_error) return set_form_message(_payload_error);
 
     const _editing_id = store.editing_id;
     set_form_message(_editing_id ? 'Updating Journal item...' : 'Creating Journal item...');

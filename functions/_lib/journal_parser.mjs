@@ -100,6 +100,14 @@ const MONTHS = new Map([
   ['december', 12], ['dec', 12],
 ]);
 
+const MONTH_NAME_PATTERN = '(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)';
+const EXPLICIT_DATE_TOKEN_PATTERN = [
+  '\\d{4}-\\d{2}-\\d{2}',
+  `${MONTH_NAME_PATTERN}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?`,
+  '\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?',
+  '\\d{1,2}-\\d{1,2}(?:-\\d{2,4})?',
+].map((pattern) => `(?:${pattern})`).join('|');
+
 const EXPLICIT_TIME_PATTERN = new RegExp([
   '\\b(noon|midnight)\\b',
   `\\b(0?[1-9]|1[0-2])(?::([0-5]\\d))?\\s*(${MERIDIEM_MARKER_PATTERN})(?=\\s|[,.!?;:]|$)`,
@@ -376,6 +384,102 @@ function upcoming_explicit_date({ year, month, day }, options) {
     due_date = date_string_from_parts(resolved_year, month, day);
   }
   return due_date;
+}
+
+function explicit_date_parts(input) {
+  const text = clean_spaces(input);
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) {
+    return {
+      year: Number(iso[1]),
+      month: Number(iso[2]),
+      day: Number(iso[3]),
+      has_explicit_year: true,
+    };
+  }
+
+  const month_date = text.match(new RegExp(`^(${MONTH_NAME_PATTERN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?$`, 'i'));
+  if (month_date) {
+    return {
+      year: month_date[3] ? Number(month_date[3]) : null,
+      month: MONTHS.get(month_date[1].toLowerCase()),
+      day: Number(month_date[2]),
+      has_explicit_year: !!month_date[3],
+    };
+  }
+
+  const numeric = text.match(/^(\d{1,2})([/-])(\d{1,2})(?:\2(\d{2,4}))?$/);
+  if (!numeric) return null;
+  let year = numeric[4] ? Number(numeric[4]) : null;
+  if (year && year < 100) year += 2000;
+  return {
+    year,
+    month: Number(numeric[1]),
+    day: Number(numeric[3]),
+    has_explicit_year: !!numeric[4],
+  };
+}
+
+function compare_month_day(left, right) {
+  if (left.month !== right.month) return left.month - right.month;
+  return left.day - right.day;
+}
+
+function resolve_range_start_date(start_parts, end_parts, options) {
+  if (start_parts.has_explicit_year || !end_parts.has_explicit_year) {
+    return upcoming_explicit_date(start_parts, options);
+  }
+
+  const year = compare_month_day(start_parts, end_parts) <= 0
+    ? end_parts.year
+    : end_parts.year - 1;
+  if (!is_valid_date_parts(year, start_parts.month, start_parts.day)) return null;
+  return date_string_from_parts(year, start_parts.month, start_parts.day);
+}
+
+function resolve_range_end_date(parts, start_date) {
+  if (parts.has_explicit_year) {
+    if (!is_valid_date_parts(parts.year, parts.month, parts.day)) return null;
+    return date_string_from_parts(parts.year, parts.month, parts.day);
+  }
+
+  let year = Number(start_date.slice(0, 4));
+  const [, start_month, start_day] = start_date.split('-').map(Number);
+  if (compare_month_day(parts, { month: start_month, day: start_day }) < 0) {
+    year += 1;
+  }
+  if (!is_valid_date_parts(year, parts.month, parts.day)) return null;
+  return date_string_from_parts(year, parts.month, parts.day);
+}
+
+function extract_date_range(input, options) {
+  const text = clean_spaces(input);
+  const pattern = new RegExp(
+    `\\bfrom\\s+(${EXPLICIT_DATE_TOKEN_PATTERN})\\s+to\\s+(${EXPLICIT_DATE_TOKEN_PATTERN})(?![\\w/-])`,
+    'i',
+  );
+  const match = text.match(pattern);
+  if (!match) return null;
+
+  const start_parts = explicit_date_parts(match[1]);
+  const end_parts = explicit_date_parts(match[2]);
+  const start_date = start_parts && end_parts
+    ? resolve_range_start_date(start_parts, end_parts, options)
+    : null;
+  const end_date = start_date && end_parts ? resolve_range_end_date(end_parts, start_date) : null;
+  if (!start_date || !end_date) {
+    throw new Error('Use valid dates for the event range.');
+  }
+  if (compare_date_strings(end_date, start_date) < 0) {
+    throw new Error('End date must be on or after start date.');
+  }
+
+  return {
+    text: clean_spaces(`${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`),
+    fragment: match[0],
+    start_date,
+    end_date,
+  };
 }
 
 function detect_explicit_date(input, options) {
@@ -1060,30 +1164,58 @@ export function parse_journal_input(input, options = {}) {
   const action_prefix = has_action_prefix(original);
   const entry_type = classify_entry_type(original);
   const without_prefix = strip_prefix(original);
-  const range_info = extract_time_range(without_prefix);
-  const duration_info = extract_duration(range_info?.text || without_prefix);
+  const date_range_info = extract_date_range(without_prefix, { timezone, now });
+  if (date_range_info && entry_type !== 'event') {
+    throw new Error('Only events can have an end date.');
+  }
+  const time_range_info = date_range_info ? null : extract_time_range(without_prefix);
+  const trailing_time_range_info = date_range_info ? extract_time_range(date_range_info.text) : null;
+  const duration_info = extract_duration(date_range_info?.text || time_range_info?.text || without_prefix);
   const tag_info = extract_for_tag(duration_info.text);
   const journal_text = tag_info.text;
   const parser_warnings = [];
 
-  const time_candidates = range_info ? [] : extract_time_candidates(journal_text, timezone, options);
+  const trailing_time_candidates = date_range_info
+    ? extract_time_candidates(journal_text, timezone, options)
+    : [];
+  const time_candidates = date_range_info || time_range_info ? [] : extract_time_candidates(journal_text, timezone, options);
   const date_timezone = time_candidates.find((candidate) => candidate.has_explicit_timezone)?.source_timezone || timezone;
-  const date_info = detect_relative_date(range_info?.date_fragment || journal_text, { timezone: date_timezone, now });
-  const offset_info = !range_info ? detect_relative_offset(journal_text, { timezone, now }) : null;
+  const date_info = date_range_info
+    ? { due_date: date_range_info.start_date, fragment: null }
+    : detect_relative_date(time_range_info?.date_fragment || journal_text, { timezone: date_timezone, now });
+  const offset_info = !date_range_info && !time_range_info ? detect_relative_offset(journal_text, { timezone, now }) : null;
   const detected_abstraction = detect_time_abstraction(journal_text, options.time_abstractions || BUILTIN_TIME_ABSTRACTIONS);
-  const resolved_time_info = resolve_time_candidates(time_candidates, date_info, { timezone, now }, parser_warnings);
+  const is_multi_day_range = date_range_info?.end_date > date_range_info?.start_date;
+  const has_explicit_trailing_time = trailing_time_candidates.some(
+    (candidate) => !candidate.is_named_time || candidate.has_explicit_connector,
+  );
+  if (
+    is_multi_day_range
+    && (
+      trailing_time_range_info
+      || duration_info.duration_minutes
+      || has_explicit_trailing_time
+      || detected_abstraction
+    )
+  ) {
+    throw new Error('Multi-day events cannot have a time or duration.');
+  }
+  const resolved_time_info = date_range_info
+    ? null
+    : resolve_time_candidates(time_candidates, date_info, { timezone, now }, parser_warnings);
   const time_info = resolved_time_info || (offset_info?.kind === 'elapsed' ? offset_info : null);
-  const abstraction_info = !time_info?.due_time && !time_info?.needs_meridiem && !time_info?.needs_timezone
+  const abstraction_info = !date_range_info && !time_info?.due_time && !time_info?.needs_meridiem && !time_info?.needs_timezone
     ? abstraction_time_info(detected_abstraction, date_info, { timezone, now })
     : null;
   const today = to_local_date_string(now, timezone);
   const range_needs_meridiem = !!(
-    range_info?.needs_meridiem
+    time_range_info?.needs_meridiem
     && date_info.due_date
     && date_info.due_date !== today
   );
   const has_user_temporal_signal = !!(
-    range_info
+    date_range_info
+    || time_range_info
     || duration_info.duration_minutes
     || time_info?.due_time
     || time_info?.needs_meridiem
@@ -1105,14 +1237,16 @@ export function parse_journal_input(input, options = {}) {
         due_duration_minutes: DEFAULT_ENTRY_ABSTRACTION.duration_minutes,
       }
       : null;
-  const due_time_label = abstraction_info?.time_abstraction_name || detect_time_label(journal_text);
+  const due_time_label = date_range_info
+    ? null
+    : abstraction_info?.time_abstraction_name || detect_time_label(journal_text);
   const due_time_label_fragment = abstraction_info ? detected_abstraction?.fragment : due_time_label;
 
   if (time_candidates.some((candidate) => candidate.interpreted_do_at)) {
     parser_warnings.push('"do at" was interpreted as "due at".');
   }
 
-  const title = clean_title(journal_text, date_info, time_candidates, due_time_label_fragment || range_info?.date_fragment, offset_info?.fragment || null);
+  const title = clean_title(journal_text, date_info, time_candidates, due_time_label_fragment || time_range_info?.date_fragment, offset_info?.fragment || null);
   if (!title) parser_warnings.push('No journal title found.');
 
   const has_temporal_signal = has_user_temporal_signal || !!default_abstraction_info;
@@ -1122,17 +1256,17 @@ export function parse_journal_input(input, options = {}) {
     || default_abstraction_info?.due_date
     || date_info.due_date
     || (kind === 'note' || has_temporal_signal ? today : null);
-  const resolved_start_time = range_info?.start_time
+  const resolved_start_time = time_range_info?.start_time
     || time_info?.due_time
     || abstraction_info?.due_start_time
     || default_abstraction_info?.due_start_time
     || (kind === 'note' ? to_local_time_string(now, timezone) : null);
-  const resolved_duration = range_info?.duration_minutes
+  const resolved_duration = time_range_info?.duration_minutes
     || duration_info.duration_minutes
     || abstraction_info?.due_duration_minutes
     || default_abstraction_info?.due_duration_minutes
     || null;
-  const source_time_text = range_info?.fragment
+  const source_time_text = time_range_info?.fragment
     || duration_info.fragment
     || time_info?.source_due_time
     || abstraction_info?.source_due_time
@@ -1145,12 +1279,13 @@ export function parse_journal_input(input, options = {}) {
     title,
     body: kind === 'note' ? title : null,
     entry_date: resolved_due_date,
+    end_date: date_range_info?.end_date || null,
     start_time: resolved_start_time,
-    end_time: range_info?.end_time || null,
+    end_time: time_range_info?.end_time || null,
     duration_minutes: resolved_duration,
     notes: null,
     due_date: resolved_due_date,
-    due_time: range_info?.start_time || time_info?.due_time || abstraction_info?.due_time || default_abstraction_info?.due_time || null,
+    due_time: time_range_info?.start_time || time_info?.due_time || abstraction_info?.due_time || default_abstraction_info?.due_time || null,
     due_time_label: default_abstraction_info?.time_abstraction_name || due_time_label,
     priority: detect_priority(original),
     confidence: title ? 0.88 : 0,
@@ -1169,9 +1304,9 @@ export function parse_journal_input(input, options = {}) {
     ambiguous_time: range_needs_meridiem ? {
       kind: 'range',
       source_date: resolved_due_date,
-      start_text: range_info.fragment.match(/\bfrom\s+(?:\S+\s+)?(.+?)\s+to\s+/i)?.[1] || range_info.start_time,
-      end_text: range_info.fragment.match(/\s+to\s+(.+)$/i)?.[1] || range_info.end_time,
-      source_due_time: range_info.fragment,
+      start_text: time_range_info.fragment.match(/\bfrom\s+(?:\S+\s+)?(.+?)\s+to\s+/i)?.[1] || time_range_info.start_time,
+      end_text: time_range_info.fragment.match(/\s+to\s+(.+)$/i)?.[1] || time_range_info.end_time,
+      source_due_time: time_range_info.fragment,
     } : (time_info?.ambiguous_time || null),
     time_abstraction_id: abstraction_info?.time_abstraction_id || default_abstraction_info?.time_abstraction_id || null,
     time_abstraction_name: abstraction_info?.time_abstraction_name || default_abstraction_info?.time_abstraction_name || null,

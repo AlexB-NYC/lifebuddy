@@ -25,6 +25,7 @@ function normalize_updates(body) {
     status: 'status',
     priority: 'priority',
     entry_date: 'entry_date',
+    end_date: 'end_date',
     start_time: 'start_time',
     end_time: 'end_time',
     duration_minutes: 'duration_minutes',

@@ -45,15 +45,16 @@ async function seed_journal_entry(db, overrides = {}) {
     status: overrides.status || 'open',
     priority: 'normal',
     entry_date: overrides.entry_date,
+    end_date: overrides.end_date ?? null,
     start_time: overrides.start_time ?? null,
-    end_time: null,
+    end_time: overrides.end_time ?? null,
     duration_minutes: overrides.duration_minutes ?? null,
     timezone: 'America/Anchorage',
     source: 'api',
     raw_input: null,
     source_timezone: null,
     start_at: overrides.start_at ?? null,
-    end_at: null,
+    end_at: overrides.end_at ?? null,
     created_at: '2026-06-01T00:00:00.000Z',
     updated_at: '2026-06-01T00:00:00.000Z',
     completed_at: null,
@@ -132,6 +133,84 @@ test('list_journal_entries_for_calendar maps entry dates and excludes cancelled'
     ['entry-date', 'entry', '2026-06-10'],
     ['entry-start', 'entry', '2026-06-11'],
     ['note', 'note', '2026-06-12'],
+  ]);
+});
+
+test('multi-day Journal events project inclusive calendar occurrences with one canonical id', async () => {
+  const db = new FakeD1();
+  await seed_journal_entry(db, {
+    id: 'packrafting-trip',
+    title: 'Packrafting trip',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+  });
+  await seed_journal_entry(db, {
+    id: 'single-day',
+    title: 'Resupply',
+    entry_date: '2026-08-09',
+  });
+  await seed_journal_entry(db, {
+    id: 'cancelled-trip',
+    title: 'Cancelled trip',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    status: 'cancelled',
+  });
+
+  const entries = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-08-07',
+    end_date: '2026-08-11',
+  });
+
+  assert.deepEqual(
+    entries.filter((entry) => entry.id === 'packrafting-trip').map((entry) => [
+      entry.id,
+      entry.calendar_date,
+      entry.calendar_anchor_time,
+      entry.start_time,
+    ]),
+    [
+      ['packrafting-trip', '2026-08-08', '08:00', null],
+      ['packrafting-trip', '2026-08-09', '08:00', null],
+      ['packrafting-trip', '2026-08-10', '08:00', null],
+    ],
+  );
+  assert.deepEqual(
+    entries.filter((entry) => entry.id === 'single-day').map((entry) => [
+      entry.calendar_date,
+      entry.calendar_anchor_time,
+    ]),
+    [['2026-08-09', null]],
+  );
+  assert.equal(entries.some((entry) => entry.id === 'cancelled-trip'), false);
+
+  const middle_day = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-08-09',
+    end_date: '2026-08-09',
+  });
+  assert.deepEqual(middle_day.map((entry) => entry.id), ['packrafting-trip', 'single-day']);
+});
+
+test('multi-day Journal projection crosses month and year boundaries', async () => {
+  const db = new FakeD1();
+  await seed_journal_entry(db, {
+    id: 'new-year-trip',
+    title: 'New Year trip',
+    entry_date: '2026-12-31',
+    end_date: '2027-01-02',
+  });
+
+  const entries = await list_journal_entries_for_calendar(db, {
+    user_id: 'test-user',
+    start_date: '2026-12-31',
+    end_date: '2027-01-02',
+  });
+  assert.deepEqual(entries.map((entry) => entry.calendar_date), [
+    '2026-12-31',
+    '2027-01-01',
+    '2027-01-02',
   ]);
 });
 

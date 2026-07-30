@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { format_journal_entry_date_label, format_journal_time_remaining, format_time_remaining } from '../public/js/date_utils.js';
+import { readFileSync } from 'node:fs';
+import {
+  format_date_only,
+  format_journal_entry_date_label,
+  format_journal_schedule_label,
+  format_journal_time_remaining,
+  format_time_remaining,
+} from '../public/js/date_utils.js';
 import {
   apply_journal_filters,
   calculate_journal_snooze_preview,
@@ -9,6 +16,7 @@ import {
   is_active_journal_snooze,
   journal_entry_sort_key,
   journal_detail_id,
+  journal_payload_from_form_data,
   normalize_journal_entry_for_display,
   normalize_journal_snooze_settings,
   prune_journal_detail_ids,
@@ -199,6 +207,7 @@ test('journal search filters by title, body, tags, and entry metadata', () => {
       entry_type: 'event',
       title: 'Dinner with Sam',
       entry_date: '2026-06-20',
+      end_date: '2026-06-22',
       start_time: '19:00',
       tags: [{ name: 'personal' }],
     },
@@ -221,6 +230,10 @@ test('journal search filters by title, body, tags, and entry metadata', () => {
     ['event'],
   );
   assert.deepEqual(
+    apply_journal_filters(items, { search_text: '2026-06-22', show_completed: true }).map((entry) => entry.id),
+    ['event'],
+  );
+  assert.deepEqual(
     apply_journal_filters(items, { search_text: 'todo', show_completed: true }).map((entry) => entry.id),
     ['todo'],
   );
@@ -228,6 +241,97 @@ test('journal search filters by title, body, tags, and entry metadata', () => {
     apply_journal_filters(items, { search_text: 'call', show_completed: false }).map((entry) => entry.id),
     [],
   );
+});
+
+test('journal form exposes an optional event end date', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const form = html.match(/<form id="journal-form"[\s\S]*?<\/form>/)?.[0] || '';
+
+  assert.match(form, /Start date\s*<input type="date" name="entry_date">/);
+  assert.match(form, /End date\s*<input type="date" name="end_date">/);
+  assert.match(form, /Start time\s*<input[^>]+name="start_time">/);
+  assert.match(form, /End time\s*<input[^>]+name="end_time">/);
+});
+
+test('journal form payload preserves an inclusive event date range', () => {
+  const form_data = new URLSearchParams({
+    title: ' Packrafting trip ',
+    body: ' August route ',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    start_time: '',
+    end_time: '',
+    duration_minutes: '',
+    tags: 'outdoors, trip',
+  });
+
+  assert.deepEqual(journal_payload_from_form_data(form_data), {
+    payload: {
+      title: 'Packrafting trip',
+      body: 'August route',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-08-08',
+      end_date: '2026-08-10',
+      start_time: null,
+      end_time: null,
+      duration_minutes: null,
+      tags: ['outdoors', 'trip'],
+    },
+    error: null,
+  });
+});
+
+test('journal form payload rejects invalid event date ranges', () => {
+  const payload_for = (values) => journal_payload_from_form_data(new URLSearchParams({
+    title: 'Trip',
+    entry_date: '',
+    end_date: '',
+    start_time: '',
+    end_time: '',
+    duration_minutes: '',
+    tags: '',
+    ...values,
+  }));
+
+  assert.equal(payload_for({ end_date: '2026-08-10' }).error, 'Start date is required when an end date is set.');
+  assert.equal(
+    payload_for({ entry_date: '2026-08-10', end_date: '2026-08-08' }).error,
+    'End date must be on or after start date.',
+  );
+  assert.equal(
+    payload_for({ entry_date: '2026-08-08', end_date: '2026-08-10', entry_type_todo: 'on' }).error,
+    'End date is only available for events.',
+  );
+});
+
+test('journal form payload rejects timing on true ranges without changing same-day events', () => {
+  const payload_for = (values) => journal_payload_from_form_data(new URLSearchParams({
+    title: 'Trip',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    start_time: '',
+    end_time: '',
+    duration_minutes: '',
+    tags: '',
+    ...values,
+  }));
+  const expected_error = 'Multi-day events cannot have a time or duration.';
+
+  assert.equal(payload_for({ start_time: '09:00' }).error, expected_error);
+  assert.equal(payload_for({ end_time: '10:00' }).error, expected_error);
+  assert.equal(payload_for({ duration_minutes: '60' }).error, expected_error);
+
+  const same_day = payload_for({
+    end_date: '2026-08-08',
+    start_time: '09:00',
+    end_time: '10:00',
+    duration_minutes: '60',
+  });
+  assert.equal(same_day.error, null);
+  assert.equal(same_day.payload.start_time, '09:00');
+  assert.equal(same_day.payload.end_time, '10:00');
+  assert.equal(same_day.payload.duration_minutes, 60);
 });
 
 test('journal feed sorts explicit date and time entries newest first', () => {
@@ -553,6 +657,25 @@ test('formats date-only Journal labels as day-level metadata without fake times'
   assert.equal(format_journal_entry_date_label({ due_date: '2026-06-21' }, now), 'Yesterday');
   assert.equal(format_journal_entry_date_label({ due_date: '2026-06-25' }, now), 'in 3 days');
   assert.doesNotMatch(format_journal_entry_date_label({ due_date: '2026-06-22' }, now), /06:00|6:00|12:00/);
+});
+
+test('formats multi-day Journal events as an inclusive date range without a fake time', () => {
+  const due_shape = {
+    due_date: '2026-08-08',
+    due_end_date: '2026-08-10',
+  };
+  const expected = `${format_date_only('2026-08-08')} – ${format_date_only('2026-08-10')}`;
+
+  assert.equal(format_journal_entry_date_label(due_shape), expected);
+  assert.equal(format_journal_schedule_label(due_shape), expected);
+  assert.equal(normalize_journal_entry_for_display({
+    kind: 'entry',
+    entry_type: 'event',
+    title: 'Packrafting trip',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+  }).left_schedule_label, expected);
+  assert.doesNotMatch(expected, /08:00|8:00/);
 });
 
 test('uses abstraction end time as overdue threshold', () => {

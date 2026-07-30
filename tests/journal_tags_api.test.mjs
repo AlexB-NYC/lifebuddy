@@ -53,6 +53,119 @@ test('journal create/list/detail responses include tags', async () => {
   assert.deepEqual(detail_body.data.tags.map((tag) => tag.name), ['ACME', 'errands']);
 });
 
+test('journal API creates, lists, reads, updates, and clears a valid event end date', async () => {
+  const db = new FakeD1();
+  const create_response = await createJournalEntry({
+    request: json_request('https://example.com/api/journal', {
+      name: 'Packrafting trip',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-08-08',
+      end_date: '2026-08-10',
+    }),
+    env: env(db),
+  });
+  const create_body = await create_response.json();
+
+  assert.equal(create_response.status, 201);
+  assert.equal(create_body.data.entry_date, '2026-08-08');
+  assert.equal(create_body.data.end_date, '2026-08-10');
+  assert.equal(create_body.data.start_time, null);
+
+  const list_response = await listJournalEntries({
+    request: new Request('https://example.com/api/journal'),
+    env: env(db),
+  });
+  const list_body = await list_response.json();
+  assert.equal(list_response.status, 200);
+  assert.equal(list_body.data.length, 1);
+  assert.equal(list_body.data[0].id, create_body.data.id);
+  assert.equal(list_body.data[0].end_date, '2026-08-10');
+
+  const detail_response = await getJournalEntry({
+    request: new Request(`https://example.com/api/journal/${create_body.data.id}`),
+    params: { id: create_body.data.id },
+    env: env(db),
+  });
+  const detail_body = await detail_response.json();
+  assert.equal(detail_response.status, 200);
+  assert.equal(detail_body.data.end_date, '2026-08-10');
+
+  const update_response = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${create_body.data.id}`, {
+      end_date: '2026-08-12',
+    }),
+    params: { id: create_body.data.id },
+    env: env(db),
+  });
+  const update_body = await update_response.json();
+  assert.equal(update_response.status, 200);
+  assert.equal(update_body.data.end_date, '2026-08-12');
+
+  const clear_response = await updateJournalEntry({
+    request: json_request(`https://example.com/api/journal/${create_body.data.id}`, {
+      end_date: null,
+    }),
+    params: { id: create_body.data.id },
+    env: env(db),
+  });
+  const clear_body = await clear_response.json();
+  assert.equal(clear_response.status, 200);
+  assert.equal(clear_body.data.end_date, null);
+});
+
+test('journal API rejects invalid multi-day event shapes', async () => {
+  const cases = [
+    {
+      name: 'reversed range',
+      body: {
+        name: 'Backwards trip',
+        kind: 'entry',
+        entry_type: 'event',
+        entry_date: '2026-08-10',
+        end_date: '2026-08-08',
+      },
+      error_pattern: /end date.*on or after.*start date/i,
+    },
+    {
+      name: 'ranged To-Do',
+      body: {
+        name: 'Pack for trip',
+        kind: 'entry',
+        entry_type: 'todo',
+        entry_date: '2026-08-08',
+        end_date: '2026-08-10',
+      },
+      error_pattern: /only events.*end date/i,
+    },
+    {
+      name: 'timed multi-day event',
+      body: {
+        name: 'Timed trip',
+        kind: 'entry',
+        entry_type: 'event',
+        entry_date: '2026-08-08',
+        end_date: '2026-08-10',
+        start_time: '08:00',
+      },
+      error_pattern: /multi-day events.*time or duration/i,
+    },
+  ];
+
+  for (const test_case of cases) {
+    const db = new FakeD1();
+    const response = await createJournalEntry({
+      request: json_request('https://example.com/api/journal', test_case.body),
+      env: env(db),
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 400, test_case.name);
+    assert.match(body.error, test_case.error_pattern, test_case.name);
+    assert.equal(db.journal_entries.size, 0, test_case.name);
+  }
+});
+
 test('journal update replaces tags only when tags are provided', async () => {
   const db = new FakeD1();
   const create_response = await createJournalEntry({

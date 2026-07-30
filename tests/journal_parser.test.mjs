@@ -282,6 +282,151 @@ test('parses explicit dates without requiring explicit times', () => {
   assert.equal(numeric.due_time, null);
 });
 
+test('parses strict inclusive explicit date ranges as one untimed event', () => {
+  const range_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  };
+  const parsed = parse_journal_input('Packrafting trip from Aug 8 to Aug 10', range_options);
+
+  assert.equal(parsed.kind, 'entry');
+  assert.equal(parsed.entry_type, 'event');
+  assert.equal(parsed.title, 'Packrafting trip');
+  assert.equal(parsed.entry_date, '2026-08-08');
+  assert.equal(parsed.due_date, '2026-08-08');
+  assert.equal(parsed.end_date, '2026-08-10');
+  assert.equal(parsed.start_time, null);
+  assert.equal(parsed.end_time, null);
+  assert.equal(parsed.duration_minutes, null);
+  assert.equal(parsed.due_time, null);
+  assert.equal(parsed.start_at, null);
+  assert.equal(parsed.end_at, null);
+  assert.equal(parsed.needs_meridiem, false);
+  assert.equal(parsed.needs_timezone, false);
+});
+
+test('parses named numeric and ISO explicit date range forms', () => {
+  const range_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  };
+  const cases = [
+    ['Trip from August 8th, 2026 to August 10th, 2026', '2026-08-08', '2026-08-10'],
+    ['Trip from 8/8/26 to 8/10/26', '2026-08-08', '2026-08-10'],
+    ['Trip from 8-8 to 8-10', '2026-08-08', '2026-08-10'],
+    ['Trip from 2026-08-08 to 2026-08-10', '2026-08-08', '2026-08-10'],
+  ];
+
+  for (const [input, entry_date, end_date] of cases) {
+    const parsed = parse_journal_input(input, range_options);
+    assert.equal(parsed.title, 'Trip', input);
+    assert.equal(parsed.entry_date, entry_date, input);
+    assert.equal(parsed.end_date, end_date, input);
+  }
+});
+
+test('resolves omitted date-range years in the configured timezone and relative to the start', () => {
+  const alaska_late_evening = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-31T07:30:00.000Z'),
+  };
+  const local_today = parse_journal_input('Trip from Jul 30 to Aug 1', alaska_late_evening);
+  assert.equal(local_today.entry_date, '2026-07-30');
+  assert.equal(local_today.end_date, '2026-08-01');
+
+  const year_rollover = parse_journal_input('Trip from Dec 30 to Jan 2', alaska_late_evening);
+  assert.equal(year_rollover.entry_date, '2026-12-30');
+  assert.equal(year_rollover.end_date, '2027-01-02');
+
+  const passed_range = parse_journal_input('Trip from Jul 1 to Jul 3', alaska_late_evening);
+  assert.equal(passed_range.entry_date, '2027-07-01');
+  assert.equal(passed_range.end_date, '2027-07-03');
+
+  const explicit_end_year = parse_journal_input('Trip from Aug 8 to Aug 10 2027', alaska_late_evening);
+  assert.equal(explicit_end_year.entry_date, '2027-08-08');
+  assert.equal(explicit_end_year.end_date, '2027-08-10');
+
+  const explicit_end_year_rollover = parse_journal_input('Trip from Dec 30 to Jan 2 2027', alaska_late_evening);
+  assert.equal(explicit_end_year_rollover.entry_date, '2026-12-30');
+  assert.equal(explicit_end_year_rollover.end_date, '2027-01-02');
+});
+
+test('chooses the rollover year before validating an omitted-year leap day', () => {
+  const parsed = parse_journal_input('Trip from Dec 30 to Feb 29', {
+    timezone: 'America/Anchorage',
+    now: new Date('2027-07-30T19:14:00.000Z'),
+  });
+
+  assert.equal(parsed.entry_date, '2027-12-30');
+  assert.equal(parsed.end_date, '2028-02-29');
+});
+
+test('rejects an explicitly reversed date range', () => {
+  assert.throws(
+    () => parse_journal_input('Trip from Aug 10, 2026 to Aug 8, 2026', options),
+    /End date must be on or after start date/,
+  );
+  assert.throws(
+    () => parse_journal_input('Trip from Feb 30, 2027 to Mar 2, 2027', options),
+    /valid dates for the event range/,
+  );
+});
+
+test('rejects To-Do intent for explicit date ranges', () => {
+  assert.throws(
+    () => parse_journal_input('Remind me to packraft from Aug 8 to Aug 10', {
+      timezone: 'America/Anchorage',
+      now: new Date('2026-07-30T19:14:00.000Z'),
+    }),
+    /Only events can have an end date/,
+  );
+});
+
+test('rejects true multi-day ranges with trailing temporal clauses', () => {
+  const range_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  };
+  const cases = [
+    'Trip from Aug 8 to Aug 10 at 9am',
+    'Trip from Aug 8 to Aug 10 from 9am to 10am',
+    'Trip from Aug 8 to Aug 10 for 2 hours',
+    'Trip from Aug 8 to Aug 10 morning',
+  ];
+
+  for (const input of cases) {
+    assert.throws(
+      () => parse_journal_input(input, range_options),
+      /Multi-day events cannot have a time or duration/,
+      input,
+    );
+  }
+});
+
+test('keeps trailing tags after an explicit date range', () => {
+  const parsed = parse_journal_input('Packrafting trip from Aug 8 to Aug 10 for outdoors, personal', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-07-30T19:14:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'Packrafting trip');
+  assert.equal(parsed.entry_date, '2026-08-08');
+  assert.equal(parsed.end_date, '2026-08-10');
+  assert.deepEqual(parsed.tags, ['outdoors', 'personal']);
+});
+
+test('explicit date ranges do not change existing clock-range parsing', () => {
+  const parsed = parse_journal_input('Meeting Friday from 2pm to 3pm for work', options);
+
+  assert.equal(parsed.title, 'Meeting');
+  assert.equal(parsed.entry_date, '2026-06-12');
+  assert.equal(parsed.end_date, null);
+  assert.equal(parsed.start_time, '14:00');
+  assert.equal(parsed.end_time, '15:00');
+  assert.equal(parsed.duration_minutes, 60);
+  assert.deepEqual(parsed.tags, ['work']);
+});
+
 test('parses weekday abbreviations and keeps bare today weekday on today', () => {
   const today = parse_journal_input('call Adam Sunday', options);
   assert.equal(today.title, 'call Adam');

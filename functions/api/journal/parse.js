@@ -16,10 +16,15 @@ export async function onRequestPost(context) {
   const time_abstractions = context.env.DB
     ? await list_time_abstractions(context.env.DB, current_user_id(context), { include_disabled: false })
     : undefined;
-  const parsed = parse_journal_input(text, {
-    timezone: get_app_timezone(context.env),
-    time_abstractions,
-    now,
-  });
+  let parsed;
+  try {
+    parsed = parse_journal_input(text, {
+      timezone: get_app_timezone(context.env),
+      time_abstractions,
+      now,
+    });
+  } catch (error) {
+    return error_response(error.message || 'Journal input could not be parsed.', 400);
+  }
   return json_response({ success: true, data: parsed, error: null });
 }
