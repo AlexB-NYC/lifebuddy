@@ -2,14 +2,16 @@ import { get_tags_for_entities, set_entity_tags } from './tag_repository.mjs';
 import { record_sync_change } from './sync_repository.mjs';
 import { attach_snoozes_to_journal_entries, filter_journal_entries_by_snooze } from './journal_snooze_repository.mjs';
 import { apply_default_reminders, recalculate_entity_reminders, cancel_entity_reminders } from './reminder_service.mjs';
+import { add_days_to_date_string } from './date_utils.mjs';
 
 const JOURNAL_FIELDS = `
   id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
   duration_minutes, timezone, source, raw_input, source_timezone,
   start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
-  completed_at, migrated_from_todo_id, entry_type
+  completed_at, migrated_from_todo_id, entry_type, end_date
 `;
 const ENTRY_TYPES = new Set(['event', 'todo']);
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function has_db(env = {}) {
   return !!env.DB;
@@ -20,6 +22,45 @@ export function normalize_entry_type(value, entry = {}) {
   const next = String(value || fallback).trim().toLowerCase();
   if (!ENTRY_TYPES.has(next)) throw new Error('Journal entry type must be event or todo.');
   return entry.kind === 'note' ? 'event' : next;
+}
+
+export function is_valid_journal_date(value) {
+  if (!DATE_PATTERN.test(String(value || ''))) return false;
+  const [year, month, day] = String(value).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
+export function validate_journal_entry_dates(entry = {}) {
+  if (entry.entry_date != null && !is_valid_journal_date(entry.entry_date)) {
+    throw new Error('entry_date must be a valid YYYY-MM-DD date.');
+  }
+  if (entry.end_date == null) return;
+  if (!is_valid_journal_date(entry.end_date)) {
+    throw new Error('end_date must be a valid YYYY-MM-DD date.');
+  }
+  if (!entry.entry_date) throw new Error('A multi-day event requires a start date.');
+  if (entry.kind !== 'entry' || entry.entry_type !== 'event') {
+    throw new Error('Only events can have an end date.');
+  }
+  if (entry.end_date < entry.entry_date) {
+    throw new Error('End date must be on or after start date.');
+  }
+  if (entry.end_date === entry.entry_date) return;
+
+  const timed_fields = [
+    entry.start_time,
+    entry.end_time,
+    entry.start_at,
+    entry.end_at,
+    entry.time_abstraction_id,
+    entry.time_abstraction_name,
+  ];
+  if (timed_fields.some(Boolean) || entry.duration_minutes != null) {
+    throw new Error('Multi-day events cannot have a time or duration.');
+  }
 }
 
 export function normalize_journal_entry(row) {
@@ -38,6 +79,7 @@ export function normalize_journal_entry(row) {
     status,
     priority: row.priority || 'normal',
     entry_date,
+    end_date: row.end_date || null,
     start_time,
     end_time: row.end_time || null,
     duration_minutes: row.duration_minutes == null ? null : Number(row.duration_minutes),
@@ -59,19 +101,35 @@ export function normalize_journal_entry(row) {
 }
 
 function journal_date_values(entry = {}) {
-  return [entry.entry_date, entry.start_at && String(entry.start_at).slice(0, 10), entry.end_at && String(entry.end_at).slice(0, 10)]
+  return [
+    entry.entry_date,
+    entry.end_date,
+    entry.start_at && String(entry.start_at).slice(0, 10),
+    entry.end_at && String(entry.end_at).slice(0, 10),
+  ]
     .filter(Boolean);
 }
 
 function journal_sync_scope(...entries) {
+  const dates = [...new Set(entries.flatMap(journal_date_values))].sort();
   return {
     modules: ['journal', 'calendar'],
-    dates: [...new Set(entries.flatMap(journal_date_values))],
+    dates,
+    dirty_from: dates[0] || null,
+    dirty_through: dates.at(-1) || null,
   };
 }
 
 export async function create_journal_entry(db, entry, options = {}) {
   const normalized_entry_type = normalize_entry_type(entry.entry_type, entry);
+  const candidate = normalize_journal_entry({
+    ...entry,
+    entry_type: normalized_entry_type,
+  });
+  if (candidate.end_date && !entry.entry_date) {
+    throw new Error('A multi-day event requires a start date.');
+  }
+  validate_journal_entry_dates(candidate);
   if ((entry.status || 'open') === 'done' && normalized_entry_type !== 'todo') {
     throw new Error('Only To-Dos can be completed.');
   }
@@ -81,9 +139,9 @@ export async function create_journal_entry(db, entry, options = {}) {
       id, user_id, kind, title, body, status, priority, entry_date, start_time, end_time,
       duration_minutes, timezone, source, raw_input, source_timezone,
       start_at, end_at, time_abstraction_id, time_abstraction_name, created_at, updated_at,
-      completed_at, migrated_from_todo_id, entry_type
+      completed_at, migrated_from_todo_id, entry_type, end_date
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
   `).bind(
     entry.id,
     entry.user_id,
@@ -109,9 +167,10 @@ export async function create_journal_entry(db, entry, options = {}) {
     entry.completed_at ?? null,
     entry.migrated_from_todo_id ?? null,
     normalized_entry_type,
+    candidate.end_date,
   ).run();
 
-  const created = normalize_journal_entry({ ...entry, entry_type: normalized_entry_type });
+  const created = candidate;
   if (entry.tags !== undefined || entry.tag_names !== undefined) {
     created.tags = await set_entity_tags(db, created.user_id, 'journal_entry', created.id, entry.tags ?? entry.tag_names);
   }
@@ -184,9 +243,17 @@ export async function list_journal_entries(db, filters = {}) {
     clauses.push(`entry_type = ?${binds.length + 1}`);
     binds.push(normalize_entry_type(filters.entry_type, { kind: filters.kind || 'entry' }));
   }
-  if (filters.entry_date) {
-    clauses.push(`entry_date = ?${binds.length + 1}`);
-    binds.push(filters.entry_date);
+  const overlap_start = filters.start_date || filters.entry_date || filters.end_date;
+  const overlap_end = filters.end_date || filters.entry_date || filters.start_date;
+  if (overlap_start && overlap_end) {
+    const end_bind = binds.length + 1;
+    const start_bind = binds.length + 2;
+    clauses.push(`(
+      entry_date IS NOT NULL
+      AND entry_date <= ?${end_bind}
+      AND COALESCE(end_date, entry_date) >= ?${start_bind}
+    )`);
+    binds.push(overlap_end, overlap_start);
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -234,7 +301,11 @@ export async function list_journal_entries_for_calendar(db, { user_id, start_dat
       AND status != 'cancelled'
       ${kind_clause}
       AND entry_date IS NOT NULL
-      AND entry_date BETWEEN ?2 AND ?3
+      AND (
+        (end_date IS NULL AND entry_date BETWEEN ?2 AND ?3)
+        OR
+        (end_date IS NOT NULL AND entry_date <= ?3 AND end_date >= ?2)
+      )
     ORDER BY
       entry_date ASC,
       COALESCE(start_time, '99:99') ASC,
@@ -242,9 +313,29 @@ export async function list_journal_entries_for_calendar(db, { user_id, start_dat
   `).bind(user_id, start_date, end_date).all();
 
   const entries = await attach_tags_to_journal_entries(db, result.results || []);
-  return entries
-    .map((entry) => ({ ...entry, calendar_date: entry.entry_date }))
-    .filter((entry) => entry.calendar_date >= start_date && entry.calendar_date <= end_date);
+  const occurrences = [];
+  for (const entry of entries) {
+    if (!is_valid_journal_date(entry.entry_date)) continue;
+    const effective_end_date = entry.end_date || entry.entry_date;
+    if (!is_valid_journal_date(effective_end_date) || effective_end_date < entry.entry_date) continue;
+    const first_date = entry.entry_date > start_date ? entry.entry_date : start_date;
+    const last_date = effective_end_date < end_date ? effective_end_date : end_date;
+    const is_multi_day = effective_end_date > entry.entry_date;
+    for (let calendar_date = first_date; calendar_date <= last_date; calendar_date = add_days_to_date_string(calendar_date, 1)) {
+      occurrences.push({
+        ...entry,
+        calendar_date,
+        calendar_anchor_time: is_multi_day ? '08:00' : null,
+      });
+    }
+  }
+  return occurrences.sort((left, right) => (
+    left.calendar_date.localeCompare(right.calendar_date)
+    || String(left.calendar_anchor_time || left.start_time || '99:99')
+      .localeCompare(String(right.calendar_anchor_time || right.start_time || '99:99'))
+    || String(left.created_at || '').localeCompare(String(right.created_at || ''))
+    || String(left.id || '').localeCompare(String(right.id || ''))
+  ));
 }
 
 export async function update_journal_entry(db, entry_id, updates, user_id = null, options = {}) {
@@ -253,6 +344,7 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
 
   const next = normalize_journal_entry({ ...current, ...updates });
   if (updates.entry_type !== undefined) next.entry_type = normalize_entry_type(updates.entry_type, next);
+  validate_journal_entry_dates(next);
   if (
     Object.prototype.hasOwnProperty.call(updates, 'status')
     && updates.status === 'done'
@@ -273,7 +365,8 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
         start_time = ?8, end_time = ?9, duration_minutes = ?10, timezone = ?11,
         source = ?12, raw_input = ?13, source_timezone = ?14,
         start_at = ?15, end_at = ?16, time_abstraction_id = ?17, time_abstraction_name = ?18,
-        updated_at = ?19, completed_at = ?20, migrated_from_todo_id = ?21, entry_type = ?22
+        updated_at = ?19, completed_at = ?20, migrated_from_todo_id = ?21, entry_type = ?22,
+        end_date = ?23
     WHERE id = ?1
   `).bind(
     entry_id,
@@ -298,6 +391,7 @@ export async function update_journal_entry(db, entry_id, updates, user_id = null
     next.completed_at ?? null,
     next.migrated_from_todo_id ?? null,
     next.entry_type,
+    next.end_date ?? null,
   ).run();
 
   if (updates.tags !== undefined || updates.tag_names !== undefined) {

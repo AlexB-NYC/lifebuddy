@@ -76,6 +76,7 @@ function parsed_journal_log_details(parsed = {}) {
     entry_type: parsed.entry_type,
     title: parsed.title,
     entry_date: parsed.entry_date || parsed.due_date || null,
+    end_date: parsed.end_date || null,
     start_time: parsed.start_time || parsed.due_time || parsed.due_start_time || null,
     end_time: parsed.end_time || null,
     duration_minutes: parsed.duration_minutes || parsed.due_duration_minutes || null,
@@ -146,8 +147,11 @@ function help_text() {
 
 function format_entry_when(entry) {
   const time = entry.time_abstraction_name || entry.start_time;
-  if (!entry.entry_date && !time) return '';
-  return ` (${[entry.entry_date, time].filter(Boolean).join(' ')})`;
+  const date = entry.end_date && entry.end_date !== entry.entry_date
+    ? `${entry.entry_date} to ${entry.end_date}`
+    : entry.entry_date;
+  if (!date && !time) return '';
+  return ` (${[date, time].filter(Boolean).join(' ')})`;
 }
 
 function pad2(value) {
@@ -232,16 +236,6 @@ function format_journal_list(entries, empty_text = 'No open Journal entries.') {
   return entries.map((entry, index) => `${index + 1}. ${entry.title}${format_entry_when(entry)}`).join('\n');
 }
 
-function journal_date_values(entry = {}) {
-  return [entry.entry_date, entry.start_at && String(entry.start_at).slice(0, 10), entry.end_at && String(entry.end_at).slice(0, 10)]
-    .filter(Boolean);
-}
-
-function journal_matches_range(entry, range) {
-  if (!range) return true;
-  return journal_date_values(entry).some((date) => date >= range.start_date && date <= range.end_date);
-}
-
 function parse_number_arg(text) {
   const match = text.match(/^(?:\/?done|\/?delete)\s+(\d+)\s*$/i);
   return match ? Number(match[1]) : null;
@@ -323,8 +317,12 @@ async function remember_last_journal_list(db, user_id, message, entries, now) {
 async function run_list_command(db, user_id, filter, timezone, now, message = null) {
   const filters = { user_id, status: 'open', kind: 'entry' };
   const today = to_local_date_string(now, timezone);
-  if (filter === 'today') filters.entry_date = today;
-  if (filter === 'tomorrow') filters.entry_date = add_days_to_date_string(today, 1);
+  const target_date = filter === 'today'
+    ? today
+    : filter === 'tomorrow'
+      ? add_days_to_date_string(today, 1)
+      : null;
+  if (target_date) filters.entry_date = target_date;
   const entries = await list_journal_entries(db, filters);
   if (message) await remember_last_journal_list(db, user_id, message, entries, now);
   if (filter === 'today') return { text: format_journal_list(entries, 'No open Journal entries today.') };
@@ -333,7 +331,12 @@ async function run_list_command(db, user_id, filter, timezone, now, message = nu
 }
 
 async function run_journal_list_command(db, user_id, range, timezone, now, message = null, { kind = 'entry' } = {}) {
-  const entries = (await list_journal_entries(db, { user_id, status: 'open', kind })).filter((entry) => journal_matches_range(entry, range));
+  const filters = { user_id, status: 'open', kind };
+  if (range) {
+    filters.start_date = range.start_date;
+    filters.end_date = range.end_date;
+  }
+  const entries = await list_journal_entries(db, filters);
   if (message && kind === 'entry') await remember_last_journal_list(db, user_id, message, entries, now);
   const noun = kind === 'note' ? 'Notes' : 'Journal';
   const title = range ? `${noun} ${format_range_label(range)}` : null;
@@ -396,6 +399,7 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
     status: 'open',
     priority: parsed.priority || 'normal',
     entry_date: parsed.entry_date || parsed.due_date || (parsed.kind === 'note' ? to_local_date_string(now, timezone) : null),
+    end_date: parsed.end_date || null,
     start_time: parsed.start_time || parsed.due_start_time || parsed.due_time || parsed.due_time_label || null,
     end_time: parsed.end_time || null,
     duration_minutes: parsed.duration_minutes ?? parsed.due_duration_minutes ?? null,
@@ -425,6 +429,7 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
       kind: entry_input.kind,
       entry_type: entry_input.entry_type,
       entry_date: entry_input.entry_date,
+      end_date: entry_input.end_date,
       start_time: entry_input.start_time,
       end_time: entry_input.end_time,
       duration_minutes: entry_input.duration_minutes,
@@ -445,6 +450,7 @@ async function create_journal_entry_from_parsed(db, user_id, parsed, { timezone,
         kind: entry.kind,
         entry_type: entry.entry_type,
         entry_date: entry.entry_date,
+        end_date: entry.end_date,
         start_time: entry.start_time,
       },
     });
@@ -1522,7 +1528,27 @@ export async function handle_incoming_message({ db, env = {}, message, now = new
       details: { route: 'journal' },
     });
     const time_abstractions = await list_time_abstractions(db, user_id, { include_disabled: false });
-    const parsed = parse_journal_input(text, { timezone, now, time_abstractions });
+    let parsed;
+    try {
+      parsed = parse_journal_input(text, { timezone, now, time_abstractions });
+    } catch (error) {
+      await log_service_event(logger, {
+        level: 'warn',
+        source: 'telegram',
+        operation: 'telegram.parser.error',
+        message: 'Journal input could not be parsed.',
+        user_id,
+        details: {
+          message_text: text,
+          error: error?.message || String(error),
+        },
+      });
+      outgoing = { text: error?.message || 'I could not parse that Journal entry.' };
+    }
+    if (!parsed) {
+      await mark_processed_message(db, message);
+      return outgoing;
+    }
     await log_service_event(logger, {
       source: 'telegram',
       operation: 'telegram.parser.result',

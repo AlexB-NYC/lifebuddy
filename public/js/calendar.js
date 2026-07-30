@@ -18,6 +18,7 @@ const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
 const DAY_TIMELINE_PREVIEW_START_MINUTE = 6 * 60;
 const DAY_TIMELINE_PREVIEW_END_MINUTE = 18 * 60;
 const DATE_ONLY_TODO_PLACEMENT_TIME = '18:00';
+const MULTI_DAY_EVENT_PLACEMENT_TIME = '08:00';
 const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
 const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
 export const CALENDAR_ZOOM_STOPS = Object.freeze({ week: 0, month: 35, three_month: 65, year: 100 });
@@ -89,6 +90,9 @@ function replace_leading_date(value, target_date) {
 
 export function calendar_journal_move_updates(entry = {}, target_date) {
   const updates = { entry_date: target_date };
+  if (entry.end_date && entry.end_date === entry.entry_date) {
+    updates.end_date = target_date;
+  }
   ['start_at', 'end_at'].forEach((field) => {
     if (Object.prototype.hasOwnProperty.call(entry, field)) {
       updates[field] = replace_leading_date(entry[field], target_date);
@@ -509,11 +513,36 @@ function journal_snippet(entry) {
   return with_time_prefix(journal_display_time(entry), entry.title || (entry.kind === 'note' ? 'Note' : 'Journal entry'));
 }
 
+function is_strict_date_only(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+}
+
+function is_multi_day_journal_event(entry = {}) {
+  return entry.kind !== 'note'
+    && (entry.entry_type || 'event') === 'event'
+    && is_strict_date_only(entry.entry_date)
+    && is_strict_date_only(entry.end_date)
+    && entry.end_date > entry.entry_date;
+}
+
+function journal_calendar_anchor_time(entry = {}) {
+  return normalize_calendar_time(entry.calendar_anchor_time)
+    || (is_multi_day_journal_event(entry) ? MULTI_DAY_EVENT_PLACEMENT_TIME : null);
+}
+
 function journal_display_time(entry = {}) {
+  if (journal_calendar_anchor_time(entry)) return null;
   return entry.time_abstraction_name || calendar_item_time(entry);
 }
 
 function journal_card_display_time(entry = {}) {
+  if (journal_calendar_anchor_time(entry)) return null;
   if (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time)) return null;
   return calendar_item_time(entry);
 }
@@ -528,6 +557,8 @@ function is_date_only_todo(entry = {}) {
 }
 
 function journal_card_placement_time(entry = {}) {
+  const calendar_anchor_time = journal_calendar_anchor_time(entry);
+  if (calendar_anchor_time) return calendar_anchor_time;
   if (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time)) {
     return calendar_time_abstraction_start_time(entry.time_abstraction_name || entry.start_time)
       || normalize_calendar_time(entry.start_time);
@@ -795,18 +826,26 @@ export function calendar_card_snippets(day = {}) {
     const display_time = journal_card_display_time(entry);
     const placement_time = journal_card_placement_time(entry);
     const is_note = entry.kind === 'note';
-    const hide_semantic_time = display_time === null && (entry.time_abstraction_name || calendar_time_abstraction_start_time(entry.start_time));
+    const is_calendar_anchored = Boolean(journal_calendar_anchor_time(entry));
+    const hide_semantic_time = display_time === null && (
+      entry.time_abstraction_name
+      || calendar_time_abstraction_start_time(entry.start_time)
+      || is_calendar_anchored
+    );
+    const can_drag = !is_note && !is_calendar_anchored;
     return calendar_card_snippet({
       type: is_note ? 'note' : calendar_activity_type(entry, 'journal'),
-      item: hide_semantic_time ? { ...entry, start_time: null } : entry,
+      item: hide_semantic_time
+        ? { ...entry, start_time: null, end_time: null, start_at: null, end_at: null }
+        : entry,
       label: entry.title || (is_note ? 'Note' : 'Journal entry'),
       completed: entry.entry_type === 'todo' && entry.status === 'done',
       order: entries.length + work_shifts.length + workouts.length + index,
       display_time,
       sort_time: placement_time,
-      drag_type: is_note ? null : 'journal',
-      drag_id: is_note ? null : entry.id,
-      drag_source_date: is_note ? null : (entry.calendar_date || entry.entry_date || day.date),
+      drag_type: can_drag ? 'journal' : null,
+      drag_id: can_drag ? entry.id : null,
+      drag_source_date: can_drag ? (entry.calendar_date || entry.entry_date || day.date) : null,
     });
   });
   const type_order = { activity: 0, work: 1, workout: 2, journal: 3, note: 4, transport: 5, lodging: 6 };

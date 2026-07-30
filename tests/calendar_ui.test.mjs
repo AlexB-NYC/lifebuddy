@@ -1263,6 +1263,23 @@ test('calendar_journal_move_updates keeps date-only entries date-only', () => {
   });
 });
 
+test('calendar_journal_move_updates moves explicit same-day end dates with their start date', () => {
+  const entry = {
+    id: 'same-day-event',
+    entry_date: '2026-06-10',
+    end_date: '2026-06-10',
+  };
+
+  assert.deepEqual(calendar_journal_move_updates(entry, '2026-06-08'), {
+    entry_date: '2026-06-08',
+    end_date: '2026-06-08',
+  });
+  assert.deepEqual(calendar_journal_move_updates(entry, '2026-06-12'), {
+    entry_date: '2026-06-12',
+    end_date: '2026-06-12',
+  });
+});
+
 test('calendar item time ranges expose stacked start and end times for range items', () => {
   assert.deepEqual(calendar_item_time_range({
     kind: 'work',
@@ -1500,6 +1517,76 @@ test('calendar card snippets keep date-only event fallback separate from To-Dos'
   assert.equal(snippets[0].display_time, null);
   assert.equal(snippets[0].sort_time, '06:00');
   assert.equal(snippets[0].start_minute, 6 * 60);
+});
+
+test('calendar card snippets place multi-day events at a display-only 08:00 anchor', () => {
+  const day = {
+    date: '2026-08-09',
+    journal_entries: [
+      {
+        id: 'early',
+        title: 'Early event',
+        entry_type: 'event',
+        entry_date: '2026-08-09',
+        start_time: '07:30',
+      },
+      {
+        id: 'trip',
+        title: 'Packrafting trip',
+        kind: 'entry',
+        entry_type: 'event',
+        entry_date: '2026-08-08',
+        end_date: '2026-08-10',
+        calendar_date: '2026-08-09',
+      },
+      {
+        id: 'late',
+        title: 'Late event',
+        entry_type: 'event',
+        entry_date: '2026-08-09',
+        start_time: '08:30',
+      },
+    ],
+  };
+
+  const snippets = calendar_card_snippets(day);
+  assert.deepEqual(snippets.map((snippet) => snippet.label), ['Early event', 'Packrafting trip', 'Late event']);
+  const trip = snippets.find((snippet) => snippet.label === 'Packrafting trip');
+  assert.equal(trip.text, 'Packrafting trip');
+  assert.equal(trip.display_time, null);
+  assert.equal(trip.sort_time, '08:00');
+  assert.equal(trip.start_minute, 8 * 60);
+  assert.equal(trip.drag_type, null);
+  assert.equal(trip.drag_id, null);
+  assert.equal(trip.drag_source_date, null);
+
+  const detail = whats_going_on_items(day).find((item) => item.id === 'trip');
+  assert.equal(detail.time, '08:00');
+  assert.equal(detail.label, 'Packrafting trip');
+});
+
+test('calendar card snippets honor a backend display-only calendar anchor', () => {
+  const [snippet] = calendar_card_snippets({
+    date: '2026-08-09',
+    journal_entries: [
+      {
+        id: 'projected-trip',
+        title: 'Packrafting trip',
+        entry_type: 'event',
+        entry_date: '2026-08-08',
+        calendar_date: '2026-08-09',
+        calendar_anchor_time: '08:00',
+      },
+    ],
+  });
+
+  assert.equal(snippet.text, 'Packrafting trip');
+  assert.equal(snippet.display_time, null);
+  assert.equal(snippet.sort_time, '08:00');
+  assert.equal(snippet.start_minute, 8 * 60);
+  assert.equal(snippet.drag_type, null);
+  assert.equal(snippet.drag_id, null);
+  assert.equal(snippet.drag_source_date, null);
 });
 
 test('calendar card snippets place date-only To-Dos below morning work shifts', () => {

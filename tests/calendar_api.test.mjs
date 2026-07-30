@@ -6,6 +6,12 @@ import { onRequestGet } from '../functions/api/calendar/index.js';
 import { onRequestGet as getDay, onRequestPatch as patchDay } from '../functions/api/calendar/day.js';
 import { onRequestPost as createEntry } from '../functions/api/calendar/entries.js';
 import {
+  onRequestGet as listJournalEntriesApi,
+  onRequestPost as createJournalEntryApi,
+} from '../functions/api/journal/index.js';
+import { onRequestPatch as updateJournalEntryApi } from '../functions/api/journal/[id].js';
+import { onRequestPost as parseJournalEntryApi } from '../functions/api/journal/parse.js';
+import {
   create_reconciliation_entry,
   create_finance_account,
   create_recurring_template,
@@ -40,6 +46,119 @@ test('seed cleanup migration deletes only known seed calendar rows', async () =>
   assert.match(sql, /DELETE FROM calendar_entries\s+WHERE id LIKE 'seed-cal-entry-%'/i);
   assert.match(sql, /DELETE FROM calendar_days\s+WHERE id LIKE 'seed-cal-day-%'/i);
   assert.doesNotMatch(sql, /DROP TABLE/i);
+});
+
+test('multi-day Journal migration adds the inclusive end date and range index', async () => {
+  const sql = await readFile(new URL('../migrations/0032_multi_day_journal_events.sql', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../docs/database_schema.sql', import.meta.url), 'utf8');
+
+  assert.match(sql, /ALTER TABLE journal_entries\s+ADD COLUMN end_date TEXT/i);
+  assert.match(sql, /idx_journal_user_end_date/i);
+  assert.match(sql, /WHERE end_date IS NOT NULL/i);
+  assert.match(schema, /CREATE TABLE journal_entries[^\n]*end_date TEXT/i);
+  assert.match(schema, /CREATE INDEX idx_journal_user_end_date/i);
+});
+
+test('Journal APIs create update clear and reject invalid multi-day ranges', async () => {
+  const db = new FakeD1();
+  const create_response = await createJournalEntryApi({
+    request: json_request('/api/journal', {
+      title: 'Packrafting trip',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-08-08',
+      end_date: '2026-08-10',
+    }),
+    env: env(db),
+  });
+  const created = (await create_response.json()).data;
+  assert.equal(create_response.status, 201);
+  assert.equal(created.end_date, '2026-08-10');
+
+  const interior_list_response = await listJournalEntriesApi({
+    request: new Request('https://example.com/api/journal?entry_date=2026-08-09'),
+    env: env(db),
+  });
+  assert.equal(interior_list_response.status, 200);
+  assert.deepEqual(
+    (await interior_list_response.json()).data.map((entry) => entry.id),
+    [created.id],
+  );
+
+  const update_response = await updateJournalEntryApi({
+    request: json_request(`/api/journal/${created.id}`, { end_date: '2026-08-11' }, 'PATCH'),
+    params: { id: created.id },
+    env: env(db),
+  });
+  assert.equal(update_response.status, 200);
+  assert.equal((await update_response.json()).data.end_date, '2026-08-11');
+
+  const clear_response = await updateJournalEntryApi({
+    request: json_request(`/api/journal/${created.id}`, { end_date: '' }, 'PATCH'),
+    params: { id: created.id },
+    env: env(db),
+  });
+  assert.equal(clear_response.status, 200);
+  assert.equal((await clear_response.json()).data.end_date, null);
+
+  for (const [payload, error_pattern] of [
+    [{
+      title: 'Missing start',
+      kind: 'entry',
+      entry_type: 'event',
+      end_date: '2026-08-10',
+    }, /A start date is required when an end date is provided/],
+    [{
+      title: 'Reversed',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-08-10',
+      end_date: '2026-08-08',
+    }, /End date must be on or after start date/],
+    [{
+      title: 'Timed range',
+      kind: 'entry',
+      entry_type: 'event',
+      entry_date: '2026-08-08',
+      end_date: '2026-08-10',
+      start_time: '09:00',
+    }, /Multi-day events cannot have a time or duration/],
+    [{
+      title: 'Todo range',
+      kind: 'entry',
+      entry_type: 'todo',
+      entry_date: '2026-08-08',
+      end_date: '2026-08-10',
+    }, /Only events can have an end date/],
+  ]) {
+    const response = await createJournalEntryApi({
+      request: json_request('/api/journal', payload),
+      env: env(new FakeD1()),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 400);
+    assert.match(body.error, error_pattern);
+  }
+});
+
+test('Journal parse and create endpoints return range parser errors as 400 responses', async () => {
+  const invalid_text = 'Trip from Aug 10, 2026 to Aug 8, 2026';
+  const parse_response = await parseJournalEntryApi({
+    request: json_request('/api/journal/parse', {
+      text: invalid_text,
+      now: '2026-07-30T19:14:00.000Z',
+    }),
+    env: env(new FakeD1()),
+  });
+  assert.equal(parse_response.status, 400);
+  assert.match((await parse_response.json()).error, /End date must be on or after start date/);
+
+  const create_response = await createJournalEntryApi({
+    request: json_request('/api/journal', { text: invalid_text }),
+    env: env(new FakeD1()),
+  });
+  assert.equal(create_response.status, 400);
+  assert.match((await create_response.json()).error, /End date must be on or after start date/);
 });
 
 test('calendar API validates start and end dates', async () => {
@@ -120,6 +239,67 @@ test('calendar API returns calendar days, entries, and Journal entries together'
   assert.equal(body.data.days[0].location, 'Auckland');
   assert.equal(body.data.days[0].entries[0].title, 'City Kickboxing training');
   assert.equal(body.data.days[0].journal_entries[0].title, 'Bring wraps');
+});
+
+test('calendar range and day detail include every day of a multi-day Journal event', async () => {
+  const db = new FakeD1();
+  await create_journal_entry(db, {
+    id: 'packrafting-trip',
+    user_id: 'test-user',
+    kind: 'entry',
+    entry_type: 'event',
+    title: 'Packrafting trip',
+    body: null,
+    status: 'open',
+    priority: 'normal',
+    entry_date: '2026-08-08',
+    end_date: '2026-08-10',
+    start_time: null,
+    end_time: null,
+    duration_minutes: null,
+    timezone: 'America/Anchorage',
+    source: 'api',
+    raw_input: null,
+    source_timezone: null,
+    start_at: null,
+    end_at: null,
+    time_abstraction_id: null,
+    time_abstraction_name: null,
+    created_at: '2026-08-01T00:00:00.000Z',
+    updated_at: '2026-08-01T00:00:00.000Z',
+    completed_at: null,
+  });
+
+  const response = await onRequestGet({
+    request: calendar_request('/api/calendar?start=2026-08-08&end=2026-08-10'),
+    env: env(db),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.data.days.map((day) => day.date), [
+    '2026-08-08',
+    '2026-08-09',
+    '2026-08-10',
+  ]);
+  assert.deepEqual(body.data.days.map((day) => [
+    day.journal_entries[0].id,
+    day.journal_entries[0].calendar_date,
+    day.journal_entries[0].calendar_anchor_time,
+  ]), [
+    ['packrafting-trip', '2026-08-08', '08:00'],
+    ['packrafting-trip', '2026-08-09', '08:00'],
+    ['packrafting-trip', '2026-08-10', '08:00'],
+  ]);
+
+  const detail_response = await getDay({
+    request: calendar_request('/api/calendar/day?date=2026-08-09'),
+    env: env(db),
+  });
+  const detail = await detail_response.json();
+  assert.equal(detail_response.status, 200);
+  assert.equal(detail.data.journal_entries[0].id, 'packrafting-trip');
+  assert.equal(detail.data.journal_entries[0].calendar_anchor_time, '08:00');
 });
 
 test('calendar API returns daily finance debit and credit totals for the default account', async () => {

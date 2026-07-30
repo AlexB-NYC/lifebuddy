@@ -68,6 +68,7 @@ function journal_entry_from_binds(values) {
     completed_at: values[21],
     migrated_from_todo_id: values[22],
     entry_type: values[23] || (values[22] ? 'todo' : 'event'),
+    end_date: values[24] ?? null,
   };
 }
 
@@ -1499,6 +1500,7 @@ class FakeStatement {
         completed_at: this.values[19],
         migrated_from_todo_id: this.values[20],
         entry_type: this.values[21] || current.entry_type || 'event',
+        end_date: this.values[22] ?? null,
       });
       return { success: true };
     }
@@ -2233,7 +2235,11 @@ class FakeStatement {
         const [user_id, start_date, end_date] = this.values;
         let rows = [...this.db.journal_entries.values()]
           .filter((entry) => entry.user_id === user_id && entry.status !== 'cancelled')
-          .filter((entry) => entry.entry_date && entry.entry_date >= start_date && entry.entry_date <= end_date);
+          .filter((entry) => (
+            entry.entry_date
+            && entry.entry_date <= end_date
+            && (entry.end_date || entry.entry_date) >= start_date
+          ));
         if (normalized.includes("kind != 'note'")) rows = rows.filter((entry) => entry.kind !== 'note');
         return { results: sort_journal_entries(rows) };
       }
@@ -2256,7 +2262,15 @@ class FakeStatement {
         const entry_type = this.values[index++];
         entries = entries.filter((entry) => (entry.entry_type || 'event') === entry_type);
       }
-      if (normalized.includes('entry_date = ?')) {
+      if (normalized.includes('coalesce(end_date, entry_date) >= ?')) {
+        const end_date = this.values[index++];
+        const start_date = this.values[index++];
+        entries = entries.filter((entry) => (
+          entry.entry_date
+          && entry.entry_date <= end_date
+          && (entry.end_date || entry.entry_date) >= start_date
+        ));
+      } else if (normalized.includes('entry_date = ?')) {
         const entry_date = this.values[index++];
         entries = entries.filter((entry) => entry.entry_date === entry_date);
       }
