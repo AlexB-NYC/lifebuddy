@@ -13,6 +13,19 @@ test('strips common Journal entry prefixes', () => {
   assert.equal(parse_journal_input('add entry clean the truck', options).title, 'clean the truck');
 });
 
+test('locks To-Do intent after the first indicator', () => {
+  const parsed = parse_journal_input('Need to schedule Fozzie for Rabies tincture in one month', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-08-01T20:00:00.000Z'),
+  });
+
+  assert.equal(parsed.kind, 'entry');
+  assert.equal(parsed.entry_type, 'todo');
+  assert.equal(parsed.title, 'schedule Fozzie for Rabies tincture');
+  assert.equal(parsed.due_date, '2026-09-01');
+  assert.deepEqual(parsed.tags, []);
+});
+
 test('classifies To-Do intent phrases separately from regular events', () => {
   const todo_inputs = [
     'Need to submit taxes by Friday at 5pm',
@@ -113,10 +126,12 @@ test('parses deterministic relative calendar and elapsed To-Do offsets', () => {
     ['Need to do something 10 days from now.', 'do something', '2026-07-23', null, []],
     ['Need to do something in one day', 'do something', '2026-07-14', null, []],
     ['Need to do something in 2 weeks', 'do something', '2026-07-27', null, []],
+    ['Need to do something in one month', 'do something', '2026-08-13', null, []],
+    ['Need to do something a month from now', 'do something', '2026-08-13', null, []],
     ['Need to do something day after tomorrow', 'do something', '2026-07-15', null, []],
     ['Need to do something the day after tomorrow for errands', 'do something', '2026-07-15', null, ['errands']],
     ['Need to do something in 10 days at 3pm', 'do something', '2026-07-23', '15:00', []],
-    ['Need to do something for GOAT in 10 days', 'do something', '2026-07-23', null, ['GOAT']],
+    ['Need to do something for GOAT in 10 days', 'do something for GOAT', '2026-07-23', null, []],
     ['Need to do something in 10 days for GOAT', 'do something', '2026-07-23', null, ['GOAT']],
   ];
 
@@ -135,7 +150,7 @@ test('parses deterministic relative calendar and elapsed To-Do offsets', () => {
     ['Need to do something in 3 hours', '2026-07-14', '02:30', '2026-07-14T09:30:00.000Z', []],
     ['Need to do something in 45 minutes', '2026-07-14', '00:15', '2026-07-14T07:15:00.000Z', []],
     ['Need to do something in 1 hour 30 minutes', '2026-07-14', '01:00', '2026-07-14T08:00:00.000Z', []],
-    ['Need to do something for GOAT in 3 hours', '2026-07-14', '02:30', '2026-07-14T09:30:00.000Z', ['GOAT']],
+    ['Need to do something in 3 hours for GOAT', '2026-07-14', '02:30', '2026-07-14T09:30:00.000Z', ['GOAT']],
   ];
 
   for (const [input, date, time, utc, tags] of elapsed_cases) {
@@ -150,6 +165,16 @@ test('parses deterministic relative calendar and elapsed To-Do offsets', () => {
     assert.deepEqual(parsed.tags, tags, input);
     assert.doesNotMatch(parsed.parser_warnings.join(' '), /No date supplied/i, input);
   }
+});
+
+test('clamps relative calendar months at the end of shorter months', () => {
+  const parsed = parse_journal_input('Need to renew registration one month from now', {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-01-31T20:00:00.000Z'),
+  });
+
+  assert.equal(parsed.title, 'renew registration');
+  assert.equal(parsed.due_date, '2026-02-28');
 });
 
 test('handles relative offset DST and meridiem boundaries', () => {
@@ -784,7 +809,7 @@ test('compact AM/PM markers work with timezone suffixes and tags', () => {
   assert.deepEqual(pm.tags, ['GOAT']);
 });
 
-test('splits trailing tag before timezone-qualified due phrase', () => {
+test('keeps pre-time for phrases in the entry title', () => {
   const cases = [
     'Call with Adam and Jay for GOAT at 7am AZ time',
     'Call with Adam and Jay\u200B for GOAT at 7am AZ time',
@@ -795,12 +820,12 @@ test('splits trailing tag before timezone-qualified due phrase', () => {
     const parsed = parse_journal_input(input, alaska_options);
     assert.equal(parsed.kind, 'entry', input);
     assert.equal(parsed.entry_type, 'event', input);
-    assert.equal(parsed.title, 'Call with Adam and Jay', input);
+    assert.equal(parsed.title, 'Call with Adam and Jay for GOAT', input);
     assert.equal(parsed.due_time, '06:00', input);
     assert.equal(parsed.source_timezone, 'America/Phoenix', input);
     assert.equal(parsed.needs_meridiem, false, input);
     assert.equal(parsed.needs_timezone, false, input);
-    assert.deepEqual(parsed.tags, ['GOAT'], input);
+    assert.deepEqual(parsed.tags, [], input);
   }
 
   const tag_after_time = parse_journal_input('Call with Adam and Jay at 7am AZ time for GOAT', alaska_options);
@@ -816,11 +841,11 @@ test('preserves explicit time when tonight follows AM/PM due phrases', () => {
     now: new Date('2026-06-18T18:00:00.000Z'),
   };
   const tagged = parse_journal_input('Need to Generate List of Existing S3 Buckets for GOAT by 9pm tonight', tonight_options);
-  assert.equal(tagged.title, 'Generate List of Existing S3 Buckets');
+  assert.equal(tagged.title, 'Generate List of Existing S3 Buckets for GOAT');
   assert.equal(tagged.due_date, '2026-06-18');
   assert.equal(tagged.due_time, '21:00');
   assert.equal(tagged.needs_meridiem, false);
-  assert.deepEqual(tagged.tags, ['GOAT']);
+  assert.deepEqual(tagged.tags, []);
 
   const cases = [
     ['Finish report by 9 pm tonight', '21:00', '2026-06-18'],
