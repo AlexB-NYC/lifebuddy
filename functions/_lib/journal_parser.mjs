@@ -115,7 +115,8 @@ const EXPLICIT_TIME_PATTERN = new RegExp([
   '\\b(0?[1-9]|1[0-2]):([0-5]\\d)\\b',
   `\\b(@|(?:due|do)\\s+at|at|by)\\s*(0?[1-9]|1[0-2])(?!\\s*(?::|${MERIDIEM_MARKER_PATTERN}))(?=\\s|[,.!?]|$)`,
 ].join('|'), 'gi');
-const RELATIVE_QUANTITY_PATTERN = '(?:\\d+(?:\\.\\d+)?|an?|[a-z]+(?:[-\\s]+[a-z]+)*)';
+const RELATIVE_NUMBER_WORD_PATTERN = `(?:${[...NUMBER_WORDS.keys(), 'half'].sort((left, right) => right.length - left.length).join('|')})`;
+const RELATIVE_QUANTITY_PATTERN = `(?:\\d+(?:\\.\\d+)?|an?|${RELATIVE_NUMBER_WORD_PATTERN}(?:[-\\s]+${RELATIVE_NUMBER_WORD_PATTERN})*)`;
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -130,14 +131,9 @@ function clean_spaces(value) {
 }
 
 function strip_prefix(input) {
-  let next = clean_spaces(input);
-  for (let index = 0; index < 5; index += 1) {
-    const before = next;
-    for (const pattern of PREFIX_PATTERNS) next = next.replace(pattern, '');
-    next = clean_spaces(next);
-    if (next === before) break;
-  }
-  return next;
+  const text = clean_spaces(input);
+  const pattern = PREFIX_PATTERNS.find((candidate) => candidate.test(text));
+  return pattern ? clean_spaces(text.replace(pattern, '')) : text;
 }
 
 function has_action_prefix(input) {
@@ -293,64 +289,32 @@ function cleanup_tag_fragment(input) {
     .trim();
 }
 
-function split_trailing_due_phrase_from_tag(input) {
-  const text = clean_spaces(input);
-  if (!text) return { tag_text: text, due_phrase: '' };
-
-  const meridiem_time = `(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\\d)?\\s*${MERIDIEM_MARKER_PATTERN})`;
-  const relative_date = '(?:today|tonight|tomorrow|tmrw|tmr|tmw)';
-  const relative_offset = `(?:(?:the\\s+)?day\\s+after\\s+tomorrow|in\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)(?:\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:minutes?|mins?|min|m))?|${RELATIVE_QUANTITY_PATTERN}\\s+(?:days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)(?:\\s+${RELATIVE_QUANTITY_PATTERN}\\s+(?:minutes?|mins?|min|m))?\\s+from\\s+now)`;
-  const time_due_pattern = new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time})`, 'gi');
-  let time_due_match = null;
-  for (const match of text.matchAll(time_due_pattern)) time_due_match = match;
-  if (time_due_match) {
-    const due_start_index = time_due_match.index + time_due_match[0].indexOf(time_due_match[1]);
-    const due_time_end_index = due_start_index + time_due_match[1].length;
-    const timezone_suffix = find_time_zone_suffix(text, due_time_end_index, {});
-    const due_end_index = timezone_suffix ? timezone_suffix.end_index : due_time_end_index;
-    if (!text.slice(due_end_index).trim()) {
-      const tag_text = clean_spaces(text.slice(0, time_due_match.index));
-      if (tag_text) {
-        return {
-          tag_text,
-          due_phrase: clean_spaces(text.slice(due_start_index, due_end_index)),
-        };
-      }
-    }
-  }
-
-  const patterns = [
-    new RegExp(`\\s+((?:by|at|(?:due|do)\\s+at)\\s+${meridiem_time}(?:\\s+${relative_date})?)\\s*$`, 'i'),
-    new RegExp(`\\s+((?:by|on)\\s+${relative_date})\\s*$`, 'i'),
-    new RegExp(`\\s+(${relative_offset})\\s*$`, 'i'),
-  ];
-
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (!match) continue;
-    const tag_text = clean_spaces(text.slice(0, match.index));
-    if (!tag_text) continue;
-    return {
-      tag_text,
-      due_phrase: clean_spaces(match[1]),
-    };
-  }
-
-  return { tag_text: text, due_phrase: '' };
+function has_temporal_component(input, options = {}) {
+  const timezone = options.timezone || 'America/Los_Angeles';
+  const now = options.now || new Date();
+  return !!(
+    extract_date_range(input, { timezone, now })
+    || extract_time_range(input)
+    || parse_duration_minutes(input)
+    || extract_duration(input).duration_minutes
+    || extract_time_candidates(input, timezone, options).length
+    || detect_relative_date(input, { timezone, now }).due_date
+    || detect_time_abstraction(input, options.time_abstractions || BUILTIN_TIME_ABSTRACTIONS)
+  );
 }
 
-function extract_for_tag(input) {
+function extract_for_tag(input, options = {}) {
   const matches = [...input.matchAll(/\bfor\b/gi)];
   if (!matches.length) return { text: input, tags: [] };
 
   const match = matches[matches.length - 1];
   const raw_tag = input.slice(match.index + match[0].length);
   if (!raw_tag.trim()) return { text: input, tags: [] };
+  if (has_temporal_component(raw_tag, options)) return { text: input, tags: [] };
 
-  const split_tag = split_trailing_due_phrase_from_tag(raw_tag);
-  const tag_names = parse_tag_names(cleanup_tag_fragment(split_tag.tag_text), { strip_trailing_project: true });
+  const tag_names = parse_tag_names(cleanup_tag_fragment(raw_tag), { strip_trailing_project: true });
   return {
-    text: clean_spaces([input.slice(0, match.index), split_tag.due_phrase].filter(Boolean).join(' ')),
+    text: clean_spaces(input.slice(0, match.index)),
     tags: tag_names,
   };
 }
@@ -366,6 +330,15 @@ function is_valid_date_parts(year, month, day) {
 
 function date_string_from_parts(year, month, day) {
   return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+function add_months_to_date_string(date_string, month_count) {
+  const [year, month, day] = date_string.split('-').map(Number);
+  const target_month_index = (year * 12) + (month - 1) + month_count;
+  const target_year = Math.floor(target_month_index / 12);
+  const target_month = (target_month_index % 12) + 1;
+  const last_day = new Date(Date.UTC(target_year, target_month, 0, 12, 0, 0)).getUTCDate();
+  return date_string_from_parts(target_year, target_month, Math.min(day, last_day));
 }
 
 function local_year(options) {
@@ -625,18 +598,21 @@ function detect_relative_offset(input, options) {
   const timezone = options.timezone || 'America/Los_Angeles';
   const now = options.now || new Date();
   const today = to_local_date_string(now, timezone);
-  const unit_pattern = '(days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)';
+  const unit_pattern = '(months?|days?|weeks?|hours?|hrs?|minutes?|mins?|min|m)';
   const in_pattern = new RegExp(`\\bin\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+${unit_pattern}(?:\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+(minutes?|mins?|min|m))?\\b`, 'i');
   const from_now_pattern = new RegExp(`\\b(${RELATIVE_QUANTITY_PATTERN})\\s+${unit_pattern}(?:\\s+(${RELATIVE_QUANTITY_PATTERN})\\s+(minutes?|mins?|min|m))?\\s+from\\s+now\\b`, 'i');
   const match = input.match(in_pattern) || input.match(from_now_pattern);
   if (!match) return null;
 
-  const quantity = parse_positive_quantity(match[1], { integer: /^(?:days?|weeks?)$/i.test(match[2]) });
+  const quantity = parse_positive_quantity(match[1], { integer: /^(?:months?|days?|weeks?)$/i.test(match[2]) });
   if (quantity == null) return null;
   const unit = match[2].toLowerCase();
   const extra_minutes = match[3] ? parse_positive_quantity(match[3], { integer: false }) : 0;
   if (match[3] && extra_minutes == null) return null;
 
+  if (/^months?$/.test(unit)) {
+    return { kind: 'calendar', due_date: add_months_to_date_string(today, quantity), fragment: match[0] };
+  }
   if (/^weeks?$/.test(unit)) {
     return { kind: 'calendar', due_date: add_days_to_date_string(today, quantity * 7), fragment: match[0] };
   }
@@ -1147,7 +1123,6 @@ function clean_title(input, date_info, time_candidates, due_time_label_fragment,
   if (due_time_label_fragment) title = remove_date_fragment(title, due_time_label_fragment);
   title = remove_date_fragment(title, date_info.fragment);
   title = cleanup_title(title);
-  title = strip_prefix(title);
   return cleanup_title(title);
 }
 
@@ -1164,15 +1139,15 @@ export function parse_journal_input(input, options = {}) {
   const action_prefix = has_action_prefix(original);
   const entry_type = classify_entry_type(original);
   const without_prefix = strip_prefix(original);
-  const date_range_info = extract_date_range(without_prefix, { timezone, now });
+  const tag_info = extract_for_tag(without_prefix, { ...options, timezone, now });
+  const date_range_info = extract_date_range(tag_info.text, { timezone, now });
   if (date_range_info && entry_type !== 'event') {
     throw new Error('Only events can have an end date.');
   }
-  const time_range_info = date_range_info ? null : extract_time_range(without_prefix);
+  const time_range_info = date_range_info ? null : extract_time_range(tag_info.text);
   const trailing_time_range_info = date_range_info ? extract_time_range(date_range_info.text) : null;
-  const duration_info = extract_duration(date_range_info?.text || time_range_info?.text || without_prefix);
-  const tag_info = extract_for_tag(duration_info.text);
-  const journal_text = tag_info.text;
+  const duration_info = extract_duration(date_range_info?.text || time_range_info?.text || tag_info.text);
+  const journal_text = duration_info.text;
   const parser_warnings = [];
 
   const trailing_time_candidates = date_range_info
