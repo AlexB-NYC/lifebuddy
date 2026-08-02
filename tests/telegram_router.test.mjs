@@ -84,9 +84,9 @@ test('journal route matrix keeps expected event todo and tag parsing', () => {
 
   const tag_before_time = parse_journal_input('Call with Adam and Jay for GOAT at 7am AZ time', journal_options);
   assert.equal(tag_before_time.entry_type, 'event');
-  assert.equal(tag_before_time.title, 'Call with Adam and Jay');
+  assert.equal(tag_before_time.title, 'Call with Adam and Jay for GOAT');
   assert.equal(tag_before_time.due_time, '06:00');
-  assert.deepEqual(tag_before_time.tags, ['GOAT']);
+  assert.deepEqual(tag_before_time.tags, []);
 
   const tag_after_time = parse_journal_input('Call with Adam and Jay at 7am AZ time for GOAT', journal_options);
   assert.equal(tag_after_time.entry_type, 'event');
@@ -106,4 +106,21 @@ test('journal route matrix keeps expected event todo and tag parsing', () => {
   assert.equal(semantic_time.title, 'respond to Datamoon email');
   assert.equal(semantic_time.time_abstraction_name, 'morning');
   assert.deepEqual(semantic_time.tags, ['GOAT']);
+});
+
+test('Telegram journal parsing preserves post-intent indicators and pre-date for phrases', () => {
+  const input = 'Need to schedule Fozzie for Rabies tincture in one month';
+  const telegram_options = {
+    timezone: 'America/Anchorage',
+    now: new Date('2026-08-01T20:00:00.000Z'),
+  };
+
+  const route = classify_telegram_route(input, telegram_options);
+  assert.equal(route.route, 'journal');
+
+  const parsed = parse_journal_input(input, telegram_options);
+  assert.equal(parsed.entry_type, 'todo');
+  assert.equal(parsed.title, 'schedule Fozzie for Rabies tincture');
+  assert.equal(parsed.due_date, '2026-09-01');
+  assert.deepEqual(parsed.tags, []);
 });
