@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+import {
+  apply_flash_card_flip_state,
+  create_knowledge_store,
+  KNOWLEDGE_LANGUAGES,
+  KNOWLEDGE_TOPICS,
+  render_knowledge_screen,
+} from '../public/js/knowledge.js';
+import {
+  advance_language_flash_card,
+  FLASH_CARD_SNOOZE_CHOICES,
+  load_language_flash_cards,
+  render_language_flash_card_deck,
+  snooze_current_language_flash_card,
+} from '../public/js/language_flash_cards.js';
+
+function deck_store(overrides = {}) {
+  return {
+    ...create_knowledge_store(),
+    initialized: true,
+    screen: 'deck',
+    language_id: 'spanish',
+    cards: [{
+      id: 1,
+      subject: 'spanish',
+      front: '¿Dónde está <script>alert(1)</script>?',
+      back: 'Where is it? <img src=x onerror=alert(1)>',
+      next_snooze_label: '1 day',
+    }],
+    ...overrides,
+  };
+}
+
+test('Knowledge navigation sits directly above Health with its own app view', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const knowledge_nav = html.indexOf('data-view-target="knowledge-view"');
+  const health_nav = html.indexOf('data-view-target="health-view"');
+
+  assert.ok(knowledge_nav > 0);
+  assert.ok(health_nav > knowledge_nav);
+  assert.match(html, /id="knowledge-view"[^>]*class="[^"]*app-view|class="[^"]*app-view[^"]*"[^>]*id="knowledge-view"/);
+  assert.match(html, /id="knowledge-view"[^>]*[\s\S]*?id="knowledge-content"/);
+});
+
+test('topic and language button pages are configuration driven', () => {
+  assert.deepEqual(KNOWLEDGE_TOPICS.map((topic) => topic.label), [
+    'Languages',
+    'Mathematics',
+    'Physics',
+    'Chemistry',
+  ]);
+  assert.deepEqual(KNOWLEDGE_LANGUAGES.map((language) => language.label), [
+    'Spanish',
+    'Japanese',
+    'Thai',
+  ]);
+
+  const topics = render_knowledge_screen(create_knowledge_store());
+  assert.equal((topics.match(/data-knowledge-action="select-topic"/g) || []).length, 4);
+  for (const topic of KNOWLEDGE_TOPICS) {
+    assert.match(topics, new RegExp(`data-topic-id="${topic.id}"`));
+  }
+
+  const store = create_knowledge_store();
+  store.screen = 'languages';
+  const languages = render_knowledge_screen(store);
+  assert.equal((languages.match(/data-knowledge-action="select-language"/g) || []).length, 3);
+});
+
+test('placeholder topics are destinations rather than disabled controls', () => {
+  const store = create_knowledge_store();
+  store.screen = 'placeholder';
+  store.topic_id = 'physics';
+  const html = render_knowledge_screen(store);
+
+  assert.match(html, /Physics is coming soon/);
+  assert.match(html, /data-knowledge-action="back"/);
+  assert.doesNotMatch(html, /disabled/);
+});
+
+test('flash-card rendering escapes database content and synchronizes flipped accessibility', () => {
+  const front_html = render_language_flash_card_deck(deck_store(), KNOWLEDGE_LANGUAGES[0]);
+  assert.match(front_html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(front_html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(front_html, /<script>|<img src=x/);
+  assert.match(front_html, /aria-hidden="false"/);
+  assert.match(front_html, /aria-hidden="true"\s+inert/);
+
+  const back_html = render_language_flash_card_deck(
+    deck_store({ is_flipped: true }),
+    KNOWLEDGE_LANGUAGES[0],
+  );
+  assert.match(back_html, /knowledge-flash-card is-flipped/);
+  assert.match(back_html, /aria-hidden="true"\s+inert/);
+  assert.match(back_html, /aria-hidden="false"/);
+});
+
+test('flipping updates the mounted card instead of replacing it', () => {
+  function element() {
+    const attributes = new Map();
+    const classes = new Set();
+    return {
+      attributes,
+      classes,
+      classList: {
+        toggle(name, enabled) {
+          if (enabled) classes.add(name);
+          else classes.delete(name);
+        },
+      },
+      setAttribute(name, value) { attributes.set(name, value); },
+      removeAttribute(name) { attributes.delete(name); },
+    };
+  }
+
+  const front = element();
+  const back = element();
+  const card = {
+    ...element(),
+    querySelector(selector) {
+      if (selector === '.knowledge-flash-card__front') return front;
+      if (selector === '.knowledge-flash-card__back') return back;
+      return null;
+    },
+  };
+  const root = { querySelector: (selector) => selector === '.knowledge-flash-card' ? card : null };
+  const store = deck_store();
+
+  store.is_flipped = true;
+  assert.equal(apply_flash_card_flip_state(store, root), true);
+  assert.equal(card.classes.has('is-flipped'), true);
+  assert.equal(front.attributes.get('aria-hidden'), 'true');
+  assert.equal(front.attributes.has('inert'), true);
+  assert.equal(back.attributes.get('aria-hidden'), 'false');
+  assert.equal(back.attributes.has('inert'), false);
+
+  store.is_flipped = false;
+  apply_flash_card_flip_state(store, root);
+  assert.equal(card.classes.has('is-flipped'), false);
+  assert.equal(front.attributes.has('inert'), false);
+  assert.equal(back.attributes.has('inert'), true);
+});
+
+test('the split snooze control exposes every direct duration and the progressive default', () => {
+  const html = render_language_flash_card_deck(deck_store(), KNOWLEDGE_LANGUAGES[0]);
+  assert.match(html, /Snooze 1 day/);
+  assert.match(html, /aria-haspopup="menu"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.deepEqual(FLASH_CARD_SNOOZE_CHOICES.map((option) => option.label), [
+    '1 day',
+    '1 week',
+    '1 month',
+    '90 days',
+    'Forever',
+  ]);
+  for (const option of FLASH_CARD_SNOOZE_CHOICES) {
+    assert.match(html, new RegExp(`data-snooze-option="${option.value}"`));
+  }
+});
+
+test('advancing cycles deterministically and resets card interaction state', () => {
+  const store = deck_store({
+    cards: [
+      { id: 1, front: 'one', back: 'uno' },
+      { id: 2, front: 'two', back: 'dos' },
+    ],
+    is_flipped: true,
+    snooze_menu_open: true,
+  });
+
+  assert.equal(advance_language_flash_card(store).id, 2);
+  assert.equal(store.is_flipped, false);
+  assert.equal(store.snooze_menu_open, false);
+  assert.equal(advance_language_flash_card(store).id, 1);
+});
+
+test('a stale language response cannot replace the newest deck', async () => {
+  const original_fetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = (path) => new Promise((resolve) => requests.push({ path, resolve }));
+
+  try {
+    const store = create_knowledge_store();
+    const spanish_request = load_language_flash_cards(store, 'spanish');
+    const japanese_request = load_language_flash_cards(store, 'japanese');
+    assert.equal(requests.length, 2);
+
+    requests[1].resolve({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { subject: 'japanese', cards: [{ id: 2, front: '二', back: 'two' }] },
+      }),
+    });
+    await japanese_request;
+
+    requests[0].resolve({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: { subject: 'spanish', cards: [{ id: 1, front: 'dos', back: 'two' }] },
+      }),
+    });
+    await spanish_request;
+
+    assert.equal(store.subject, 'japanese');
+    assert.deepEqual(store.cards.map((card) => card.id), [2]);
+    assert.equal(store.is_loading, false);
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
+});
+
+test('snoozing removes the current card and uses the selected API option', async () => {
+  const original_fetch = globalThis.fetch;
+  let request = null;
+  globalThis.fetch = async (path, options) => {
+    request = { path, options };
+    return {
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          card: { id: 1 },
+          applied_snooze: { option: '1_week', label: '1 week' },
+        },
+      }),
+    };
+  };
+
+  try {
+    const store = deck_store({
+      subject: 'spanish',
+      cards: [
+        { id: 1, front: 'uno', back: 'one' },
+        { id: 2, front: 'dos', back: 'two' },
+      ],
+      is_flipped: true,
+    });
+    await snooze_current_language_flash_card(store, '1_week');
+
+    assert.equal(request.path, '/api/knowledge/flash-cards/1/snooze');
+    assert.equal(JSON.parse(request.options.body).option, '1_week');
+    assert.deepEqual(store.cards.map((card) => card.id), [2]);
+    assert.equal(store.notice, 'Card snoozed for 1 week.');
+    assert.equal(store.is_flipped, false);
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
+});
+
+test('Knowledge CSS provides responsive grids, a physical flip, polish, and reduced motion', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+
+  assert.match(css, /\.knowledge-choice-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(/s);
+  assert.match(css, /\.knowledge-flash-card\s*\{[^}]*perspective:/s);
+  assert.match(css, /transform-style:\s*preserve-3d/);
+  assert.match(css, /\.knowledge-flash-card\.is-flipped \.knowledge-flash-card__inner\s*\{\s*transform:\s*rotateY\(180deg\)/);
+  assert.match(css, /backface-visibility:\s*hidden/);
+  assert.match(css, /\.knowledge-choice:active\s*\{[^}]*scale\(/s);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.knowledge-flash-card__inner/);
+});

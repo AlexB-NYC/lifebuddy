@@ -1,0 +1,153 @@
+const FLASH_CARD_COLUMNS = `
+  id,
+  user_id,
+  subject,
+  front,
+  back,
+  snooze_stage,
+  snoozed_until,
+  snoozed_forever
+`;
+
+export const FLASH_CARD_SNOOZE_OPTIONS = Object.freeze({
+  one_day: Object.freeze({ value: '1_day', label: '1 day', stage: 0 }),
+  one_week: Object.freeze({ value: '1_week', label: '1 week', stage: 1 }),
+  one_month: Object.freeze({ value: '1_month', label: '1 month', stage: 2 }),
+  ninety_days: Object.freeze({ value: '90_days', label: '90 days', stage: 3 }),
+  forever: Object.freeze({ value: 'forever', label: 'Forever', stage: null }),
+});
+
+export const FLASH_CARD_SNOOZE_SEQUENCE = Object.freeze([
+  FLASH_CARD_SNOOZE_OPTIONS.one_day,
+  FLASH_CARD_SNOOZE_OPTIONS.one_week,
+  FLASH_CARD_SNOOZE_OPTIONS.one_month,
+  FLASH_CARD_SNOOZE_OPTIONS.ninety_days,
+]);
+
+const EXPLICIT_SNOOZE_OPTIONS = new Map(
+  Object.values(FLASH_CARD_SNOOZE_OPTIONS).map((option) => [option.value, option]),
+);
+
+export function normalize_knowledge_subject(value) {
+  const subject = String(value || '').trim().toLowerCase();
+  if (!subject) throw new Error('Subject is required.');
+  if (subject.length > 80) throw new Error('Subject must be 80 characters or fewer.');
+  return subject;
+}
+
+export function normalize_flash_card_id(value) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Flash card ID must be a positive integer.');
+  return id;
+}
+
+export function normalize_snooze_stage(value) {
+  const stage = Number(value || 0);
+  if (!Number.isInteger(stage)) return 0;
+  return Math.max(0, Math.min(FLASH_CARD_SNOOZE_SEQUENCE.length - 1, stage));
+}
+
+export function next_flash_card_snooze(stage = 0) {
+  return FLASH_CARD_SNOOZE_SEQUENCE[normalize_snooze_stage(stage)];
+}
+
+export function normalize_flash_card_snooze_option(value = 'next', stage = 0) {
+  const normalized = String(value || 'next').trim().toLowerCase();
+  if (normalized === 'next') return next_flash_card_snooze(stage);
+  const option = EXPLICIT_SNOOZE_OPTIONS.get(normalized);
+  if (!option) throw new Error('Snooze option must be next, 1_day, 1_week, 1_month, 90_days, or forever.');
+  return option;
+}
+
+function add_utc_month(date) {
+  const result = new Date(date.getTime());
+  const original_day = result.getUTCDate();
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() + 1);
+  const last_day = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+  result.setUTCDate(Math.min(original_day, last_day));
+  return result;
+}
+
+export function calculate_flash_card_snoozed_until(option, now = new Date()) {
+  const current = now instanceof Date ? new Date(now.getTime()) : new Date(now);
+  if (!Number.isFinite(current.getTime())) throw new Error('Current time is invalid.');
+  if (option.value === 'forever') return null;
+  if (option.value === '1_month') return add_utc_month(current).toISOString();
+  const days = option.value === '1_day' ? 1 : option.value === '1_week' ? 7 : 90;
+  return new Date(current.getTime() + (days * 24 * 60 * 60 * 1000)).toISOString();
+}
+
+export function next_snooze_stage(current_stage, option) {
+  const stage = normalize_snooze_stage(current_stage);
+  if (option.value === 'forever') return stage;
+  return Math.max(stage, Math.min(FLASH_CARD_SNOOZE_SEQUENCE.length - 1, option.stage + 1));
+}
+
+export function map_knowledge_flash_card(row = null) {
+  if (!row) return null;
+  const snooze_stage = normalize_snooze_stage(row.snooze_stage);
+  const next_snooze = next_flash_card_snooze(snooze_stage);
+  return {
+    id: Number(row.id),
+    subject: row.subject,
+    front: row.front,
+    back: row.back,
+    snooze_stage,
+    snoozed_until: row.snoozed_until || null,
+    snoozed_forever: Number(row.snoozed_forever || 0) === 1,
+    next_snooze_option: next_snooze.value,
+    next_snooze_label: next_snooze.label,
+  };
+}
+
+export async function get_knowledge_flash_card(db, user_id, card_id) {
+  const id = normalize_flash_card_id(card_id);
+  const row = await db.prepare(`
+    SELECT ${FLASH_CARD_COLUMNS}
+    FROM knowledge_flash_cards
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, id).first();
+  if (!row) throw new Error('Flash card not found.');
+  return map_knowledge_flash_card(row);
+}
+
+export async function list_available_knowledge_flash_cards(db, user_id, subject, now = new Date()) {
+  const normalized_subject = normalize_knowledge_subject(subject);
+  const current = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(current.getTime())) throw new Error('Current time is invalid.');
+  const result = await db.prepare(`
+    SELECT ${FLASH_CARD_COLUMNS}
+    FROM knowledge_flash_cards
+    WHERE user_id = ?1
+      AND subject = ?2 COLLATE NOCASE
+      AND snoozed_forever = 0
+      AND (snoozed_until IS NULL OR snoozed_until <= ?3)
+    ORDER BY id ASC
+  `).bind(user_id, normalized_subject, current.toISOString()).all();
+  return (result.results || []).map(map_knowledge_flash_card);
+}
+
+export async function snooze_knowledge_flash_card(db, user_id, card_id, requested_option = 'next', now = new Date()) {
+  const card = await get_knowledge_flash_card(db, user_id, card_id);
+  const option = normalize_flash_card_snooze_option(requested_option, card.snooze_stage);
+  const snoozed_until = calculate_flash_card_snoozed_until(option, now);
+  const snooze_stage = next_snooze_stage(card.snooze_stage, option);
+  await db.prepare(`
+    UPDATE knowledge_flash_cards
+    SET snooze_stage = ?3,
+        snoozed_until = ?4,
+        snoozed_forever = ?5
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(
+    user_id,
+    card.id,
+    snooze_stage,
+    snoozed_until,
+    option.value === 'forever' ? 1 : 0,
+  ).run();
+  return {
+    card: await get_knowledge_flash_card(db, user_id, card.id),
+    applied_snooze: { option: option.value, label: option.label, snoozed_until },
+  };
+}
