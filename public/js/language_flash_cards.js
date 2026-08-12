@@ -1,0 +1,242 @@
+import { knowledge_api } from './api.js';
+
+export const FLASH_CARD_SNOOZE_CHOICES = Object.freeze([
+  Object.freeze({ value: '1_day', label: '1 day' }),
+  Object.freeze({ value: '1_week', label: '1 week' }),
+  Object.freeze({ value: '1_month', label: '1 month' }),
+  Object.freeze({ value: '90_days', label: '90 days' }),
+  Object.freeze({ value: 'forever', label: 'Forever' }),
+]);
+
+export function escape_knowledge_text(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function flash_card_text(value) {
+  return escape_knowledge_text(value).replaceAll('\n', '<br>');
+}
+
+export function current_language_flash_card(store) {
+  if (!store.cards?.length) return null;
+  const index = Math.max(0, Math.min(store.card_index || 0, store.cards.length - 1));
+  return store.cards[index] || null;
+}
+
+export function advance_language_flash_card(store) {
+  if (!store.cards?.length) return null;
+  store.card_index = ((store.card_index || 0) + 1) % store.cards.length;
+  store.is_flipped = false;
+  store.snooze_menu_open = false;
+  store.notice = '';
+  return current_language_flash_card(store);
+}
+
+export async function load_language_flash_cards(store, subject) {
+  const request_id = (store.load_request_id || 0) + 1;
+  store.load_request_id = request_id;
+  store.subject = subject;
+  store.is_loading = true;
+  store.load_error = '';
+  store.notice = '';
+  store.cards = [];
+  store.card_index = 0;
+  store.is_flipped = false;
+  store.snooze_menu_open = false;
+  try {
+    const result = await knowledge_api.flash_cards.list(subject);
+    if (request_id !== store.load_request_id) return store.cards;
+    store.cards = result.cards || [];
+    store.subject = result.subject || subject;
+  } catch (error) {
+    if (request_id !== store.load_request_id) return store.cards;
+    store.load_error = error.message || 'Unable to load flash cards.';
+  } finally {
+    if (request_id === store.load_request_id) store.is_loading = false;
+  }
+  return store.cards;
+}
+
+export async function snooze_current_language_flash_card(store, option = 'next') {
+  const card = current_language_flash_card(store);
+  if (!card || store.is_snoozing) return null;
+  const subject = store.subject;
+  const request_id = store.load_request_id || 0;
+  store.is_snoozing = true;
+  store.load_error = '';
+  store.snooze_menu_open = false;
+  try {
+    const result = await knowledge_api.flash_cards.snooze(card.id, option);
+    const label = result.applied_snooze?.label || 'later';
+    if (store.subject === subject && (store.load_request_id || 0) === request_id) {
+      const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
+      if (card_index !== -1) store.cards.splice(card_index, 1);
+      if (store.card_index >= store.cards.length) store.card_index = 0;
+      store.is_flipped = false;
+      store.notice = label === 'Forever' ? 'Card snoozed forever.' : `Card snoozed for ${label}.`;
+    }
+    return result;
+  } catch (error) {
+    if (store.subject === subject && (store.load_request_id || 0) === request_id) {
+      store.load_error = error.message || 'Unable to snooze this card.';
+    }
+    return null;
+  } finally {
+    store.is_snoozing = false;
+  }
+}
+
+export function render_language_selector(languages = []) {
+  return `
+    <div class="knowledge-choice-grid knowledge-choice-grid--languages" aria-label="Languages">
+      ${languages.map((language) => `
+        <button
+          class="knowledge-choice"
+          type="button"
+          data-knowledge-action="select-language"
+          data-language-id="${escape_knowledge_text(language.id)}"
+        >
+          <span class="knowledge-choice__accent" aria-hidden="true">${escape_knowledge_text(language.marker)}</span>
+          <span class="knowledge-choice__body">
+            <strong>${escape_knowledge_text(language.label)}</strong>
+            <span>${escape_knowledge_text(language.description)}</span>
+          </span>
+          <span class="knowledge-choice__arrow" aria-hidden="true">→</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+function snooze_menu_html(store) {
+  return `
+    <div
+      class="knowledge-snooze-menu"
+      id="knowledge-snooze-menu"
+      role="menu"
+      aria-label="Choose snooze length"
+      ${store.snooze_menu_open ? '' : 'hidden'}
+    >
+      ${FLASH_CARD_SNOOZE_CHOICES.map((option, index) => `
+        <button
+          type="button"
+          role="menuitem"
+          tabindex="${index === 0 ? '0' : '-1'}"
+          data-knowledge-action="snooze-card"
+          data-snooze-option="${option.value}"
+          ${store.is_snoozing ? 'disabled' : ''}
+        >${escape_knowledge_text(option.label)}</button>
+      `).join('')}
+    </div>
+  `;
+}
+
+export function render_language_flash_card_deck(store, language) {
+  if (store.is_loading) {
+    return `
+      <div class="knowledge-deck-state" role="status">
+        <span class="knowledge-deck-state__pulse" aria-hidden="true"></span>
+        <strong>Loading ${escape_knowledge_text(language.label)} cards…</strong>
+      </div>
+    `;
+  }
+
+  if (store.load_error && !store.cards.length) {
+    return `
+      <div class="knowledge-deck-state knowledge-deck-state--error" tabindex="-1">
+        <strong>Flash cards could not be loaded.</strong>
+        <span>${escape_knowledge_text(store.load_error)}</span>
+        <button class="button button-ghost" type="button" data-knowledge-action="retry-cards">Try again</button>
+      </div>
+    `;
+  }
+
+  const card = current_language_flash_card(store);
+  if (!card) {
+    return `
+      <div class="knowledge-deck-state knowledge-deck-state--empty" tabindex="-1">
+        <span class="knowledge-deck-state__symbol" aria-hidden="true">✓</span>
+        <strong>No ${escape_knowledge_text(language.label)} cards are ready.</strong>
+        <span>New cards and snoozed cards will appear here when they are available.</span>
+      </div>
+    `;
+  }
+
+  const flipped = store.is_flipped === true;
+  const next_label = card.next_snooze_label || '1 day';
+  return `
+    <div class="knowledge-deck">
+      <div class="knowledge-deck__meta">
+        <span>Card ${store.card_index + 1} of ${store.cards.length}</span>
+        <span>${escape_knowledge_text(language.label)}</span>
+      </div>
+
+      <div class="knowledge-flash-card${flipped ? ' is-flipped' : ''}">
+        <div class="knowledge-flash-card__inner">
+          <button
+            class="knowledge-flash-card__face knowledge-flash-card__front"
+            type="button"
+            data-knowledge-action="flip-card"
+            aria-hidden="${flipped ? 'true' : 'false'}"
+            ${flipped ? 'inert' : ''}
+          >
+            <span class="knowledge-flash-card__side-label">Front</span>
+            <span class="knowledge-flash-card__text">${flash_card_text(card.front)}</span>
+            <span class="knowledge-flash-card__hint">Tap to reveal answer</span>
+          </button>
+
+          <section
+            class="knowledge-flash-card__face knowledge-flash-card__back"
+            aria-label="Flash card answer"
+            aria-hidden="${flipped ? 'false' : 'true'}"
+            ${flipped ? '' : 'inert'}
+          >
+            <button
+              class="knowledge-flash-card__flip-back"
+              type="button"
+              data-knowledge-action="flip-card"
+              aria-label="Show front of card"
+            >↶</button>
+            <span class="knowledge-flash-card__side-label">Back</span>
+            <div class="knowledge-flash-card__text" tabindex="-1">${flash_card_text(card.back)}</div>
+
+            <div class="knowledge-flash-card__actions">
+              <button
+                class="knowledge-next-button"
+                type="button"
+                data-knowledge-action="next-card"
+                ${store.is_snoozing ? 'disabled' : ''}
+              >Next card</button>
+
+              <div class="knowledge-snooze">
+                <div class="knowledge-snooze__split">
+                  <button
+                    class="knowledge-snooze__primary"
+                    type="button"
+                    data-knowledge-action="snooze-card"
+                    data-snooze-option="next"
+                    ${store.is_snoozing ? 'disabled' : ''}
+                  >${store.is_snoozing ? 'Snoozing…' : `Snooze ${escape_knowledge_text(next_label)}`}</button>
+                  <button
+                    class="knowledge-snooze__more"
+                    type="button"
+                    data-knowledge-action="toggle-snooze-menu"
+                    aria-label="More snooze options"
+                    aria-haspopup="menu"
+                    aria-controls="knowledge-snooze-menu"
+                    aria-expanded="${store.snooze_menu_open ? 'true' : 'false'}"
+                    ${store.is_snoozing ? 'disabled' : ''}
+                  ><span aria-hidden="true">⌄</span></button>
+                </div>
+                ${snooze_menu_html(store)}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  `;
+}

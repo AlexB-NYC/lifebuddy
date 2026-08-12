@@ -29,6 +29,7 @@
         <button class="nav__item is-active" type="button" data-view-target="calendar-view">Calendar</button>
         <button class="nav__item" type="button" data-view-target="journal-view">Journal</button>
         <button class="nav__item" type="button" data-view-target="work-view">Work</button>
+        <button class="nav__item" type="button" data-view-target="knowledge-view">Knowledge</button>
         <button class="nav__item" type="button" data-view-target="health-view">Health</button>
         <button class="nav__item" type="button" data-view-target="my-files-view">My Files</button>
         <button class="nav__item" type="button" data-view-target="finances-view">Finances</button>
@@ -162,6 +163,17 @@
             </form>
           </section>
         </div>
+      </section>
+
+      <section class="knowledge-panel card app-view" id="knowledge-view" aria-labelledby="knowledge-panel-title" hidden>
+        <div class="knowledge-panel__head">
+          <div>
+            <h3 id="knowledge-panel-title">Knowledge</h3>
+            <p class="knowledge-panel__subtitle">Focused spaces for learning and practice.</p>
+          </div>
+        </div>
+        <div class="app-states" id="knowledge-status" aria-live="polite"></div>
+        <div id="knowledge-content"></div>
       </section>
 
       <section class="health-panel card app-view" id="health-view" aria-labelledby="health-panel-title" hidden>

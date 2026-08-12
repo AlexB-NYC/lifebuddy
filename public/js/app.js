@@ -12,6 +12,7 @@ import {
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { create_health_store, health_load_error_message, load_health_data, render_health, set_health_settings, wire_health_controls } from './health.js';
+import { create_knowledge_store, initialize_knowledge, render_knowledge, wire_knowledge_controls } from './knowledge.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
 import { create_journal_store, load_journal, render_journal, set_journal_settings, wire_journal_controls } from './journal.js';
@@ -32,6 +33,7 @@ const finance_store = create_finance_store();
 const work_store = create_work_store();
 const files_store = create_files_store();
 const health_store = create_health_store();
+const knowledge_store = create_knowledge_store();
 const settings_store = create_settings_store();
 const mobile_nav_query = window.matchMedia('(max-width: 779px)');
 const DESKTOP_NAV_CLOSE_DELAY_MS = 140;
@@ -79,6 +81,7 @@ function render_current() {
   if (work_store.initialized) render_work(work_store);
   if (files_store.initialized) render_my_files(files_store);
   if (health_store.initialized) render_health(health_store);
+  if (knowledge_store.initialized) render_knowledge(knowledge_store);
 }
 
 async function refresh({ reload_initialized_views = true } = {}) {
@@ -371,6 +374,9 @@ async function show_view(view_id, { persist = true } = {}) {
   if (resolved_view_id === 'my-files-view' && !files_store.initialized) {
     await refresh_my_files(files_store);
   }
+  if (resolved_view_id === 'knowledge-view' && !knowledge_store.initialized) {
+    initialize_knowledge(knowledge_store);
+  }
   if (resolved_view_id === 'health-view' && !health_store.initialized) {
     await refresh_health();
   }
@@ -498,6 +504,7 @@ async function initialize_app() {
   wire_finance_controls(finance_store, refresh_finances);
   wire_work_controls(work_store, refresh_work);
   wire_files_controls(files_store);
+  wire_knowledge_controls(knowledge_store);
   wire_health_controls(health_store, refresh_health);
   apply_user_settings(settings_store.settings);
   set_calendar_settings(calendar_store, settings_store.settings);

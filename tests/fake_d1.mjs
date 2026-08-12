@@ -599,6 +599,14 @@ class FakeStatement {
 
   async run() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.startsWith('update knowledge_flash_cards set snooze_stage =')) {
+      const [user_id, card_id, snooze_stage, snoozed_until, snoozed_forever] = this.values;
+      const card = this.db.knowledge_flash_cards.get(Number(card_id));
+      if (card?.user_id === user_id) {
+        Object.assign(card, { snooze_stage, snoozed_until, snoozed_forever });
+      }
+      return { success: true };
+    }
     if (normalized.startsWith('insert into todos')) {
       this.db.todos.set(this.values[0], todo_from_binds(this.values));
       return { success: true };
@@ -1596,6 +1604,11 @@ class FakeStatement {
 
   async first() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.includes('from knowledge_flash_cards') && normalized.includes('where user_id = ?1 and id = ?2')) {
+      const [user_id, card_id] = this.values;
+      const card = this.db.knowledge_flash_cards.get(Number(card_id));
+      return card?.user_id === user_id ? card : null;
+    }
     if (normalized.includes('count(*) as count from users')) {
       return { count: this.db.users.size };
     }
@@ -1839,6 +1852,16 @@ class FakeStatement {
 
   async all() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normalized.includes('from knowledge_flash_cards')) {
+      const [user_id, subject, current_time] = this.values;
+      const rows = [...this.db.knowledge_flash_cards.values()]
+        .filter((card) => card.user_id === user_id)
+        .filter((card) => String(card.subject).toLowerCase() === String(subject).toLowerCase())
+        .filter((card) => Number(card.snoozed_forever || 0) === 0)
+        .filter((card) => !card.snoozed_until || String(card.snoozed_until) <= String(current_time))
+        .sort((left, right) => Number(left.id) - Number(right.id));
+      return { results: rows };
+    }
     if (normalized === 'pragma table_info(fitness_exercises)') {
       return {
         results: [...this.db.fitness_exercise_columns].map((name, index) => ({
@@ -2323,6 +2346,7 @@ export class FakeD1 {
     this.todos = new Map();
     this.journal_entries = new Map();
     this.entry_snoozes = new Map();
+    this.knowledge_flash_cards = new Map();
     this.calendar_days = new Map();
     this.calendar_entries = new Map();
     this.calendar_time_abstractions = new Map();

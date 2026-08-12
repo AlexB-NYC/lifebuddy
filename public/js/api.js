@@ -203,6 +203,16 @@ export const my_files_api = {
   download_url: (id) => `/api/my-files/${encodeURIComponent(id)}`,
 };
 
+export const knowledge_api = {
+  flash_cards: {
+    list: (subject) => request_json(`/api/knowledge/flash-cards?subject=${encodeURIComponent(subject)}`),
+    snooze: (id, option = 'next') => request_json(
+      `/api/knowledge/flash-cards/${encodeURIComponent(id)}/snooze`,
+      { method: 'POST', body: JSON.stringify({ option }) },
+    ),
+  },
+};
+
 export const settings_api = {
   get: () => request_json('/api/settings'),
   update: (settings) => request_json('/api/settings', { method: 'PATCH', body: JSON.stringify(settings) }),
