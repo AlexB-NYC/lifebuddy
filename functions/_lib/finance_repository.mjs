@@ -169,7 +169,8 @@ export function normalize_monthly_days(value) {
   let raw_days = value;
   if (typeof value === 'string') {
     try {
-      raw_days = JSON.parse(value);
+      const parsed_days = JSON.parse(value);
+      raw_days = Array.isArray(parsed_days) ? parsed_days : [parsed_days];
     } catch {
       raw_days = value.split(',');
     }

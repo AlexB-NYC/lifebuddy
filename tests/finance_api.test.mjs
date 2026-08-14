@@ -270,7 +270,7 @@ test('finance API rejects invalid loan dates', async () => {
   assert.equal(response.status, 400);
 });
 
-test('finance recurring API accepts sorted monthly days and rejects invalid values', async () => {
+test('finance recurring API accepts monthly-day arrays and single-day edit strings while rejecting invalid values', async () => {
   const db = new FakeD1();
   await createAccount({
     request: json_request('/api/finance/accounts', {
@@ -319,6 +319,27 @@ test('finance recurring API accepts sorted monthly days and rejects invalid valu
     env: env(db),
   });
   assert.equal(invalid_response.status, 400);
+
+  const single_day_update_response = await updateRecurring({
+    request: json_request('/api/finance/recurring/twice-monthly', {
+      start_date: '2026-06-22',
+      end_date: null,
+      frequency: 'monthly',
+      interval: '1',
+      entry_kind: 'expense',
+      amount: '110',
+      description: 'OpenAI Pro',
+      bank_account_id: 'checking',
+      monthly_days: '22',
+    }, 'PATCH'),
+    env: env(db),
+    params: { id: 'twice-monthly' },
+  });
+  const single_day_update_body = await single_day_update_response.json();
+  assert.equal(single_day_update_response.status, 200);
+  assert.equal(single_day_update_body.data.description, 'OpenAI Pro');
+  assert.equal(single_day_update_body.data.amount_cents, 11000);
+  assert.deepEqual(single_day_update_body.data.monthly_days, [22]);
 
   const weekly_response = await createRecurring({
     request: json_request('/api/finance/recurring', {
