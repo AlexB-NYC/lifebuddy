@@ -22,6 +22,15 @@ test('calendar Journal snippets do not use a visible prefix badge', async () => 
   assert.doesNotMatch(css, /content:\s*["']Journal["']/i);
 });
 
+test('day-detail work shifts expose a compact edit affordance', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const edit_block = css_block(css, '.calendar-detail-item-edit');
+
+  assert.match(edit_block, /color:\s*var\(--color-accent\)/);
+  assert.match(edit_block, /text-decoration:\s*underline/);
+  assert.match(edit_block, /cursor:\s*pointer/);
+});
+
 test('desktop calendar width and balance label stay readable', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
   const balance_block = css_block(css, '.day-card-finance-balance');

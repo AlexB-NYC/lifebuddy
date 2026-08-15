@@ -1,4 +1,4 @@
-import { calendar_api, finance_api, fitness_api, journal_api } from './api.js';
+import { calendar_api, finance_api, fitness_api, journal_api, work_api } from './api.js';
 import { hide_section_loading, show_section_loading } from './section_loading.js';
 import { calendar_background_for_day, normalize_user_settings } from './settings.js';
 import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
@@ -386,10 +386,15 @@ export function whats_going_on_items(day = {}) {
     order: index,
   }));
   const work_shifts = (day.work_shifts || []).map((shift, index) => ({
+    id: shift.id,
     type: 'work',
     time: calendar_item_time(shift),
     label: work_shift_snippet(shift),
     completed: false,
+    is_work_shift: true,
+    shift_template_id: shift.shift_template_id,
+    occurrence_date: shift.occurrence_date || shift.date,
+    shift,
     order: activities.length + index,
   }));
   const workouts = (day.workouts || []).map((workout, index) => ({
@@ -1934,7 +1939,21 @@ function add_detail_items(body, items) {
     const line = document.createElement('li');
     line.className = `calendar-detail-list__item calendar-detail-list__item--${item.type}`;
     if (item.completed) line.classList.add('calendar-detail-list__item--completed');
-    if (item.is_todo && item.id && !item.completed) {
+    if (item.is_work_shift && item.shift_template_id && item.occurrence_date) {
+      const row = document.createElement('div');
+      row.className = 'calendar-detail-list__row';
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'calendar-detail-item-edit';
+      edit.dataset.calendarShiftEdit = String(item.shift_template_id);
+      edit.dataset.occurrenceDate = String(item.occurrence_date);
+      edit.textContent = 'Edit';
+      edit.setAttribute('aria-label', `Edit ${item.label} for this day only`);
+      row.append(label, edit);
+      line.appendChild(row);
+    } else if (item.is_todo && item.id && !item.completed) {
       const complete = document.createElement('button');
       complete.type = 'button';
       complete.className = 'calendar-todo-complete';
@@ -1951,6 +1970,40 @@ function add_detail_items(body, items) {
     list.appendChild(line);
   });
   body.appendChild(list);
+}
+
+function work_shift_from_day(day, shift_template_id, occurrence_date) {
+  return (day?.work_shifts || []).find((shift) => (
+    String(shift.shift_template_id) === String(shift_template_id)
+    && String(shift.occurrence_date || shift.date) === String(occurrence_date)
+  )) || null;
+}
+
+export function work_shift_occurrence_form(shift = {}) {
+  const form = document.createElement('form');
+  form.className = 'calendar-inline-form calendar-work-shift-form';
+  form.dataset.calendarForm = 'work-shift-occurrence';
+  form.dataset.shiftTemplateId = String(shift.shift_template_id || '');
+  form.dataset.occurrenceDate = String(shift.occurrence_date || shift.date || '');
+  form.innerHTML = `
+    <p class="calendar-detail-hint">Changes apply only to this occurrence. Moving it removes it from this day and places it on the selected date.</p>
+    <div class="app-form__row"><label>Date <input type="date" name="date" required></label><label>Employer / workplace <input name="employer_name" required maxlength="160"></label></div>
+    <label>Position <input name="job_title" maxlength="160"></label>
+    <div class="app-form__row"><label>Start <input name="start_time" required placeholder="09:00"></label><label>End <input name="end_time" required placeholder="17:00"></label></div>
+    <label>Notes <textarea name="notes" rows="2" maxlength="1000"></textarea></label>
+    <div class="calendar-inline-form__actions"><button class="btn-primary" type="submit">Save this shift</button><button class="btn-subtle" type="button" data-calendar-cancel>Cancel</button></div>
+  `;
+  const set_value = (name, value) => {
+    const field = form.elements?.[name] || form.querySelector(`[name="${name}"]`);
+    if (field) field.value = value ?? '';
+  };
+  set_value('date', shift.date || shift.occurrence_date);
+  set_value('employer_name', shift.employer_name || shift.employer?.name || 'Work');
+  set_value('job_title', shift.effective_job_title || shift.job_title || shift.job_title_override || shift.title || '');
+  set_value('start_time', display_time(shift.start_time));
+  set_value('end_time', display_time(shift.end_time));
+  set_value('notes', shift.notes || '');
+  return form;
 }
 
 function add_travel_subsection(body, title, action, items, empty_text, formatter) {
@@ -2441,6 +2494,37 @@ async function submit_day_form(store, form) {
   open_day_modal_with_day(store.day_data_by_date.get(updated.date) || updated);
 }
 
+export function serialize_work_shift_occurrence_form(form) {
+  const start_input = form_value(form, 'start_time');
+  const end_input = form_value(form, 'end_time');
+  return {
+    date: form_value(form, 'date'),
+    employer_name: form_value(form, 'employer_name'),
+    job_title: form_value(form, 'job_title') || null,
+    start_time: parse_time_input_to_hhmm(start_input) || start_input,
+    end_time: parse_time_input_to_hhmm(end_input) || end_input,
+    notes: form_value(form, 'notes') || null,
+  };
+}
+
+async function submit_work_shift_occurrence_form(store, form) {
+  const previous_date = store.selected_day?.date;
+  const occurrence = await work_api.shifts.update_occurrence(
+    form.dataset.shiftTemplateId,
+    form.dataset.occurrenceDate,
+    serialize_work_shift_occurrence_form(form),
+  );
+  const refreshed_days = await refresh_calendar_days(store, [previous_date, occurrence.date]);
+  const previous_day = refreshed_days.find((day) => day.date === previous_date)
+    || store.day_data_by_date.get(previous_date)
+    || store.selected_day;
+  if (previous_day) {
+    store.selected_day = previous_day;
+    open_day_modal_with_day(previous_day);
+  }
+  return occurrence;
+}
+
 function calendar_drag_item_from_store(store, type, id, source_date) {
   const day = store?.day_data_by_date?.get(source_date);
   const items = type === 'journal' ? day?.journal_entries : type === 'workout' ? day?.workouts : [];
@@ -2639,6 +2723,23 @@ function wire_day_modal(store) {
       }
       return;
     }
+    const edit_shift = event.target.closest('[data-calendar-shift-edit]');
+    if (edit_shift) {
+      body.querySelector('.calendar-inline-form')?.remove();
+      const shift = work_shift_from_day(
+        store.selected_day,
+        edit_shift.dataset.calendarShiftEdit,
+        edit_shift.dataset.occurrenceDate,
+      );
+      if (!shift) {
+        set_status('Work shift occurrence could not be found.');
+        return;
+      }
+      const form = work_shift_occurrence_form(shift);
+      edit_shift.closest('.calendar-detail-list__item')?.appendChild(form);
+      form.querySelector('[name="date"]')?.focus();
+      return;
+    }
     if (event.target.closest('[data-calendar-location-edit]')) {
       body.querySelector('.calendar-inline-form')?.remove();
       const form = action_form('location', store.selected_day || {});
@@ -2663,10 +2764,16 @@ function wire_day_modal(store) {
     const form = event.target.closest('.calendar-inline-form');
     if (!form) return;
     event.preventDefault();
-    set_status('Saving calendar day...');
+    const is_work_shift_occurrence = form.dataset.calendarForm === 'work-shift-occurrence';
+    set_status(is_work_shift_occurrence ? 'Saving this work shift...' : 'Saving calendar day...');
     try {
-      await submit_day_form(store, form);
-      set_status('');
+      if (is_work_shift_occurrence) {
+        const occurrence = await submit_work_shift_occurrence_form(store, form);
+        set_status(occurrence.date === store.selected_day?.date ? 'Work shift updated.' : `Work shift moved to ${occurrence.date}.`);
+      } else {
+        await submit_day_form(store, form);
+        set_status('');
+      }
     } catch (error) {
       set_status(error.message);
     }

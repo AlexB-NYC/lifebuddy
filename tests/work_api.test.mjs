@@ -6,6 +6,7 @@ import { onRequestPatch as patch_employer } from '../functions/api/work/employer
 import { onRequestGet as list_shifts, onRequestPost as create_shift } from '../functions/api/work/shifts/index.js';
 import { onRequestDelete as delete_shift, onRequestPatch as patch_shift } from '../functions/api/work/shifts/[id].js';
 import { onRequestPost as set_shift_skip } from '../functions/api/work/shifts/[id]/skips.js';
+import { onRequestPatch as patch_shift_occurrence } from '../functions/api/work/shifts/[id]/occurrences/[occurrence_date].js';
 import { FakeD1 } from './fake_d1.mjs';
 
 function env(db) {
@@ -105,6 +106,54 @@ test('work shift API creates schedules, lists occurrences, and skips one occurre
   });
   const after_body = await json(after_skip);
   assert.equal(after_body.data.occurrences.some((occurrence) => occurrence.date === '2026-06-15'), false);
+});
+
+test('work shift occurrence PATCH edits and moves only the selected day', async () => {
+  const db = new FakeD1();
+  const employer = await make_employer(db);
+  await create_shift({
+    request: request('/api/work/shifts', {
+      id: 'shift-occurrence-api',
+      employer_id: employer.id,
+      start_date: '2026-06-01',
+      end_date: '2026-06-30',
+      start_time: '08:00',
+      end_time: '16:00',
+      weekdays: [1],
+    }),
+    env: env(db),
+  });
+
+  const response = await patch_shift_occurrence({
+    request: request('/api/work/shifts/shift-occurrence-api/occurrences/2026-06-08', {
+      date: '2026-06-10',
+      employer_name: 'Temporary Site',
+      job_title: 'Relief',
+      start_time: '11:00',
+      end_time: '19:00',
+      notes: 'Changed once',
+    }, 'PATCH'),
+    params: { id: 'shift-occurrence-api', occurrence_date: '2026-06-08' },
+    env: env(db),
+  });
+  const response_body = await json(response);
+  assert.equal(response.status, 200);
+  assert.equal(response_body.data.date, '2026-06-10');
+  assert.equal(response_body.data.occurrence_date, '2026-06-08');
+
+  const listed = await json(await list_shifts({
+    request: request('/api/work/shifts?start=2026-06-01&end=2026-06-15'),
+    env: env(db),
+  }));
+  assert.deepEqual(listed.data.occurrences.map((occurrence) => occurrence.date), ['2026-06-01', '2026-06-10', '2026-06-15']);
+  assert.equal(listed.data.occurrences.find((occurrence) => occurrence.is_override).employer_name, 'Temporary Site');
+
+  const invalid = await patch_shift_occurrence({
+    request: request('/api/work/shifts/shift-occurrence-api/occurrences/2026-06-15', { start_time: 'tomorrow' }, 'PATCH'),
+    params: { id: 'shift-occurrence-api', occurrence_date: '2026-06-15' },
+    env: env(db),
+  });
+  assert.equal(invalid.status, 400);
 });
 
 test('work PATCH APIs update employers and shifts in place', async () => {

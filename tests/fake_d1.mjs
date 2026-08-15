@@ -345,6 +345,23 @@ function work_shift_template_from_binds(values) {
   };
 }
 
+function work_shift_occurrence_override_from_binds(values) {
+  return {
+    id: values[0],
+    user_id: values[1],
+    shift_template_id: values[2],
+    occurrence_date: values[3],
+    effective_date: values[4],
+    employer_name: values[5],
+    job_title: values[6],
+    start_time: values[7],
+    end_time: values[8],
+    notes: values[9],
+    created_at: values[10],
+    updated_at: values[11],
+  };
+}
+
 function fitness_exercise_from_binds(values, id) {
   if (values.length >= 18) {
     return {
@@ -980,6 +997,17 @@ class FakeStatement {
     }
     if (normalized.startsWith('insert into work_shift_templates')) {
       this.db.work_shift_templates.set(this.values[0], work_shift_template_from_binds(this.values));
+      return { success: true };
+    }
+    if (normalized.startsWith('insert into work_shift_occurrence_overrides')) {
+      const row = work_shift_occurrence_override_from_binds(this.values);
+      const key = `${row.user_id}:${row.shift_template_id}:${row.occurrence_date}`;
+      const current = this.db.work_shift_occurrence_overrides.get(key);
+      this.db.work_shift_occurrence_overrides.set(key, {
+        ...row,
+        id: current?.id || row.id,
+        created_at: current?.created_at || row.created_at,
+      });
       return { success: true };
     }
     if (normalized.startsWith('insert into fitness_exercises')) {
@@ -1806,6 +1834,10 @@ class FakeStatement {
       const template = this.db.work_shift_templates.get(shift_id);
       return template?.user_id === user_id ? join_work_shift(this.db, template) : null;
     }
+    if (normalized.includes('from work_shift_occurrence_overrides')) {
+      const [user_id, shift_template_id, occurrence_date] = this.values;
+      return this.db.work_shift_occurrence_overrides.get(`${user_id}:${shift_template_id}:${occurrence_date}`) || null;
+    }
     if (normalized.includes('from fitness_exercises') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, exercise_id] = this.values;
       const exercise = this.db.fitness_exercises.get(Number(exercise_id));
@@ -1986,6 +2018,15 @@ class FakeStatement {
         .filter((template) => Number(include_archived || 0) === 1 || Number(template.is_archived || 0) === 0)
         .map((template) => join_work_shift(this.db, template))
         .sort((left, right) => String(left.start_date).localeCompare(String(right.start_date)) || String(left.start_time).localeCompare(String(right.start_time)));
+      return { results: rows };
+    }
+
+    if (normalized.includes('from work_shift_occurrence_overrides')) {
+      const user_id = this.values[0];
+      const template_ids = new Set(this.values.slice(1));
+      const rows = [...this.db.work_shift_occurrence_overrides.values()]
+        .filter((override) => override.user_id === user_id && template_ids.has(override.shift_template_id))
+        .sort((left, right) => String(left.effective_date).localeCompare(String(right.effective_date)) || String(left.start_time).localeCompare(String(right.start_time)));
       return { results: rows };
     }
 
@@ -2352,6 +2393,7 @@ export class FakeD1 {
     this.calendar_time_abstractions = new Map();
     this.work_employers = new Map();
     this.work_shift_templates = new Map();
+    this.work_shift_occurrence_overrides = new Map();
     this.work_shift_skips = new Map();
     this.fitness_exercises = new Map();
     this.fitness_exercise_columns = new Set([

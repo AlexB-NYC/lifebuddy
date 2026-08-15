@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { list_calendar_range } from '../functions/_lib/calendar_repository.mjs';
@@ -9,6 +10,7 @@ import {
   expand_work_shift_template,
   list_work_shift_occurrences,
   set_work_shift_skip,
+  upsert_work_shift_occurrence_override,
   update_work_employer,
   update_work_shift_template,
 } from '../functions/_lib/work_repository.mjs';
@@ -22,6 +24,14 @@ async function seed_employer(db) {
     location: 'Anchorage',
   });
 }
+
+test('work shift occurrence override migration creates the detached-instance table and lookup indexes', async () => {
+  const sql = await readFile(new URL('../migrations/0035_work_shift_occurrence_overrides.sql', import.meta.url), 'utf8');
+  assert.match(sql, /CREATE TABLE work_shift_occurrence_overrides/i);
+  assert.match(sql, /UNIQUE \(user_id, shift_template_id, occurrence_date\)/i);
+  assert.match(sql, /effective_date TEXT NOT NULL/i);
+  assert.match(sql, /idx_work_shift_occurrence_overrides_effective_date/i);
+});
 
 test('work shift expansion supports every Monday through June with inclusive boundaries', async () => {
   const db = new FakeD1();
@@ -105,6 +115,68 @@ test('work shift skips omit individual occurrences without creating Journal or c
   assert.equal(occurrences.some((occurrence) => occurrence.date === '2026-06-15'), false);
   assert.equal(db.journal_entries.size, 0);
   assert.equal(db.calendar_entries.size, 0);
+});
+
+test('single-day shift overrides can move and edit one occurrence without changing the schedule', async () => {
+  const db = new FakeD1();
+  const employer = await seed_employer(db);
+  const template = await create_work_shift_template(db, 'test-user', {
+    id: 'shift-one-day-edit',
+    employer_id: employer.id,
+    start_date: '2026-06-01',
+    end_date: '2026-06-30',
+    start_time: '08:00',
+    end_time: '16:00',
+    weekdays: [1],
+    notes: 'Normal schedule',
+  });
+
+  const edited = await upsert_work_shift_occurrence_override(
+    db,
+    'test-user',
+    template.id,
+    '2026-06-08',
+    {
+      date: '2026-06-10',
+      employer_name: 'Special Site',
+      job_title: 'Relief Manager',
+      start_time: '10:30',
+      end_time: '18:45',
+      notes: 'One day only',
+    },
+  );
+  assert.equal(edited.date, '2026-06-10');
+  assert.equal(edited.occurrence_date, '2026-06-08');
+  assert.equal(edited.is_override, true);
+
+  await update_work_employer(db, 'test-user', employer.id, { name: 'Updated ACME', job_title: 'Lead Server' });
+  await update_work_shift_template(db, 'test-user', template.id, { start_time: '09:00', end_time: '17:00', weekdays: [2] });
+
+  let occurrences = await list_work_shift_occurrences(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-01',
+    end_date: '2026-06-15',
+  });
+  assert.deepEqual(occurrences.map((occurrence) => occurrence.date), ['2026-06-02', '2026-06-09', '2026-06-10']);
+  const override = occurrences.find((occurrence) => occurrence.is_override);
+  assert.equal(override.employer_name, 'Special Site');
+  assert.equal(override.effective_job_title, 'Relief Manager');
+  assert.equal(override.start_time, '10:30');
+  assert.equal(override.notes, 'One day only');
+  assert.equal(occurrences.find((occurrence) => occurrence.date === '2026-06-09').employer_name, 'Updated ACME');
+  assert.equal(occurrences.find((occurrence) => occurrence.date === '2026-06-09').start_time, '09:00');
+
+  await upsert_work_shift_occurrence_override(db, 'test-user', template.id, '2026-06-08', { date: '2026-06-11' });
+  occurrences = await list_work_shift_occurrences(db, {
+    user_id: 'test-user',
+    start_date: '2026-06-01',
+    end_date: '2026-06-15',
+  });
+  const moved_again = occurrences.find((occurrence) => occurrence.is_override);
+  assert.equal(moved_again.date, '2026-06-11');
+  assert.equal(moved_again.start_time, '10:30');
+  assert.equal(db.work_shift_templates.size, 1);
+  assert.equal(db.work_shift_occurrence_overrides.size, 1);
 });
 
 test('calendar range includes work shift occurrences as separate work_shifts payload', async () => {
