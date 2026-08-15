@@ -1377,6 +1377,28 @@ test('whats_going_on_items marks only journal todos as completable', () => {
   assert.equal(items.find((item) => item.type === 'work').is_todo, undefined);
 });
 
+test('day-detail work items carry the source occurrence identity needed for one-day edits', () => {
+  const [item] = whats_going_on_items({
+    work_shifts: [{
+      id: 'shift-1:2026-08-15',
+      shift_template_id: 'shift-1',
+      occurrence_date: '2026-08-15',
+      date: '2026-08-16',
+      employer_name: 'Denali Park Adventures',
+      effective_job_title: 'HQ Manager',
+      start_time: '13:30',
+      end_time: '21:30',
+      is_override: true,
+    }],
+  });
+
+  assert.equal(item.is_work_shift, true);
+  assert.equal(item.shift_template_id, 'shift-1');
+  assert.equal(item.occurrence_date, '2026-08-15');
+  assert.equal(item.shift.date, '2026-08-16');
+  assert.match(item.label, /Denali Park Adventures - HQ Manager/);
+});
+
 test('calendar snippets include scheduled workouts as start-time-only workout items', () => {
   const day = {
     entries: [

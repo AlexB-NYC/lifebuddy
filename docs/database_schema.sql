@@ -78,6 +78,7 @@ CREATE TABLE user_identities (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL,  
 CREATE TABLE user_settings (   user_id TEXT NOT NULL DEFAULT 'default',   setting_key TEXT NOT NULL,   setting_value TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   PRIMARY KEY (user_id, setting_key) );
 CREATE TABLE users (   id TEXT PRIMARY KEY,   email TEXT NOT NULL,   email_normalized TEXT NOT NULL UNIQUE,   password_hash TEXT NOT NULL,   password_algorithm TEXT NOT NULL,   password_params_json TEXT NOT NULL,   password_updated_at TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   last_login_at TEXT );
 CREATE TABLE work_employers (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   name TEXT NOT NULL,   location TEXT,   notes TEXT,   is_archived INTEGER NOT NULL DEFAULT 0,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL , job_title TEXT);
+CREATE TABLE work_shift_occurrence_overrides (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   shift_template_id TEXT NOT NULL,   occurrence_date TEXT NOT NULL,   effective_date TEXT NOT NULL,   employer_name TEXT NOT NULL,   job_title TEXT,   start_time TEXT NOT NULL,   end_time TEXT NOT NULL,   notes TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (user_id, shift_template_id, occurrence_date),   FOREIGN KEY (shift_template_id) REFERENCES work_shift_templates(id) );
 CREATE TABLE work_shift_skips (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   shift_template_id TEXT NOT NULL,   occurrence_date TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (user_id, shift_template_id, occurrence_date) );
 CREATE TABLE work_shift_templates (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   employer_id TEXT NOT NULL,   title TEXT,   start_date TEXT NOT NULL,   end_date TEXT,   start_time TEXT NOT NULL,   end_time TEXT NOT NULL,   weekdays_json TEXT NOT NULL,   notes TEXT,   is_archived INTEGER NOT NULL DEFAULT 0,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL , job_title_override TEXT);
 CREATE INDEX idx_auth_sessions_token_hash ON auth_sessions (token_hash);
@@ -164,6 +165,8 @@ CREATE INDEX idx_user_identities_user ON user_identities (user_id);
 CREATE INDEX idx_user_settings_user_id ON user_settings (user_id);
 CREATE INDEX idx_users_email_normalized ON users (email_normalized);
 CREATE INDEX idx_work_employers_user   ON work_employers (user_id, is_archived, name);
+CREATE INDEX idx_work_shift_occurrence_overrides_effective_date   ON work_shift_occurrence_overrides (user_id, effective_date, start_time);
+CREATE INDEX idx_work_shift_occurrence_overrides_template   ON work_shift_occurrence_overrides (user_id, shift_template_id, occurrence_date);
 CREATE INDEX idx_work_shift_skips_template   ON work_shift_skips (user_id, shift_template_id, occurrence_date);
 CREATE INDEX idx_work_shift_templates_employer   ON work_shift_templates (user_id, employer_id);
 CREATE INDEX idx_work_shift_templates_user   ON work_shift_templates (user_id, is_archived, start_date, end_date);

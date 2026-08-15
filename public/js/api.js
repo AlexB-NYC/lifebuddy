@@ -110,6 +110,10 @@ export const work_api = {
     },
     create: (shift) => request_json('/api/work/shifts', { method: 'POST', body: JSON.stringify(shift) }),
     update: (id, updates) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    update_occurrence: (id, occurrence_date, updates) => request_json(
+      `/api/work/shifts/${encodeURIComponent(id)}/occurrences/${encodeURIComponent(occurrence_date)}`,
+      { method: 'PATCH', body: JSON.stringify(updates) },
+    ),
     delete: (id) => request_json(`/api/work/shifts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     set_skip: (id, occurrence_date, skipped) => request_json(`/api/work/shifts/${encodeURIComponent(id)}/skips`, {
       method: 'POST',

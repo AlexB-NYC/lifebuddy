@@ -516,32 +516,171 @@ function archived_effective_end_date(template) {
 }
 
 function work_shift_occurrence(template, occurrence_date, skipped = false) {
-  const employer_name = template.employer?.name || template.employer_name || 'Work';
+  return work_shift_occurrence_with_override(template, occurrence_date, skipped, null);
+}
+
+function normalize_work_shift_occurrence_override(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    user_id: row.user_id || 'default',
+    job_title: row.job_title || null,
+    notes: row.notes || null,
+  };
+}
+
+function work_shift_occurrence_with_override(template, occurrence_date, skipped = false, override = null) {
+  const employer_name = override?.employer_name || template.employer?.name || template.employer_name || 'Work';
   const employer_job_title = template.employer?.job_title || template.employer_job_title || null;
-  const job_title_override = template.job_title_override || template.title || null;
-  const effective_job_title = job_title_override || employer_job_title || null;
+  const job_title_override = override ? override.job_title : (template.job_title_override || template.title || null);
+  const effective_job_title = override ? override.job_title : (job_title_override || employer_job_title || null);
+  const effective_date = override?.effective_date || occurrence_date;
   return {
     id: `${template.id}:${occurrence_date}`,
     user_id: template.user_id,
     kind: 'work',
     type: 'work',
-    date: occurrence_date,
+    date: effective_date,
     occurrence_date,
+    original_date: occurrence_date,
     shift_template_id: template.id,
     employer_id: template.employer_id,
     employer_name,
     employer_job_title,
-    employer: template.employer || { id: template.employer_id, name: employer_name, job_title: employer_job_title },
+    employer: {
+      ...(template.employer || {}),
+      id: template.employer?.id || template.employer_id,
+      name: employer_name,
+      job_title: employer_job_title,
+    },
     title: job_title_override,
     job_title: effective_job_title,
     job_title_override,
     effective_job_title,
-    start_time: template.start_time,
-    end_time: template.end_time,
-    notes: template.notes || null,
+    start_time: override?.start_time || template.start_time,
+    end_time: override?.end_time || template.end_time,
+    notes: override ? override.notes : (template.notes || null),
     skipped,
+    is_override: !!override,
+    override_id: override?.id || null,
     is_virtual: true,
   };
+}
+
+export async function get_work_shift_occurrence_override(db, user_id, shift_id, occurrence_date) {
+  return normalize_work_shift_occurrence_override(await db.prepare(`
+    SELECT id, user_id, shift_template_id, occurrence_date, effective_date, employer_name,
+      job_title, start_time, end_time, notes, created_at, updated_at
+    FROM work_shift_occurrence_overrides
+    WHERE user_id = ?1 AND shift_template_id = ?2 AND occurrence_date = ?3
+  `).bind(user_id, shift_id, occurrence_date).first());
+}
+
+export async function list_work_shift_occurrence_overrides(db, user_id, template_ids = []) {
+  if (!template_ids.length) return new Map();
+  const placeholders = template_ids.map((_, index) => `?${index + 2}`).join(', ');
+  const result = await db.prepare(`
+    SELECT id, user_id, shift_template_id, occurrence_date, effective_date, employer_name,
+      job_title, start_time, end_time, notes, created_at, updated_at
+    FROM work_shift_occurrence_overrides
+    WHERE user_id = ?1 AND shift_template_id IN (${placeholders})
+    ORDER BY effective_date ASC, start_time ASC
+  `).bind(user_id, ...template_ids).all();
+  const map = new Map();
+  for (const raw of result.results || []) {
+    const row = normalize_work_shift_occurrence_override(raw);
+    if (!map.has(row.shift_template_id)) map.set(row.shift_template_id, new Map());
+    map.get(row.shift_template_id).set(row.occurrence_date, row);
+  }
+  return map;
+}
+
+function work_shift_override_sync_scope(...dates) {
+  const affected_dates = [...new Set(dates.filter(is_work_date))].sort();
+  return {
+    modules: ['work', 'calendar'],
+    dates: affected_dates,
+    dirty_from: affected_dates[0] || null,
+  };
+}
+
+export async function upsert_work_shift_occurrence_override(db, user_id, shift_id, occurrence_date, input, now = new Date()) {
+  require_date(occurrence_date, 'occurrence_date');
+  const template = await get_work_shift_template(db, user_id, shift_id);
+  if (!template) throw new Error('Work shift not found.');
+  const current = await get_work_shift_occurrence_override(db, user_id, shift_id, occurrence_date);
+  const base_occurrence = current
+    ? work_shift_occurrence_with_override(template, occurrence_date, false, current)
+    : expand_work_shift_template(template, {
+      start_date: occurrence_date,
+      end_date: occurrence_date,
+      include_skipped: true,
+    })[0];
+  if (!base_occurrence) throw new Error('Work shift occurrence not found.');
+
+  const effective_date = Object.prototype.hasOwnProperty.call(input, 'date')
+    ? require_date(input.date, 'date')
+    : base_occurrence.date;
+  const employer_name = Object.prototype.hasOwnProperty.call(input, 'employer_name')
+    ? clean_limited_text(input.employer_name, 'employer_name')
+    : base_occurrence.employer_name;
+  if (!employer_name) throw new Error('employer_name is required.');
+  const job_title = Object.prototype.hasOwnProperty.call(input, 'job_title')
+    ? clean_limited_text(input.job_title, 'job_title')
+    : base_occurrence.effective_job_title;
+  const start_time = Object.prototype.hasOwnProperty.call(input, 'start_time')
+    ? require_time(input.start_time, 'start_time')
+    : base_occurrence.start_time;
+  const end_time = Object.prototype.hasOwnProperty.call(input, 'end_time')
+    ? require_time(input.end_time, 'end_time')
+    : base_occurrence.end_time;
+  const notes = Object.prototype.hasOwnProperty.call(input, 'notes')
+    ? clean_text(input.notes)
+    : base_occurrence.notes;
+  const timestamp = now_iso(now);
+  const override_id = current?.id || crypto.randomUUID();
+
+  await db.prepare(`
+    INSERT INTO work_shift_occurrence_overrides (
+      id, user_id, shift_template_id, occurrence_date, effective_date, employer_name,
+      job_title, start_time, end_time, notes, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    ON CONFLICT(user_id, shift_template_id, occurrence_date) DO UPDATE SET
+      effective_date = excluded.effective_date,
+      employer_name = excluded.employer_name,
+      job_title = excluded.job_title,
+      start_time = excluded.start_time,
+      end_time = excluded.end_time,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at
+  `).bind(
+    override_id,
+    user_id,
+    shift_id,
+    occurrence_date,
+    effective_date,
+    employer_name,
+    job_title,
+    start_time,
+    end_time,
+    notes,
+    current?.created_at || timestamp,
+    timestamp,
+  ).run();
+
+  const saved = await get_work_shift_occurrence_override(db, user_id, shift_id, occurrence_date);
+  const occurrence = work_shift_occurrence_with_override(template, occurrence_date, false, saved);
+  await record_sync_change(db, {
+    user_id,
+    entity_type: 'work_shift_occurrence_override',
+    entity_id: saved.id,
+    operation: current ? 'update' : 'create',
+    record_json: occurrence,
+    scope_json: work_shift_override_sync_scope(occurrence_date, current?.effective_date, effective_date),
+    source: 'api',
+  });
+  return occurrence;
 }
 
 export async function list_work_shift_skips(db, user_id, template_ids = []) {
@@ -598,15 +737,32 @@ export async function list_work_shift_occurrences(db, {
 }) {
   require_range(start_date, end_date);
   const templates = await list_work_shift_templates(db, user_id, { include_archived });
-  const skips = await list_work_shift_skips(db, user_id, templates.map((template) => template.id));
-  return templates
-    .flatMap((template) => expand_work_shift_template(template, {
+  const template_ids = templates.map((template) => template.id);
+  const [skips, overrides] = await Promise.all([
+    list_work_shift_skips(db, user_id, template_ids),
+    list_work_shift_occurrence_overrides(db, user_id, template_ids),
+  ]);
+  const occurrences = templates.flatMap((template) => {
+    const template_skips = skips.get(template.id) || new Set();
+    const template_overrides = overrides.get(template.id) || new Map();
+    const generated = expand_work_shift_template(template, {
       start_date,
       end_date,
-      skips: skips.get(template.id) || new Set(),
+      skips: template_skips,
       include_skipped,
-    }))
-    .sort((left, right) => (
+    }).filter((occurrence) => !template_overrides.has(occurrence.occurrence_date));
+    const edited = [...template_overrides.values()]
+      .filter((override) => override.effective_date >= start_date && override.effective_date <= end_date)
+      .filter((override) => include_skipped || !template_skips.has(override.occurrence_date))
+      .map((override) => work_shift_occurrence_with_override(
+        template,
+        override.occurrence_date,
+        template_skips.has(override.occurrence_date),
+        override,
+      ));
+    return [...generated, ...edited];
+  });
+  return occurrences.sort((left, right) => (
       left.date.localeCompare(right.date)
       || left.start_time.localeCompare(right.start_time)
       || left.employer_name.localeCompare(right.employer_name)
