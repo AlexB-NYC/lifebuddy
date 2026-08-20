@@ -8,7 +8,9 @@ import {
   create_work_employer,
   create_work_shift_template,
   expand_work_shift_template,
+  list_work_shift_occurrence_overrides,
   list_work_shift_occurrences,
+  list_work_shift_skips,
   set_work_shift_skip,
   upsert_work_shift_occurrence_override,
   update_work_employer,
@@ -31,6 +33,48 @@ test('work shift occurrence override migration creates the detached-instance tab
   assert.match(sql, /UNIQUE \(user_id, shift_template_id, occurrence_date\)/i);
   assert.match(sql, /effective_date TEXT NOT NULL/i);
   assert.match(sql, /idx_work_shift_occurrence_overrides_effective_date/i);
+});
+
+test('work shift metadata lookups stay within the D1 100-variable limit', async () => {
+  const db = new FakeD1();
+  const template_ids = Array.from({ length: 101 }, (_, index) => `shift-${index}`);
+  const prepared_sql = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    prepared_sql.push(sql);
+    const variable_numbers = [...sql.matchAll(/\?(\d+)/g)].map((match) => Number(match[1]));
+    assert.ok(Math.max(...variable_numbers) <= 100);
+    return prepare(sql);
+  };
+  db.work_shift_occurrence_overrides.set('test-user:shift-100:2026-06-01', {
+    id: 'override-100',
+    user_id: 'test-user',
+    shift_template_id: 'shift-100',
+    occurrence_date: '2026-06-01',
+    effective_date: '2026-06-02',
+    employer_name: 'ACME',
+    job_title: 'Server',
+    start_time: '08:00',
+    end_time: '16:00',
+    notes: null,
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+  db.work_shift_skips.set('test-user:shift-100:2026-06-08', {
+    id: 'skip-100',
+    user_id: 'test-user',
+    shift_template_id: 'shift-100',
+    occurrence_date: '2026-06-08',
+    created_at: '2026-06-01T00:00:00.000Z',
+    updated_at: '2026-06-01T00:00:00.000Z',
+  });
+
+  const overrides = await list_work_shift_occurrence_overrides(db, 'test-user', template_ids);
+  const skips = await list_work_shift_skips(db, 'test-user', template_ids);
+
+  assert.equal(prepared_sql.length, 4);
+  assert.equal(overrides.get('shift-100').get('2026-06-01').effective_date, '2026-06-02');
+  assert.equal(skips.get('shift-100').has('2026-06-08'), true);
 });
 
 test('work shift expansion supports every Monday through June with inclusive boundaries', async () => {

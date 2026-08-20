@@ -576,21 +576,34 @@ export async function get_work_shift_occurrence_override(db, user_id, shift_id, 
   `).bind(user_id, shift_id, occurrence_date).first());
 }
 
+// D1 accepts numbered variables ?1 through ?100; user_id consumes the first slot.
+const WORK_SHIFT_TEMPLATE_QUERY_BATCH_SIZE = 99;
+
+function work_shift_template_id_batches(template_ids) {
+  const batches = [];
+  for (let offset = 0; offset < template_ids.length; offset += WORK_SHIFT_TEMPLATE_QUERY_BATCH_SIZE) {
+    batches.push(template_ids.slice(offset, offset + WORK_SHIFT_TEMPLATE_QUERY_BATCH_SIZE));
+  }
+  return batches;
+}
+
 export async function list_work_shift_occurrence_overrides(db, user_id, template_ids = []) {
   if (!template_ids.length) return new Map();
-  const placeholders = template_ids.map((_, index) => `?${index + 2}`).join(', ');
-  const result = await db.prepare(`
-    SELECT id, user_id, shift_template_id, occurrence_date, effective_date, employer_name,
-      job_title, start_time, end_time, notes, created_at, updated_at
-    FROM work_shift_occurrence_overrides
-    WHERE user_id = ?1 AND shift_template_id IN (${placeholders})
-    ORDER BY effective_date ASC, start_time ASC
-  `).bind(user_id, ...template_ids).all();
   const map = new Map();
-  for (const raw of result.results || []) {
-    const row = normalize_work_shift_occurrence_override(raw);
-    if (!map.has(row.shift_template_id)) map.set(row.shift_template_id, new Map());
-    map.get(row.shift_template_id).set(row.occurrence_date, row);
+  for (const batch of work_shift_template_id_batches(template_ids)) {
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ');
+    const result = await db.prepare(`
+      SELECT id, user_id, shift_template_id, occurrence_date, effective_date, employer_name,
+        job_title, start_time, end_time, notes, created_at, updated_at
+      FROM work_shift_occurrence_overrides
+      WHERE user_id = ?1 AND shift_template_id IN (${placeholders})
+      ORDER BY effective_date ASC, start_time ASC
+    `).bind(user_id, ...batch).all();
+    for (const raw of result.results || []) {
+      const row = normalize_work_shift_occurrence_override(raw);
+      if (!map.has(row.shift_template_id)) map.set(row.shift_template_id, new Map());
+      map.get(row.shift_template_id).set(row.occurrence_date, row);
+    }
   }
   return map;
 }
@@ -685,17 +698,19 @@ export async function upsert_work_shift_occurrence_override(db, user_id, shift_i
 
 export async function list_work_shift_skips(db, user_id, template_ids = []) {
   if (!template_ids.length) return new Map();
-  const placeholders = template_ids.map((_, index) => `?${index + 2}`).join(', ');
-  const result = await db.prepare(`
-    SELECT shift_template_id, occurrence_date
-    FROM work_shift_skips
-    WHERE user_id = ?1 AND shift_template_id IN (${placeholders})
-    ORDER BY occurrence_date ASC
-  `).bind(user_id, ...template_ids).all();
   const map = new Map();
-  for (const row of result.results || []) {
-    if (!map.has(row.shift_template_id)) map.set(row.shift_template_id, new Set());
-    map.get(row.shift_template_id).add(row.occurrence_date);
+  for (const batch of work_shift_template_id_batches(template_ids)) {
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ');
+    const result = await db.prepare(`
+      SELECT shift_template_id, occurrence_date
+      FROM work_shift_skips
+      WHERE user_id = ?1 AND shift_template_id IN (${placeholders})
+      ORDER BY occurrence_date ASC
+    `).bind(user_id, ...batch).all();
+    for (const row of result.results || []) {
+      if (!map.has(row.shift_template_id)) map.set(row.shift_template_id, new Set());
+      map.get(row.shift_template_id).add(row.occurrence_date);
+    }
   }
   return map;
 }
