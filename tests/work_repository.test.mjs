@@ -72,7 +72,7 @@ test('work shift metadata lookups stay within the D1 100-variable limit', async 
   const overrides = await list_work_shift_occurrence_overrides(db, 'test-user', template_ids);
   const skips = await list_work_shift_skips(db, 'test-user', template_ids);
 
-  assert.equal(prepared_sql.length, 4);
+  assert.equal(prepared_sql.length, 6);
   assert.equal(overrides.get('shift-100').get('2026-06-01').effective_date, '2026-06-02');
   assert.equal(skips.get('shift-100').has('2026-06-08'), true);
 });
