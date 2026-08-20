@@ -1053,3 +1053,104 @@ test('recurring occurrence edit stores one override and updates projections with
     ['Special rent', -2500, 'recurring_occurrence'],
   ]);
 });
+
+test('finance list metadata queries stay within the D1 100-variable limit', async () => {
+  const db = new FakeD1();
+  await ensure_finance_system_accounts(db, 'default');
+  const accounts = [...db.finance_accounts.values()];
+  const bank = accounts.find((account) => account.is_default_bank_account);
+  const offset = accounts.find((account) => account.account_type === 'expense');
+  const timestamp = '2026-06-01T00:00:00.000Z';
+
+  for (let index = 0; index < 101; index += 1) {
+    const entry_id = `entry-${index}`;
+    db.finance_journal_entries.set(entry_id, {
+      id: entry_id,
+      user_id: 'default',
+      entry_date: '2026-06-01',
+      description: `Posted ${index}`,
+      source: 'web',
+      raw_input: null,
+      recurring_template_id: null,
+      occurrence_date: null,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+    db.finance_journal_lines.set(`${entry_id}:offset`, {
+      id: `${entry_id}:offset`,
+      entry_id,
+      account_id: offset.id,
+      debit_cents: 100,
+      credit_cents: 0,
+      memo: null,
+      created_at: timestamp,
+    });
+    db.finance_journal_lines.set(`${entry_id}:bank`, {
+      id: `${entry_id}:bank`,
+      entry_id,
+      account_id: bank.id,
+      debit_cents: 0,
+      credit_cents: 100,
+      memo: null,
+      created_at: timestamp,
+    });
+
+    const template_id = `template-${index}`;
+    db.finance_recurring_templates.set(template_id, {
+      id: template_id,
+      user_id: 'default',
+      description: `Recurring ${index}`,
+      start_date: '2026-06-01',
+      end_date: '2026-06-01',
+      frequency: 'daily',
+      interval: 1,
+      bank_account_id: bank.id,
+      offset_account_id: offset.id,
+      amount_cents: 100,
+      entry_kind: 'expense',
+      source: 'web',
+      raw_input: null,
+      is_archived: 0,
+      monthly_days: null,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+  }
+
+  db.finance_recurring_skips.set('template-99:2026-06-01', {
+    id: 'skip-99',
+    recurring_template_id: 'template-99',
+    occurrence_date: '2026-06-01',
+    created_at: timestamp,
+  });
+  db.finance_recurring_occurrence_overrides.set('default:template-100:2026-06-01', {
+    id: 'override-100',
+    user_id: 'default',
+    recurring_entry_id: 'template-100',
+    occurrence_date: '2026-06-01',
+    journal_entry_id: 'entry-100',
+    created_at: timestamp,
+    updated_at: timestamp,
+  });
+
+  const prepared_sql = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    prepared_sql.push(sql);
+    const variable_numbers = [...sql.matchAll(/\?(\d+)/g)].map((match) => Number(match[1]));
+    if (variable_numbers.length) assert.ok(Math.max(...variable_numbers) <= 100, sql);
+    return prepare(sql);
+  };
+
+  const entries = await list_finance_entries(db, {
+    user_id: 'default',
+    start_date: '2026-06-01',
+    end_date: '2026-06-01',
+  });
+
+  assert.equal(entries.length, 200);
+  assert.equal(entries.some((entry) => entry.id === 'template-99:2026-06-01'), false);
+  assert.equal(entries.some((entry) => entry.id === 'template-100:2026-06-01'), false);
+  assert.equal(prepared_sql.filter((sql) => sql.includes('FROM finance_journal_lines')).length, 3);
+  assert.equal(prepared_sql.filter((sql) => sql.includes('FROM finance_recurring_occurrence_overrides')).length, 3);
+});

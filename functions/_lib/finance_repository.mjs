@@ -26,6 +26,7 @@ const ENTRY_KINDS = new Set(['expense', 'income']);
 const SOURCES = new Set(['web', 'telegram', 'api', 'recurring']);
 const MAX_MONEY_CENTS = 999999999999;
 const MAX_OCCURRENCES = 2000;
+const FINANCE_LIST_QUERY_BATCH_SIZE = 50;
 const FINANCE_ENTRY_TAG_ENTITY = 'finance_entry';
 const FINANCE_TEMPLATE_TAG_ENTITY = 'finance_recurring_template';
 
@@ -1079,18 +1080,21 @@ export async function create_loan_finance_entry(db, {
 
 async function list_journal_lines_for_entries(db, entry_ids) {
   if (!entry_ids.length) return new Map();
-  const placeholders = entry_ids.map((_, index) => `?${index + 1}`).join(', ');
-  const result = await db.prepare(`
-    SELECT ${LINE_FIELDS}
-    FROM finance_journal_lines
-    WHERE entry_id IN (${placeholders})
-    ORDER BY created_at ASC
-  `).bind(...entry_ids).all();
-
   const by_entry = new Map();
-  for (const row of result.results || []) {
-    if (!by_entry.has(row.entry_id)) by_entry.set(row.entry_id, []);
-    by_entry.get(row.entry_id).push(normalize_line(row));
+  for (let offset = 0; offset < entry_ids.length; offset += FINANCE_LIST_QUERY_BATCH_SIZE) {
+    const batch = entry_ids.slice(offset, offset + FINANCE_LIST_QUERY_BATCH_SIZE);
+    const placeholders = batch.map((_, index) => `?${index + 1}`).join(', ');
+    const result = await db.prepare(`
+      SELECT ${LINE_FIELDS}
+      FROM finance_journal_lines
+      WHERE entry_id IN (${placeholders})
+      ORDER BY created_at ASC
+    `).bind(...batch).all();
+
+    for (const row of result.results || []) {
+      if (!by_entry.has(row.entry_id)) by_entry.set(row.entry_id, []);
+      by_entry.get(row.entry_id).push(normalize_line(row));
+    }
   }
   return by_entry;
 }
@@ -1802,17 +1806,20 @@ export async function delete_recurring_template(db, user_id, template_id, now = 
 
 export async function list_recurring_skips(db, template_ids = []) {
   if (!template_ids.length) return new Map();
-  const placeholders = template_ids.map((_, index) => `?${index + 1}`).join(', ');
-  const result = await db.prepare(`
-    SELECT recurring_template_id, occurrence_date
-    FROM finance_recurring_skips
-    WHERE recurring_template_id IN (${placeholders})
-    ORDER BY occurrence_date ASC
-  `).bind(...template_ids).all();
   const map = new Map();
-  for (const row of result.results || []) {
-    if (!map.has(row.recurring_template_id)) map.set(row.recurring_template_id, new Set());
-    map.get(row.recurring_template_id).add(row.occurrence_date);
+  for (let offset = 0; offset < template_ids.length; offset += FINANCE_LIST_QUERY_BATCH_SIZE) {
+    const batch = template_ids.slice(offset, offset + FINANCE_LIST_QUERY_BATCH_SIZE);
+    const placeholders = batch.map((_, index) => `?${index + 1}`).join(', ');
+    const result = await db.prepare(`
+      SELECT recurring_template_id, occurrence_date
+      FROM finance_recurring_skips
+      WHERE recurring_template_id IN (${placeholders})
+      ORDER BY occurrence_date ASC
+    `).bind(...batch).all();
+    for (const row of result.results || []) {
+      if (!map.has(row.recurring_template_id)) map.set(row.recurring_template_id, new Set());
+      map.get(row.recurring_template_id).add(row.occurrence_date);
+    }
   }
   return map;
 }
@@ -1847,20 +1854,23 @@ export async function set_recurring_skip(db, user_id, template_id, occurrence_da
 
 async function list_recurring_overrides(db, user_id, template_ids = [], { start_date = null, end_date = null } = {}) {
   if (!template_ids.length) return new Map();
-  const placeholders = template_ids.map((_, index) => `?${index + 2}`).join(', ');
-  const binds = [user_id, ...template_ids];
-  let date_filter = '';
-  if (start_date && end_date) {
-    date_filter = ` AND occurrence_date >= ?${binds.length + 1} AND occurrence_date <= ?${binds.length + 2}`;
-    binds.push(start_date, end_date);
-  }
-  const result = await db.prepare(`
-    SELECT id, user_id, recurring_entry_id, occurrence_date, journal_entry_id, created_at, updated_at
-    FROM finance_recurring_occurrence_overrides
-    WHERE user_id = ?1 AND recurring_entry_id IN (${placeholders})${date_filter}
-  `).bind(...binds).all();
   const map = new Map();
-  for (const row of result.results || []) map.set(`${row.recurring_entry_id}:${row.occurrence_date}`, row);
+  for (let offset = 0; offset < template_ids.length; offset += FINANCE_LIST_QUERY_BATCH_SIZE) {
+    const batch = template_ids.slice(offset, offset + FINANCE_LIST_QUERY_BATCH_SIZE);
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ');
+    const binds = [user_id, ...batch];
+    let date_filter = '';
+    if (start_date && end_date) {
+      date_filter = ` AND occurrence_date >= ?${binds.length + 1} AND occurrence_date <= ?${binds.length + 2}`;
+      binds.push(start_date, end_date);
+    }
+    const result = await db.prepare(`
+      SELECT id, user_id, recurring_entry_id, occurrence_date, journal_entry_id, created_at, updated_at
+      FROM finance_recurring_occurrence_overrides
+      WHERE user_id = ?1 AND recurring_entry_id IN (${placeholders})${date_filter}
+    `).bind(...binds).all();
+    for (const row of result.results || []) map.set(`${row.recurring_entry_id}:${row.occurrence_date}`, row);
+  }
   return map;
 }
 

@@ -29,6 +29,7 @@ const VALID_BLOCK_TYPES = new Set(['single', 'group', 'workout_ref']);
 const VALID_GROUP_VARIATION_MODES = new Set(['repeat', 'rounds']);
 const VALID_DISTANCE_UNITS = new Set(['mi', 'km', 'm']);
 const MAX_WORKOUT_REFERENCE_DEPTH = 5;
+const FITNESS_LIST_QUERY_BATCH_SIZE = 50;
 const VALID_WORKOUT_DELETE_REFERENCE_ACTIONS = new Set(['delete_references', 'keep_standalone']);
 const WORKOUT_DELETE_REFERENCE_ACTIONS = ['delete_references', 'keep_standalone', 'cancel'];
 const GENERIC_EXERCISE_LIST_NAMES = new Set(['', 'exercise list', 'exercises']);
@@ -1280,33 +1281,37 @@ async function workout_blocks_for_workouts(db, workout_ids, { user_id = null, de
   await ensure_fitness_workout_item_delta_schema(db);
   const ids = [...new Set((workout_ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
   if (!ids.length) return new Map();
-  const placeholders = ids.map((_, index) => `?${index + 1}`).join(', ');
-
-  const block_result = await db.prepare(`
-    SELECT ${BLOCK_FIELDS}
-    FROM fitness_workout_blocks
-    WHERE workout_id IN (${placeholders})
-    ORDER BY workout_id ASC, position ASC, id ASC
-  `).bind(...ids).all();
-  const blocks = (block_result.results || []).map(normalize_workout_block).filter(Boolean);
-
-  const item_result = await db.prepare(`
-    SELECT i.id, i.block_id, b.workout_id, i.round_number, i.position, i.exercise_id,
-           i.reps, i.duration_seconds, i.distance_value, i.distance_unit,
-           i.reps_delta, i.duration_delta_seconds, i.distance_delta_value,
-           i.sets, i.notes, i.created_at, i.updated_at,
-           e.name AS exercise_name
-    FROM fitness_workout_block_items i
-    JOIN fitness_workout_blocks b ON b.id = i.block_id
-    JOIN fitness_exercises e ON e.id = i.exercise_id
-    WHERE b.workout_id IN (${placeholders})
-    ORDER BY b.workout_id ASC, b.position ASC, i.round_number ASC, i.position ASC, i.id ASC
-  `).bind(...ids).all();
-
+  const blocks = [];
   const items_by_block = new Map();
-  for (const item of (item_result.results || []).map(normalize_workout_item).filter(Boolean)) {
-    if (!items_by_block.has(item.block_id)) items_by_block.set(item.block_id, []);
-    items_by_block.get(item.block_id).push(item);
+  for (let offset = 0; offset < ids.length; offset += FITNESS_LIST_QUERY_BATCH_SIZE) {
+    const batch = ids.slice(offset, offset + FITNESS_LIST_QUERY_BATCH_SIZE);
+    const placeholders = batch.map((_, index) => `?${index + 1}`).join(', ');
+
+    const block_result = await db.prepare(`
+      SELECT ${BLOCK_FIELDS}
+      FROM fitness_workout_blocks
+      WHERE workout_id IN (${placeholders})
+      ORDER BY workout_id ASC, position ASC, id ASC
+    `).bind(...batch).all();
+    blocks.push(...(block_result.results || []).map(normalize_workout_block).filter(Boolean));
+
+    const item_result = await db.prepare(`
+      SELECT i.id, i.block_id, b.workout_id, i.round_number, i.position, i.exercise_id,
+             i.reps, i.duration_seconds, i.distance_value, i.distance_unit,
+             i.reps_delta, i.duration_delta_seconds, i.distance_delta_value,
+             i.sets, i.notes, i.created_at, i.updated_at,
+             e.name AS exercise_name
+      FROM fitness_workout_block_items i
+      JOIN fitness_workout_blocks b ON b.id = i.block_id
+      JOIN fitness_exercises e ON e.id = i.exercise_id
+      WHERE b.workout_id IN (${placeholders})
+      ORDER BY b.workout_id ASC, b.position ASC, i.round_number ASC, i.position ASC, i.id ASC
+    `).bind(...batch).all();
+
+    for (const item of (item_result.results || []).map(normalize_workout_item).filter(Boolean)) {
+      if (!items_by_block.has(item.block_id)) items_by_block.set(item.block_id, []);
+      items_by_block.get(item.block_id).push(item);
+    }
   }
 
   const by_workout = new Map(ids.map((id) => [id, []]));

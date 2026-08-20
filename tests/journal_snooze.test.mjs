@@ -125,3 +125,32 @@ test('journal snooze rows upsert, attach, filter, and clear idempotently', async
   await clear_journal_entry_snooze(db, 'default', entry.id);
   assert.equal(await get_journal_entry_snooze(db, 'default', entry.id), null);
 });
+
+test('journal snooze lookups stay within the D1 100-variable limit', async () => {
+  const db = new FakeD1();
+  const entries = Array.from({ length: 101 }, (_, index) => ({
+    id: `entry-${index}`,
+    user_id: 'default',
+    title: `Entry ${index}`,
+  }));
+  await upsert_journal_entry_snooze(db, {
+    user_id: 'default',
+    entry_id: 'entry-100',
+    snoozed_until: '2026-06-25T10:00:00.000Z',
+    now: fixed_now,
+  });
+
+  const prepared_sql = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    prepared_sql.push(sql);
+    const variable_numbers = [...sql.matchAll(/\?(\d+)/g)].map((match) => Number(match[1]));
+    if (variable_numbers.length) assert.ok(Math.max(...variable_numbers) <= 100);
+    return prepare(sql);
+  };
+
+  const attached = await attach_snoozes_to_journal_entries(db, entries);
+
+  assert.equal(prepared_sql.length, 3);
+  assert.equal(attached[100].snoozed_until, '2026-06-25T10:00:00.000Z');
+});

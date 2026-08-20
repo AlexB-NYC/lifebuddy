@@ -1,32 +1,55 @@
-async function request_json(path, options = {}) {
-  const _response = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
+function report_request_failure(error, { path, method }) {
+  const request_error = error instanceof Error ? error : new Error(String(error || 'Request failed'));
+  request_error.request_path = path;
+  request_error.request_method = method;
+  console.error('[lifebuddy:api]', 'Request failed', {
+    method,
+    path,
+    status: request_error.status ?? null,
+    message: request_error.message,
   });
-  const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
-  if (!_response.ok || !_payload.success) {
-    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
-    error.status = _response.status;
-    error.payload = _payload;
-    throw error;
+  return request_error;
+}
+
+async function request_json(path, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  try {
+    const _response = await fetch(path, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options,
+    });
+    const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
+    if (!_response.ok || !_payload.success) {
+      const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+      error.status = _response.status;
+      error.payload = _payload;
+      throw error;
+    }
+    return _payload.data;
+  } catch (error) {
+    throw report_request_failure(error, { path, method });
   }
-  return _payload.data;
 }
 
 async function request_form(path, form_data, options = {}) {
-  const _response = await fetch(path, {
-    ...options,
-    method: options.method || 'POST',
-    body: form_data,
-  });
-  const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
-  if (!_response.ok || !_payload.success) {
-    const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
-    error.status = _response.status;
-    error.payload = _payload;
-    throw error;
+  const method = String(options.method || 'POST').toUpperCase();
+  try {
+    const _response = await fetch(path, {
+      ...options,
+      method,
+      body: form_data,
+    });
+    const _payload = await _response.json().catch(() => ({ success: false, error: 'Invalid response JSON' }));
+    if (!_response.ok || !_payload.success) {
+      const error = new Error(_payload.message || _payload.error || `Request failed: ${_response.status}`);
+      error.status = _response.status;
+      error.payload = _payload;
+      throw error;
+    }
+    return _payload.data;
+  } catch (error) {
+    throw report_request_failure(error, { path, method });
   }
-  return _payload.data;
 }
 
 export const auth_api = {

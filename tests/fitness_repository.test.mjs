@@ -1438,3 +1438,34 @@ test('calendar range includes scheduled workouts separately from Journal entries
   assert.equal(days[0].journal_notes.length, 0);
   assert.equal(days[0].entries.length, 0);
 });
+
+test('fitness workout content queries stay within the D1 100-variable limit', async () => {
+  const db = new FakeD1();
+  const timestamp = '2026-06-01T00:00:00.000Z';
+  for (let index = 1; index <= 101; index += 1) {
+    db.fitness_workouts.set(index, {
+      id: index,
+      user_id: 'test-user',
+      name: `Workout ${String(index).padStart(3, '0')}`,
+      notes: null,
+      archived_at: null,
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+  }
+
+  const prepared_sql = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    prepared_sql.push(sql);
+    const variable_numbers = [...sql.matchAll(/\?(\d+)/g)].map((match) => Number(match[1]));
+    if (variable_numbers.length) assert.ok(Math.max(...variable_numbers) <= 100, sql);
+    return prepare(sql);
+  };
+
+  const workouts = await list_fitness_workouts(db, 'test-user');
+
+  assert.equal(workouts.length, 101);
+  assert.equal(prepared_sql.filter((sql) => sql.includes('FROM fitness_workout_blocks\n')).length, 3);
+  assert.equal(prepared_sql.filter((sql) => sql.includes('FROM fitness_workout_block_items')).length, 3);
+});
