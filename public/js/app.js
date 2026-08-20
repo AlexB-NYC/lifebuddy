@@ -271,28 +271,46 @@ async function bootstrap_cache_from_server() {
   return cache;
 }
 
+function clear_sync_error() {
+  const status = document.getElementById('journal-status');
+  if (status?.textContent?.startsWith('Unable to sync local cache:')) status.textContent = '';
+}
+
 async function sync_incremental_cache() {
   if (!cache_storage) return;
+  const last_change_id = cache_meta?.last_change_id || 0;
+  let sync_phase = 'fetch_changes';
   try {
-    const sync_data = await sync_api.changes(cache_meta?.last_change_id || 0);
+    const sync_data = await sync_api.changes(last_change_id);
     if (sync_data.requires_full_resync) {
+      sync_phase = 'bootstrap_cache';
       await bootstrap_cache_from_server();
-      if (calendar_store.initialized) await reload_calendar_data(calendar_store);
+      if (calendar_store.initialized) {
+        sync_phase = 'refresh_calendar_after_bootstrap';
+        await reload_calendar_data(calendar_store);
+      }
+      sync_phase = 'render';
       render_current();
+      clear_sync_error();
       return;
     }
 
+    sync_phase = 'apply_changes';
     const { cache, dirty } = apply_sync_changes(current_cache(), sync_data.changes || [], sync_data);
     write_lifebuddy_cache(cache, cache_storage);
     hydrate_stores_from_cache(cache);
 
-    if (dirty.calendar && calendar_store.initialized) await reload_calendar_data(calendar_store);
-    else if (dirty.calendar) {
-      calendar_store.loaded_months.clear();
-      calendar_store.day_data_by_date.clear();
-      calendar_store.finance_balances_by_date.clear();
+    if (dirty.calendar) {
+      sync_phase = 'refresh_calendar';
+      if (calendar_store.initialized) await reload_calendar_data(calendar_store);
+      else {
+        calendar_store.loaded_months.clear();
+        calendar_store.day_data_by_date.clear();
+        calendar_store.finance_balances_by_date.clear();
+      }
     }
     if (dirty.finances && finance_store.initialized && is_view_visible('finances-view')) {
+      sync_phase = 'refresh_finances';
       debug_finances('sync dirty handling', {
         action: 'refresh-visible',
         range: { start_date: finance_store.start_date, end_date: finance_store.end_date },
@@ -308,18 +326,30 @@ async function sync_incremental_cache() {
       finance_store.initialized = false;
     }
     if (dirty.work && work_store.initialized && is_view_visible('work-view')) {
+      sync_phase = 'refresh_work';
       await load_work_data(work_store);
       render_work(work_store);
     } else if (dirty.work) {
       work_store.initialized = false;
     }
+    sync_phase = 'render';
     render_current();
+    sync_phase = 'persist_cache';
     persist_current_cache({
       last_change_id: sync_data.latest_change_id,
       last_sync_at: sync_data.server_time,
       latest_changed_at: sync_data.latest_changed_at,
     });
+    clear_sync_error();
   } catch (error) {
+    console.error('[lifebuddy:sync]', 'Local cache sync failed', {
+      phase: sync_phase,
+      last_change_id,
+      request_method: error.request_method || null,
+      request_path: error.request_path || null,
+      status: error.status ?? null,
+      message: error.message,
+    });
     const status = document.getElementById('journal-status');
     if (status) status.textContent = `Unable to sync local cache: ${error.message}`;
   }

@@ -7,6 +7,7 @@ export const DEFAULT_JOURNAL_SNOOZE = Object.freeze({
 });
 
 const SNOOZE_ENTITY_TYPE = 'journal_entry';
+const JOURNAL_SNOOZE_QUERY_BATCH_SIZE = 50;
 const SNOOZE_MODES = new Set(['for', 'until']);
 const SNOOZE_UNITS = new Set(['hours', 'days']);
 const SNOOZE_LIMITS = Object.freeze({
@@ -95,16 +96,19 @@ export async function attach_snoozes_to_journal_entries(db, entries = []) {
   for (const [user_id, ids] of by_user.entries()) {
     const unique_ids = [...new Set(ids)];
     if (!unique_ids.length) continue;
-    const placeholders = unique_ids.map((_, index) => `?${index + 3}`).join(', ');
-    const result = await db.prepare(`
-      SELECT id, user_id, entity_type, entity_id, snoozed_until, created_at, updated_at
-      FROM entry_snoozes
-      WHERE user_id = ?1
-        AND entity_type = ?2
-        AND entity_id IN (${placeholders})
-    `).bind(user_id, SNOOZE_ENTITY_TYPE, ...unique_ids).all();
-    for (const row of result.results || []) {
-      snoozes.set(`${row.user_id}:${row.entity_id}`, row);
+    for (let offset = 0; offset < unique_ids.length; offset += JOURNAL_SNOOZE_QUERY_BATCH_SIZE) {
+      const batch = unique_ids.slice(offset, offset + JOURNAL_SNOOZE_QUERY_BATCH_SIZE);
+      const placeholders = batch.map((_, index) => `?${index + 3}`).join(', ');
+      const result = await db.prepare(`
+        SELECT id, user_id, entity_type, entity_id, snoozed_until, created_at, updated_at
+        FROM entry_snoozes
+        WHERE user_id = ?1
+          AND entity_type = ?2
+          AND entity_id IN (${placeholders})
+      `).bind(user_id, SNOOZE_ENTITY_TYPE, ...batch).all();
+      for (const row of result.results || []) {
+        snoozes.set(`${row.user_id}:${row.entity_id}`, row);
+      }
     }
   }
 
