@@ -109,29 +109,35 @@ export async function set_entity_tags(db, user_id, entity_type, entity_id, tag_n
   return tags;
 }
 
+// Stay comfortably below D1's ?1 through ?100 numbered-variable ceiling.
+const TAG_ENTITY_QUERY_BATCH_SIZE = 50;
+
 export async function get_tags_for_entities(db, user_id, entity_type, entity_ids) {
   const ids = [...new Set((entity_ids || []).filter(Boolean))];
   const tag_map = Object.fromEntries(ids.map((id) => [id, []]));
   if (!ids.length) return tag_map;
 
-  const placeholders = ids.map((_, index) => `?${index + 3}`).join(', ');
-  const result = await db.prepare(`
-    SELECT tg.entity_id, t.id, t.name, t.slug
-    FROM taggings tg
-    JOIN tags t ON t.id = tg.tag_id AND t.user_id = tg.user_id
-    WHERE tg.user_id = ?1
-      AND tg.entity_type = ?2
-      AND tg.entity_id IN (${placeholders})
-    ORDER BY lower(t.name), t.name
-  `).bind(user_id, entity_type, ...ids).all();
+  for (let offset = 0; offset < ids.length; offset += TAG_ENTITY_QUERY_BATCH_SIZE) {
+    const batch = ids.slice(offset, offset + TAG_ENTITY_QUERY_BATCH_SIZE);
+    const placeholders = batch.map((_, index) => `?${index + 3}`).join(', ');
+    const result = await db.prepare(`
+      SELECT tg.entity_id, t.id, t.name, t.slug
+      FROM taggings tg
+      JOIN tags t ON t.id = tg.tag_id AND t.user_id = tg.user_id
+      WHERE tg.user_id = ?1
+        AND tg.entity_type = ?2
+        AND tg.entity_id IN (${placeholders})
+      ORDER BY lower(t.name), t.name
+    `).bind(user_id, entity_type, ...batch).all();
 
-  for (const row of result.results || []) {
-    if (!tag_map[row.entity_id]) tag_map[row.entity_id] = [];
-    tag_map[row.entity_id].push({
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-    });
+    for (const row of result.results || []) {
+      if (!tag_map[row.entity_id]) tag_map[row.entity_id] = [];
+      tag_map[row.entity_id].push({
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+      });
+    }
   }
 
   return tag_map;

@@ -44,3 +44,23 @@ test('sets and replaces entity tags', async () => {
   const all_tags = await list_tags(db, 'user-1');
   assert.deepEqual(all_tags.map((tag) => tag.slug), ['acme', 'errands', 'home']);
 });
+
+test('entity tag lookups stay within the D1 100-variable limit', async () => {
+  const db = new FakeD1();
+  const entity_ids = Array.from({ length: 99 }, (_, index) => `journal-${index}`);
+  await set_entity_tags(db, 'user-1', 'journal_entry', 'journal-98', ['later batch']);
+
+  const prepared_sql = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    prepared_sql.push(sql);
+    const variable_numbers = [...sql.matchAll(/\?(\d+)/g)].map((match) => Number(match[1]));
+    assert.ok(Math.max(...variable_numbers) <= 100);
+    return prepare(sql);
+  };
+
+  const tags = await get_tags_for_entities(db, 'user-1', 'journal_entry', entity_ids);
+
+  assert.equal(prepared_sql.length, 2);
+  assert.deepEqual(tags['journal-98'].map((tag) => tag.name), ['later batch']);
+});

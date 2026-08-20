@@ -576,8 +576,8 @@ export async function get_work_shift_occurrence_override(db, user_id, shift_id, 
   `).bind(user_id, shift_id, occurrence_date).first());
 }
 
-// D1 accepts numbered variables ?1 through ?100; user_id consumes the first slot.
-const WORK_SHIFT_TEMPLATE_QUERY_BATCH_SIZE = 99;
+// Stay comfortably below D1's ?1 through ?100 numbered-variable ceiling.
+const WORK_SHIFT_TEMPLATE_QUERY_BATCH_SIZE = 50;
 
 function work_shift_template_id_batches(template_ids) {
   const batches = [];
