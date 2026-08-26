@@ -10,6 +10,9 @@ function seed_card(db, {
   user_id = 'test-user',
   subject = 'spanish',
   snooze_stage = 0,
+  snoozed_until = null,
+  snoozed_forever = 0,
+  last_snooze_option = null,
 } = {}) {
   db.knowledge_flash_cards.set(id, {
     id,
@@ -18,8 +21,9 @@ function seed_card(db, {
     front: `front-${id}`,
     back: `back-${id}`,
     snooze_stage,
-    snoozed_until: null,
-    snoozed_forever: 0,
+    snoozed_until,
+    snoozed_forever,
+    last_snooze_option,
   });
 }
 
@@ -50,6 +54,14 @@ test('knowledge flash-card API lists the authenticated user subject', async () =
   assert.equal(payload.success, true);
   assert.equal(payload.data.subject, 'spanish');
   assert.deepEqual(payload.data.cards.map((card) => card.id), [1]);
+  assert.deepEqual(payload.data.category_counts, {
+    learning: 1,
+    familiar: 0,
+    learned: 0,
+    memorized: 0,
+    review: 0,
+    known: 0,
+  });
 });
 
 test('knowledge flash-card API validates subject and storage', async () => {
@@ -89,7 +101,16 @@ test('snoozing a card removes it from the ready deck', async () => {
     db,
     new Request('https://example.com/api/knowledge/flash-cards?subject=spanish'),
   ));
-  assert.deepEqual((await list_response.json()).data.cards, []);
+  const list_payload = await list_response.json();
+  assert.deepEqual(list_payload.data.cards, []);
+  assert.deepEqual(list_payload.data.category_counts, {
+    learning: 0,
+    familiar: 1,
+    learned: 0,
+    memorized: 0,
+    review: 0,
+    known: 0,
+  });
 });
 
 test('explicit Forever, invalid payloads, and cross-user IDs return clear results', async () => {

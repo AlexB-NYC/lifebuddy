@@ -25,6 +25,14 @@ function deck_store(overrides = {}) {
     initialized: true,
     screen: 'deck',
     language_id: 'spanish',
+    category_counts: {
+      learning: 1,
+      familiar: 0,
+      learned: 0,
+      memorized: 0,
+      review: 0,
+      known: 0,
+    },
     cards: [{
       id: 1,
       subject: 'spanish',
@@ -183,6 +191,32 @@ test('randomizing returns a shuffled copy and disabling it restores canonical or
   assert.equal(store.snooze_menu_open, false);
 });
 
+test('the flash-card progress bar renders each renamed category and its count', () => {
+  const html = render_language_flash_card_deck(deck_store({
+    category_counts: {
+      learning: 6,
+      familiar: 5,
+      learned: 4,
+      memorized: 3,
+      review: 2,
+      known: 1,
+    },
+  }), KNOWLEDGE_LANGUAGES[0]);
+
+  assert.ok(html.indexOf('knowledge-card-progress') < html.indexOf('knowledge-deck__controls'));
+  for (const [label, count] of [
+    ['Learning', 6],
+    ['Familiar', 5],
+    ['Learned', 4],
+    ['Memorized', 3],
+    ['Review', 2],
+    ['Known', 1],
+  ]) {
+    assert.match(html, new RegExp(`<span>${label}</span>\\s*<strong>${count}</strong>`));
+  }
+  assert.doesNotMatch(html, /To Learn|To Review|unsnoozed|snoozed for/);
+});
+
 test('the split snooze control exposes every direct duration and the progressive default', () => {
   const html = render_language_flash_card_deck(deck_store(), KNOWLEDGE_LANGUAGES[0]);
   assert.match(html, /Snooze 1 day/);
@@ -277,6 +311,14 @@ test('snoozing removes the current card and uses the selected API option', async
         { id: 1, front: 'uno', back: 'one' },
         { id: 2, front: 'dos', back: 'two' },
       ],
+      category_counts: {
+        learning: 2,
+        familiar: 0,
+        learned: 0,
+        memorized: 0,
+        review: 0,
+        known: 0,
+      },
       is_flipped: true,
     });
     await snooze_current_language_flash_card(store, '1_week');
@@ -285,6 +327,14 @@ test('snoozing removes the current card and uses the selected API option', async
     assert.equal(JSON.parse(request.options.body).option, '1_week');
     assert.deepEqual(store.cards.map((card) => card.id), [2]);
     assert.equal(store.notice, 'Card snoozed for 1 week.');
+    assert.deepEqual(store.category_counts, {
+      learning: 1,
+      familiar: 0,
+      learned: 1,
+      memorized: 0,
+      review: 0,
+      known: 0,
+    });
     assert.equal(store.is_flipped, false);
   } finally {
     globalThis.fetch = original_fetch;

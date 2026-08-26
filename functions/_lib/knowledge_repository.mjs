@@ -6,7 +6,8 @@ const FLASH_CARD_COLUMNS = `
   back,
   snooze_stage,
   snoozed_until,
-  snoozed_forever
+  snoozed_forever,
+  last_snooze_option
 `;
 
 export const FLASH_CARD_SNOOZE_OPTIONS = Object.freeze({
@@ -96,6 +97,7 @@ export function map_knowledge_flash_card(row = null) {
     snooze_stage,
     snoozed_until: row.snoozed_until || null,
     snoozed_forever: Number(row.snoozed_forever || 0) === 1,
+    last_snooze_option: row.last_snooze_option || null,
     next_snooze_option: next_snooze.value,
     next_snooze_label: next_snooze.label,
   };
@@ -128,6 +130,51 @@ export async function list_available_knowledge_flash_cards(db, user_id, subject,
   return (result.results || []).map(map_knowledge_flash_card);
 }
 
+export async function get_knowledge_flash_card_category_counts(db, user_id, subject, now = new Date()) {
+  const normalized_subject = normalize_knowledge_subject(subject);
+  const current = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(current.getTime())) throw new Error('Current time is invalid.');
+  const result = await db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE
+        WHEN snoozed_forever = 0
+          AND (snoozed_until IS NULL OR snoozed_until <= ?3)
+        THEN 1 ELSE 0 END), 0) AS learning,
+      COALESCE(SUM(CASE
+        WHEN snoozed_forever = 0
+          AND snoozed_until > ?3
+          AND last_snooze_option = '1_day'
+        THEN 1 ELSE 0 END), 0) AS familiar,
+      COALESCE(SUM(CASE
+        WHEN snoozed_forever = 0
+          AND snoozed_until > ?3
+          AND last_snooze_option = '1_week'
+        THEN 1 ELSE 0 END), 0) AS learned,
+      COALESCE(SUM(CASE
+        WHEN snoozed_forever = 0
+          AND snoozed_until > ?3
+          AND last_snooze_option = '1_month'
+        THEN 1 ELSE 0 END), 0) AS memorized,
+      COALESCE(SUM(CASE
+        WHEN snoozed_forever = 0
+          AND snoozed_until > ?3
+          AND last_snooze_option = '90_days'
+        THEN 1 ELSE 0 END), 0) AS review,
+      COALESCE(SUM(CASE WHEN snoozed_forever = 1 THEN 1 ELSE 0 END), 0) AS known
+    FROM knowledge_flash_cards
+    WHERE user_id = ?1
+      AND subject = ?2 COLLATE NOCASE
+  `).bind(user_id, normalized_subject, current.toISOString()).first();
+  return {
+    learning: Number(result?.learning || 0),
+    familiar: Number(result?.familiar || 0),
+    learned: Number(result?.learned || 0),
+    memorized: Number(result?.memorized || 0),
+    review: Number(result?.review || 0),
+    known: Number(result?.known || 0),
+  };
+}
+
 export async function snooze_knowledge_flash_card(db, user_id, card_id, requested_option = 'next', now = new Date()) {
   const card = await get_knowledge_flash_card(db, user_id, card_id);
   const option = normalize_flash_card_snooze_option(requested_option, card.snooze_stage);
@@ -137,7 +184,8 @@ export async function snooze_knowledge_flash_card(db, user_id, card_id, requeste
     UPDATE knowledge_flash_cards
     SET snooze_stage = ?3,
         snoozed_until = ?4,
-        snoozed_forever = ?5
+        snoozed_forever = ?5,
+        last_snooze_option = ?6
     WHERE user_id = ?1 AND id = ?2
   `).bind(
     user_id,
@@ -145,6 +193,7 @@ export async function snooze_knowledge_flash_card(db, user_id, card_id, requeste
     snooze_stage,
     snoozed_until,
     option.value === 'forever' ? 1 : 0,
+    option.value,
   ).run();
   return {
     card: await get_knowledge_flash_card(db, user_id, card.id),

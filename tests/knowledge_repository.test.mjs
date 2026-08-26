@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   calculate_flash_card_snoozed_until,
   FLASH_CARD_SNOOZE_OPTIONS,
+  get_knowledge_flash_card_category_counts,
   list_available_knowledge_flash_cards,
   next_flash_card_snooze,
   next_snooze_stage,
@@ -22,6 +23,7 @@ function seed_card(db, {
   snooze_stage = 0,
   snoozed_until = null,
   snoozed_forever = 0,
+  last_snooze_option = null,
 } = {}) {
   db.knowledge_flash_cards.set(id, {
     id,
@@ -32,6 +34,7 @@ function seed_card(db, {
     snooze_stage,
     snoozed_until,
     snoozed_forever,
+    last_snooze_option,
   });
 }
 
@@ -91,6 +94,51 @@ test('available flash cards are scoped by user and subject and exclude active sn
   assert.equal(cards[0].user_id, undefined);
 });
 
+test('flash-card category counts distinguish every active learning bucket', async () => {
+  const db = new FakeD1();
+  const now = new Date('2026-08-12T12:00:00.000Z');
+  seed_card(db, { id: 31 });
+  seed_card(db, {
+    id: 32,
+    snoozed_until: '2026-08-12T11:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, {
+    id: 33,
+    snoozed_until: '2026-08-13T12:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, {
+    id: 34,
+    snoozed_until: '2026-08-19T12:00:00.000Z',
+    last_snooze_option: '1_week',
+  });
+  seed_card(db, {
+    id: 35,
+    snoozed_until: '2026-09-12T12:00:00.000Z',
+    last_snooze_option: '1_month',
+  });
+  seed_card(db, {
+    id: 36,
+    snoozed_until: '2026-11-10T12:00:00.000Z',
+    last_snooze_option: '90_days',
+  });
+  seed_card(db, { id: 37, snoozed_forever: 1, last_snooze_option: 'forever' });
+  seed_card(db, { id: 38, user_id: 'someone-else' });
+  seed_card(db, { id: 39, subject: 'japanese' });
+
+  const counts = await get_knowledge_flash_card_category_counts(db, 'alex', 'SPANISH', now);
+
+  assert.deepEqual(counts, {
+    learning: 2,
+    familiar: 1,
+    learned: 1,
+    memorized: 1,
+    review: 1,
+    known: 1,
+  });
+});
+
 test('default snooze progression advances and caps at 90 days', async () => {
   const db = new FakeD1();
   seed_card(db, { id: 11 });
@@ -104,6 +152,7 @@ test('default snooze progression advances and caps at 90 days', async () => {
   );
   assert.equal(first.applied_snooze.option, '1_day');
   assert.equal(first.card.snooze_stage, 1);
+  assert.equal(first.card.last_snooze_option, '1_day');
   assert.equal(first.card.next_snooze_option, '1_week');
 
   const second = await snooze_knowledge_flash_card(
@@ -143,6 +192,7 @@ test('default snooze progression advances and caps at 90 days', async () => {
   assert.equal(fourth.applied_snooze.option, '90_days');
   assert.equal(fifth.applied_snooze.option, '90_days');
   assert.equal(fifth.card.snooze_stage, 3);
+  assert.equal(fifth.card.last_snooze_option, '90_days');
 });
 
 test('direct snoozes never move progression backward and Forever is explicit', async () => {
@@ -163,5 +213,6 @@ test('direct snoozes never move progression backward and Forever is explicit', a
   const forever = await snooze_knowledge_flash_card(db, 'alex', 21, 'forever');
   assert.equal(forever.card.snoozed_forever, true);
   assert.equal(forever.card.snoozed_until, null);
+  assert.equal(forever.card.last_snooze_option, 'forever');
   await assert.rejects(() => snooze_knowledge_flash_card(db, 'someone-else', 21), /not found/i);
 });

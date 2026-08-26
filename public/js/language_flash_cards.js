@@ -8,6 +8,38 @@ export const FLASH_CARD_SNOOZE_CHOICES = Object.freeze([
   Object.freeze({ value: 'forever', label: 'Forever' }),
 ]);
 
+export const FLASH_CARD_CATEGORIES = Object.freeze([
+  Object.freeze({ key: 'learning', label: 'Learning', snooze_option: null }),
+  Object.freeze({ key: 'familiar', label: 'Familiar', snooze_option: '1_day' }),
+  Object.freeze({ key: 'learned', label: 'Learned', snooze_option: '1_week' }),
+  Object.freeze({ key: 'memorized', label: 'Memorized', snooze_option: '1_month' }),
+  Object.freeze({ key: 'review', label: 'Review', snooze_option: '90_days' }),
+  Object.freeze({ key: 'known', label: 'Known', snooze_option: 'forever' }),
+]);
+
+export function empty_language_flash_card_category_counts() {
+  return Object.fromEntries(FLASH_CARD_CATEGORIES.map((category) => [category.key, 0]));
+}
+
+export function normalize_language_flash_card_category_counts(counts = {}) {
+  return Object.fromEntries(FLASH_CARD_CATEGORIES.map((category) => {
+    const value = Number(counts?.[category.key] || 0);
+    return [category.key, Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0];
+  }));
+}
+
+export function update_language_flash_card_category_counts_after_snooze(store, snooze_option) {
+  const category = FLASH_CARD_CATEGORIES.find(
+    (candidate) => candidate.snooze_option === snooze_option,
+  );
+  const counts = normalize_language_flash_card_category_counts(store.category_counts);
+  if (!category) return counts;
+  if (counts.learning > 0) counts.learning -= 1;
+  counts[category.key] += 1;
+  store.category_counts = counts;
+  return counts;
+}
+
 export function escape_knowledge_text(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -72,6 +104,7 @@ export async function load_language_flash_cards(store, subject) {
   store.load_error = '';
   store.notice = '';
   store.cards = [];
+  store.category_counts = empty_language_flash_card_category_counts();
   store.card_index = 0;
   store.is_flipped = false;
   store.snooze_menu_open = false;
@@ -82,6 +115,7 @@ export async function load_language_flash_cards(store, subject) {
     store.cards = store.randomize_cards === false
       ? canonical_language_flash_card_order(cards)
       : randomize_language_flash_cards(cards);
+    store.category_counts = normalize_language_flash_card_category_counts(result.category_counts);
     store.subject = result.subject || subject;
   } catch (error) {
     if (request_id !== store.load_request_id) return store.cards;
@@ -105,7 +139,10 @@ export async function snooze_current_language_flash_card(store, option = 'next')
     const label = result.applied_snooze?.label || 'later';
     if (store.subject === subject && (store.load_request_id || 0) === request_id) {
       const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
-      if (card_index !== -1) store.cards.splice(card_index, 1);
+      if (card_index !== -1) {
+        store.cards.splice(card_index, 1);
+        update_language_flash_card_category_counts_after_snooze(store, result.applied_snooze?.option);
+      }
       if (store.card_index >= store.cards.length) store.card_index = 0;
       store.is_flipped = false;
       store.notice = label === 'Forever' ? 'Card snoozed forever.' : `Card snoozed for ${label}.`;
@@ -142,6 +179,33 @@ export function render_language_selector(languages = []) {
     </div>
   `;
 }
+
+
+function flash_card_category_progress_html(store) {
+  const counts = normalize_language_flash_card_category_counts(store.category_counts);
+  return `
+    <section class="knowledge-card-progress" aria-label="Flash card learning progress">
+      <div class="knowledge-card-progress__bar" aria-hidden="true">
+        ${FLASH_CARD_CATEGORIES.map((category) => `
+          <span
+            class="knowledge-card-progress__segment knowledge-card-category--${category.key}"
+            style="--knowledge-category-count: ${counts[category.key]}"
+          ></span>
+        `).join('')}
+      </div>
+      <div class="knowledge-card-progress__legend">
+        ${FLASH_CARD_CATEGORIES.map((category) => `
+          <span class="knowledge-card-progress__item knowledge-card-category--${category.key}">
+            <span class="knowledge-card-progress__swatch" aria-hidden="true"></span>
+            <span>${category.label}</span>
+            <strong>${counts[category.key]}</strong>
+          </span>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
 function snooze_menu_html(store) {
   return `
     <div
@@ -188,6 +252,7 @@ export function render_language_flash_card_deck(store, language) {
   const card = current_language_flash_card(store);
   if (!card) {
     return `
+      ${flash_card_category_progress_html(store)}
       <div class="knowledge-deck-state knowledge-deck-state--empty" tabindex="-1">
         <span class="knowledge-deck-state__symbol" aria-hidden="true">✓</span>
         <strong>No ${escape_knowledge_text(language.label)} cards are ready.</strong>
@@ -200,6 +265,7 @@ export function render_language_flash_card_deck(store, language) {
   const next_label = card.next_snooze_label || '1 day';
   return `
     <div class="knowledge-deck">
+      ${flash_card_category_progress_html(store)}
       <div class="knowledge-deck__controls">
         <label class="app-toggle knowledge-deck__randomize">
           <input
