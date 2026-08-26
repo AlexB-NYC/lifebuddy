@@ -21,6 +21,22 @@ function flash_card_text(value) {
   return escape_knowledge_text(value).replaceAll('\n', '<br>');
 }
 
+function canonical_language_flash_card_order(cards = []) {
+  return [...cards].sort((left, right) => Number(left.id) - Number(right.id));
+}
+
+export function randomize_language_flash_cards(cards = [], random_value = Math.random) {
+  const randomized_cards = [...cards];
+  for (let current_index = randomized_cards.length - 1; current_index > 0; current_index -= 1) {
+    const random_index = Math.floor(random_value() * (current_index + 1));
+    [randomized_cards[current_index], randomized_cards[random_index]] = [
+      randomized_cards[random_index],
+      randomized_cards[current_index],
+    ];
+  }
+  return randomized_cards;
+}
+
 export function current_language_flash_card(store) {
   if (!store.cards?.length) return null;
   const index = Math.max(0, Math.min(store.card_index || 0, store.cards.length - 1));
@@ -33,6 +49,18 @@ export function advance_language_flash_card(store) {
   store.is_flipped = false;
   store.snooze_menu_open = false;
   store.notice = '';
+  return current_language_flash_card(store);
+}
+
+export function set_language_flash_card_randomization(store, randomize_cards) {
+  const current_card_id = current_language_flash_card(store)?.id ?? null;
+  store.randomize_cards = Boolean(randomize_cards);
+  store.cards = store.randomize_cards
+    ? randomize_language_flash_cards(store.cards)
+    : canonical_language_flash_card_order(store.cards);
+  const current_index = store.cards.findIndex((card) => card.id === current_card_id);
+  store.card_index = current_index === -1 ? 0 : current_index;
+  store.snooze_menu_open = false;
   return current_language_flash_card(store);
 }
 
@@ -50,7 +78,10 @@ export async function load_language_flash_cards(store, subject) {
   try {
     const result = await knowledge_api.flash_cards.list(subject);
     if (request_id !== store.load_request_id) return store.cards;
-    store.cards = result.cards || [];
+    const cards = result.cards || [];
+    store.cards = store.randomize_cards === false
+      ? canonical_language_flash_card_order(cards)
+      : randomize_language_flash_cards(cards);
     store.subject = result.subject || subject;
   } catch (error) {
     if (request_id !== store.load_request_id) return store.cards;
@@ -169,6 +200,16 @@ export function render_language_flash_card_deck(store, language) {
   const next_label = card.next_snooze_label || '1 day';
   return `
     <div class="knowledge-deck">
+      <div class="knowledge-deck__controls">
+        <label class="app-toggle knowledge-deck__randomize">
+          <input
+            type="checkbox"
+            data-knowledge-action="toggle-randomize-cards"
+            ${store.randomize_cards === false ? '' : 'checked'}
+          >
+          <span>Randomize cards</span>
+        </label>
+      </div>
       <div class="knowledge-deck__meta">
         <span>Card ${store.card_index + 1} of ${store.cards.length}</span>
         <span>${escape_knowledge_text(language.label)}</span>

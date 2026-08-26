@@ -13,7 +13,9 @@ import {
   advance_language_flash_card,
   FLASH_CARD_SNOOZE_CHOICES,
   load_language_flash_cards,
+  randomize_language_flash_cards,
   render_language_flash_card_deck,
+  set_language_flash_card_randomization,
   snooze_current_language_flash_card,
 } from '../public/js/language_flash_cards.js';
 
@@ -142,6 +144,43 @@ test('flipping updates the mounted card instead of replacing it', () => {
   assert.equal(card.classes.has('is-flipped'), false);
   assert.equal(front.attributes.has('inert'), false);
   assert.equal(back.attributes.has('inert'), true);
+});
+
+test('flash cards default to randomized order and render the checked deck control', () => {
+  const store = deck_store();
+  const html = render_language_flash_card_deck(store, KNOWLEDGE_LANGUAGES[0]);
+
+  assert.equal(store.randomize_cards, true);
+  assert.match(html, /data-knowledge-action="toggle-randomize-cards"/);
+  assert.match(html, /data-knowledge-action="toggle-randomize-cards"[\s\S]*?checked/);
+  assert.match(html, /Randomize cards/);
+});
+
+test('randomizing returns a shuffled copy and disabling it restores canonical order', () => {
+  const cards = [
+    { id: 1, front: 'one', back: 'uno' },
+    { id: 2, front: 'two', back: 'dos' },
+    { id: 3, front: 'three', back: 'tres' },
+    { id: 4, front: 'four', back: 'cuatro' },
+  ];
+  const randomized_cards = randomize_language_flash_cards(cards, () => 0);
+
+  assert.deepEqual(randomized_cards.map((card) => card.id), [2, 3, 4, 1]);
+  assert.deepEqual(cards.map((card) => card.id), [1, 2, 3, 4]);
+
+  const store = deck_store({
+    cards: randomized_cards,
+    card_index: 1,
+    is_flipped: true,
+    snooze_menu_open: true,
+  });
+  const visible_card_id = store.cards[store.card_index].id;
+  set_language_flash_card_randomization(store, false);
+
+  assert.deepEqual(store.cards.map((card) => card.id), [1, 2, 3, 4]);
+  assert.equal(store.cards[store.card_index].id, visible_card_id);
+  assert.equal(store.is_flipped, true);
+  assert.equal(store.snooze_menu_open, false);
 });
 
 test('the split snooze control exposes every direct duration and the progressive default', () => {

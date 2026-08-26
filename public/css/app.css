@@ -1474,6 +1474,14 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   width: min(100%, 46rem);
   margin: 0 auto;
 }
+.knowledge-deck__controls {
+  display: flex;
+  justify-content: flex-end;
+}
+.knowledge-deck__randomize {
+  font-size: .84rem;
+  font-weight: 700;
+}
 .knowledge-deck__meta {
   display: flex;
   align-items: center;
