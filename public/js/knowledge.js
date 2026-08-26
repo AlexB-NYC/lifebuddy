@@ -3,6 +3,7 @@ import {
   load_language_flash_cards,
   render_language_flash_card_deck,
   render_language_selector,
+  set_language_flash_card_randomization,
   snooze_current_language_flash_card,
 } from './language_flash_cards.js';
 
@@ -61,6 +62,7 @@ export function create_knowledge_store() {
     subject: null,
     cards: [],
     card_index: 0,
+    randomize_cards: true,
     is_flipped: false,
     snooze_menu_open: false,
     load_request_id: 0,
@@ -278,6 +280,13 @@ export function wire_knowledge_controls(store) {
       await load_request;
       render_knowledge(store);
       focus_loaded_knowledge_deck();
+      return;
+    }
+
+    if (action === 'toggle-randomize-cards') {
+      set_language_flash_card_randomization(store, action_button.checked);
+      render_knowledge(store);
+      document.querySelector('[data-knowledge-action="toggle-randomize-cards"]')?.focus();
       return;
     }
 
