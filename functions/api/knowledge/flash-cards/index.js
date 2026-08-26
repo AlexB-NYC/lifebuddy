@@ -18,7 +18,6 @@ export async function onRequestGet(context) {
       context.env.DB,
       user_id,
       subject,
-      now,
     );
     return json_response({
       success: true,

@@ -94,7 +94,7 @@ test('available flash cards are scoped by user and subject and exclude active sn
   assert.equal(cards[0].user_id, undefined);
 });
 
-test('flash-card category counts distinguish every active learning bucket', async () => {
+test('flash-card category counts preserve the last learning bucket after snoozes expire', async () => {
   const db = new FakeD1();
   const now = new Date('2026-08-12T12:00:00.000Z');
   seed_card(db, { id: 31 });
@@ -130,8 +130,8 @@ test('flash-card category counts distinguish every active learning bucket', asyn
   const counts = await get_knowledge_flash_card_category_counts(db, 'alex', 'SPANISH', now);
 
   assert.deepEqual(counts, {
-    learning: 2,
-    familiar: 1,
+    learning: 1,
+    familiar: 2,
     learned: 1,
     memorized: 1,
     review: 1,
