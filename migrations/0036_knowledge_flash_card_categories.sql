@@ -1,9 +1,6 @@
 ALTER TABLE knowledge_flash_cards
 ADD COLUMN last_snooze_option TEXT;
 
--- Existing rows predate exact option tracking. Available cards remain Learning.
--- Active progressive snoozes map from their stored stage; the long stage is split
--- by remaining duration so current one-month and 90-day snoozes stay distinct.
 UPDATE knowledge_flash_cards
 SET last_snooze_option = CASE
   WHEN snoozed_forever = 1 THEN 'forever'
