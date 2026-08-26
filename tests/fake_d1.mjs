@@ -617,10 +617,22 @@ class FakeStatement {
   async run() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.startsWith('update knowledge_flash_cards set snooze_stage =')) {
-      const [user_id, card_id, snooze_stage, snoozed_until, snoozed_forever] = this.values;
+      const [
+        user_id,
+        card_id,
+        snooze_stage,
+        snoozed_until,
+        snoozed_forever,
+        last_snooze_option,
+      ] = this.values;
       const card = this.db.knowledge_flash_cards.get(Number(card_id));
       if (card?.user_id === user_id) {
-        Object.assign(card, { snooze_stage, snoozed_until, snoozed_forever });
+        Object.assign(card, {
+          snooze_stage,
+          snoozed_until,
+          snoozed_forever,
+          last_snooze_option,
+        });
       }
       return { success: true };
     }
@@ -1632,6 +1644,42 @@ class FakeStatement {
 
   async first() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (
+      normalized.includes('from knowledge_flash_cards')
+      && normalized.includes('as learning')
+      && normalized.includes('as known')
+    ) {
+      const [user_id, subject, current_time] = this.values;
+      const counts = {
+        learning: 0,
+        familiar: 0,
+        learned: 0,
+        memorized: 0,
+        review: 0,
+        known: 0,
+      };
+      const option_categories = {
+        '1_day': 'familiar',
+        '1_week': 'learned',
+        '1_month': 'memorized',
+        '90_days': 'review',
+      };
+      for (const card of this.db.knowledge_flash_cards.values()) {
+        if (card.user_id !== user_id) continue;
+        if (String(card.subject).toLowerCase() !== String(subject).toLowerCase()) continue;
+        if (Number(card.snoozed_forever || 0) === 1) {
+          counts.known += 1;
+          continue;
+        }
+        if (!card.snoozed_until || String(card.snoozed_until) <= String(current_time)) {
+          counts.learning += 1;
+          continue;
+        }
+        const category = option_categories[card.last_snooze_option];
+        if (category) counts[category] += 1;
+      }
+      return counts;
+    }
     if (normalized.includes('from knowledge_flash_cards') && normalized.includes('where user_id = ?1 and id = ?2')) {
       const [user_id, card_id] = this.values;
       const card = this.db.knowledge_flash_cards.get(Number(card_id));

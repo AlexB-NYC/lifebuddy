@@ -1468,6 +1468,57 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   animation: knowledge-pulse-spin 800ms linear infinite;
 }
 @keyframes knowledge-pulse-spin { to { transform: rotate(360deg); } }
+.knowledge-card-progress {
+  display: grid;
+  gap: .55rem;
+  width: min(100%, 46rem);
+  margin: 0 auto;
+}
+.knowledge-card-progress__bar {
+  display: flex;
+  width: 100%;
+  height: .58rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: rgba(7, 18, 34, .42);
+}
+.knowledge-card-progress__segment {
+  min-width: 0;
+  flex-grow: var(--knowledge-category-count);
+  flex-basis: 0;
+  background: var(--knowledge-category-color);
+}
+.knowledge-card-progress__legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: .35rem .75rem;
+}
+.knowledge-card-progress__item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .4rem;
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: .76rem;
+}
+.knowledge-card-progress__item strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.knowledge-card-progress__swatch {
+  width: .58rem;
+  height: .58rem;
+  border-radius: 999px;
+  background: var(--knowledge-category-color);
+}
+.knowledge-card-category--learning { --knowledge-category-color: #ef4444; }
+.knowledge-card-category--familiar { --knowledge-category-color: #f97316; }
+.knowledge-card-category--learned { --knowledge-category-color: #eab308; }
+.knowledge-card-category--memorized { --knowledge-category-color: #22c55e; }
+.knowledge-card-category--review { --knowledge-category-color: #3b82f6; }
+.knowledge-card-category--known { --knowledge-category-color: #64748b; }
 .knowledge-deck {
   display: grid;
   gap: .75rem;

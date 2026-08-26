@@ -1,5 +1,6 @@
 import {
   advance_language_flash_card,
+  empty_language_flash_card_category_counts,
   load_language_flash_cards,
   render_language_flash_card_deck,
   render_language_selector,
@@ -61,6 +62,7 @@ export function create_knowledge_store() {
     language_id: null,
     subject: null,
     cards: [],
+    category_counts: empty_language_flash_card_category_counts(),
     card_index: 0,
     randomize_cards: true,
     is_flipped: false,
