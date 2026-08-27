@@ -1649,7 +1649,7 @@ class FakeStatement {
       && normalized.includes('as learning')
       && normalized.includes('as known')
     ) {
-      const [user_id, subject, current_time] = this.values;
+      const [user_id, subject] = this.values;
       const counts = {
         learning: 0,
         familiar: 0,
@@ -1671,12 +1671,9 @@ class FakeStatement {
           counts.known += 1;
           continue;
         }
-        if (!card.snoozed_until || String(card.snoozed_until) <= String(current_time)) {
-          counts.learning += 1;
-          continue;
-        }
         const category = option_categories[card.last_snooze_option];
         if (category) counts[category] += 1;
+        else counts.learning += 1;
       }
       return counts;
     }

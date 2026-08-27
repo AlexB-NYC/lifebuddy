@@ -308,12 +308,12 @@ test('snoozing removes the current card and uses the selected API option', async
     const store = deck_store({
       subject: 'spanish',
       cards: [
-        { id: 1, front: 'uno', back: 'one' },
+        { id: 1, front: 'uno', back: 'one', last_snooze_option: '1_day' },
         { id: 2, front: 'dos', back: 'two' },
       ],
       category_counts: {
-        learning: 2,
-        familiar: 0,
+        learning: 1,
+        familiar: 1,
         learned: 0,
         memorized: 0,
         review: 0,

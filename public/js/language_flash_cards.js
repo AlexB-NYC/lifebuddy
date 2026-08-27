@@ -28,14 +28,23 @@ export function normalize_language_flash_card_category_counts(counts = {}) {
   }));
 }
 
-export function update_language_flash_card_category_counts_after_snooze(store, snooze_option) {
-  const category = FLASH_CARD_CATEGORIES.find(
+export function update_language_flash_card_category_counts_after_snooze(
+  store,
+  previous_snooze_option,
+  snooze_option,
+) {
+  const previous_category = FLASH_CARD_CATEGORIES.find(
+    (candidate) => candidate.snooze_option === (previous_snooze_option || null),
+  );
+  const next_category = FLASH_CARD_CATEGORIES.find(
     (candidate) => candidate.snooze_option === snooze_option,
   );
   const counts = normalize_language_flash_card_category_counts(store.category_counts);
-  if (!category) return counts;
-  if (counts.learning > 0) counts.learning -= 1;
-  counts[category.key] += 1;
+  if (!next_category) return counts;
+  if (previous_category && counts[previous_category.key] > 0) {
+    counts[previous_category.key] -= 1;
+  }
+  counts[next_category.key] += 1;
   store.category_counts = counts;
   return counts;
 }
@@ -141,7 +150,11 @@ export async function snooze_current_language_flash_card(store, option = 'next')
       const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
       if (card_index !== -1) {
         store.cards.splice(card_index, 1);
-        update_language_flash_card_category_counts_after_snooze(store, result.applied_snooze?.option);
+        update_language_flash_card_category_counts_after_snooze(
+          store,
+          card.last_snooze_option,
+          result.applied_snooze?.option,
+        );
       }
       if (store.card_index >= store.cards.length) store.card_index = 0;
       store.is_flipped = false;
