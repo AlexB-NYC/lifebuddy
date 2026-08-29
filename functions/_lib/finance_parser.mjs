@@ -50,6 +50,17 @@ function split_trailing_tags(description) {
   return { description: next_description, tags };
 }
 
+function split_trailing_entry_date(description, options) {
+  const cleaned = clean_description(description);
+  const match = cleaned.match(/\s+on\s+(.+)$/i);
+  if (!match) return { description: cleaned, entry_date: null };
+
+  const entry_date = parse_finance_due_date(match[1], options);
+  const next_description = clean_description(cleaned.slice(0, match.index));
+  if (!entry_date || !next_description) return { description: cleaned, entry_date: null };
+  return { description: next_description, entry_date };
+}
+
 function split_borrowed_tags(description) {
   const cleaned = clean_description(description);
   const leading = cleaned.match(/^for\s+(.+)$/i);
@@ -144,7 +155,7 @@ export function parse_finance_due_date(value, { timezone = 'America/Los_Angeles'
     return valid_date_parts(year, month, day) ? date_from_parts(year, month, day) : null;
   }
 
-  const numeric = lower.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
+  const numeric = lower.match(/^(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2}|\d{4}))?$/);
   if (numeric) {
     const month = Number(numeric[1]);
     const day = Number(numeric[2]);
@@ -297,12 +308,14 @@ export function parse_finance_message(input, options = {}) {
   if (expense) {
     const amount_cents = safe_parse_money(expense[1]);
     if (!amount_cents) return null;
-    const { description, tags } = split_trailing_tags(expense[2]);
+    const { description: untagged_description, tags } = split_trailing_tags(expense[2]);
+    const { description, entry_date } = split_trailing_entry_date(untagged_description, options);
     if (!description) return null;
     return {
       entry_kind: 'expense',
       amount_cents,
       description,
+      ...(entry_date ? { entry_date } : {}),
       ...(tags.length ? { tags } : {}),
     };
   }

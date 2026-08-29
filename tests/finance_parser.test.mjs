@@ -43,6 +43,41 @@ test('parses one-off Telegram expense phrases', () => {
   });
 });
 
+test('parses recognized trailing dates from one-off Telegram expenses', () => {
+  const options = {
+    timezone: 'America/Los_Angeles',
+    now: new Date('2026-08-29T21:00:00.000Z'),
+  };
+
+  assert.deepEqual(parse_finance_message('Spent 30 on Elora shirt on 9-1', options), {
+    entry_kind: 'expense',
+    amount_cents: 3000,
+    description: 'Elora shirt',
+    entry_date: '2026-09-01',
+  });
+  assert.deepEqual(parse_finance_message('Spent 125 on Jordan tix and shirt on 9-1', options), {
+    entry_kind: 'expense',
+    amount_cents: 12500,
+    description: 'Jordan tix and shirt',
+    entry_date: '2026-09-01',
+  });
+  assert.deepEqual(parse_finance_message('spent $20 at dinner on Friday for travel', options), {
+    entry_kind: 'expense',
+    amount_cents: 2000,
+    description: 'dinner',
+    entry_date: '2026-09-04',
+    tags: ['travel'],
+  });
+});
+
+test('keeps trailing on phrases that are not recognized dates in expense descriptions', () => {
+  assert.deepEqual(parse_finance_message('spent $12 on shirt on sale'), {
+    entry_kind: 'expense',
+    amount_cents: 1200,
+    description: 'shirt on sale',
+  });
+});
+
 test('parses one-off Telegram income phrases', () => {
   assert.deepEqual(parse_finance_message('received $500 from paycheck'), {
     entry_kind: 'income',
