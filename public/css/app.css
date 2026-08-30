@@ -1500,8 +1500,27 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   align-items: center;
   gap: .4rem;
   min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-muted);
+  cursor: pointer;
+  font: inherit;
   font-size: .76rem;
+  padding: .35rem .45rem;
+  text-align: left;
+}
+.knowledge-card-progress__item:hover,
+.knowledge-card-progress__item:focus-visible {
+  border-color: var(--knowledge-category-color);
+  color: var(--color-text);
+  outline: none;
+}
+.knowledge-card-progress__item.is-active {
+  border-color: var(--knowledge-category-color);
+  background: rgba(148, 163, 184, .12);
+  color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--knowledge-category-color);
 }
 .knowledge-card-progress__item strong {
   color: var(--color-text);
@@ -1527,7 +1546,25 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 }
 .knowledge-deck__controls {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.knowledge-deck__clear-filter {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 800;
+  padding: .25rem 0;
+}
+.knowledge-deck__clear-filter:hover,
+.knowledge-deck__clear-filter:focus-visible {
+  text-decoration: underline;
+  outline: none;
 }
 .knowledge-deck__randomize {
   font-size: .84rem;

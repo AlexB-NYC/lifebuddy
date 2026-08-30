@@ -6,8 +6,10 @@ import {
   FLASH_CARD_SNOOZE_OPTIONS,
   get_knowledge_flash_card_category_counts,
   list_available_knowledge_flash_cards,
+  list_knowledge_flash_cards_by_category,
   next_flash_card_snooze,
   next_snooze_stage,
+  normalize_knowledge_flash_card_category,
   normalize_flash_card_snooze_option,
   normalize_knowledge_subject,
   snooze_knowledge_flash_card,
@@ -92,6 +94,33 @@ test('available flash cards are scoped by user and subject and exclude active sn
   assert.deepEqual(cards.map((card) => card.id), [1, 2, 6]);
   assert.equal(cards[0].next_snooze_option, '1_day');
   assert.equal(cards[0].user_id, undefined);
+});
+
+test('category review lists every card in the selected category without changing snooze availability', async () => {
+  const db = new FakeD1();
+  seed_card(db, { id: 41 });
+  seed_card(db, {
+    id: 42,
+    snoozed_until: '2099-08-20T00:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, {
+    id: 43,
+    snoozed_until: '2020-08-20T00:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, { id: 44, last_snooze_option: '1_week' });
+  seed_card(db, { id: 45, snoozed_forever: 1, last_snooze_option: 'forever' });
+  seed_card(db, { id: 46, user_id: 'someone-else', last_snooze_option: '1_day' });
+
+  const familiar = await list_knowledge_flash_cards_by_category(db, 'alex', 'SPANISH', 'Familiar');
+  const known = await list_knowledge_flash_cards_by_category(db, 'alex', 'spanish', 'known');
+
+  assert.deepEqual(familiar.map((card) => card.id), [42, 43]);
+  assert.deepEqual(known.map((card) => card.id), [45]);
+  assert.equal(normalize_knowledge_flash_card_category('  REVIEW  '), 'review');
+  assert.equal(normalize_knowledge_flash_card_category(''), null);
+  assert.throws(() => normalize_knowledge_flash_card_category('almost-learned'));
 });
 
 test('flash-card category counts preserve the last learning bucket after snoozes expire', async () => {

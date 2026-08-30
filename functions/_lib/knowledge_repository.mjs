@@ -29,11 +29,29 @@ const EXPLICIT_SNOOZE_OPTIONS = new Map(
   Object.values(FLASH_CARD_SNOOZE_OPTIONS).map((option) => [option.value, option]),
 );
 
+const FLASH_CARD_CATEGORY_KEYS = new Set([
+  'learning',
+  'familiar',
+  'learned',
+  'memorized',
+  'review',
+  'known',
+]);
+
 export function normalize_knowledge_subject(value) {
   const subject = String(value || '').trim().toLowerCase();
   if (!subject) throw new Error('Subject is required.');
   if (subject.length > 80) throw new Error('Subject must be 80 characters or fewer.');
   return subject;
+}
+
+export function normalize_knowledge_flash_card_category(value) {
+  const category = String(value || '').trim().toLowerCase();
+  if (!category) return null;
+  if (!FLASH_CARD_CATEGORY_KEYS.has(category)) {
+    throw new Error('Category must be learning, familiar, learned, memorized, review, or known.');
+  }
+  return category;
 }
 
 export function normalize_flash_card_id(value) {
@@ -127,6 +145,27 @@ export async function list_available_knowledge_flash_cards(db, user_id, subject,
       AND (snoozed_until IS NULL OR snoozed_until <= ?3)
     ORDER BY id ASC
   `).bind(user_id, normalized_subject, current.toISOString()).all();
+  return (result.results || []).map(map_knowledge_flash_card);
+}
+
+export async function list_knowledge_flash_cards_by_category(db, user_id, subject, category) {
+  const normalized_subject = normalize_knowledge_subject(subject);
+  const normalized_category = normalize_knowledge_flash_card_category(category);
+  const result = await db.prepare(`
+    SELECT ${FLASH_CARD_COLUMNS}
+    FROM knowledge_flash_cards
+    WHERE user_id = ?1
+      AND subject = ?2 COLLATE NOCASE
+      AND (
+        (?3 = 'learning' AND snoozed_forever = 0 AND last_snooze_option IS NULL)
+        OR (?3 = 'familiar' AND snoozed_forever = 0 AND last_snooze_option = '1_day')
+        OR (?3 = 'learned' AND snoozed_forever = 0 AND last_snooze_option = '1_week')
+        OR (?3 = 'memorized' AND snoozed_forever = 0 AND last_snooze_option = '1_month')
+        OR (?3 = 'review' AND snoozed_forever = 0 AND last_snooze_option = '90_days')
+        OR (?3 = 'known' AND snoozed_forever = 1)
+      )
+    ORDER BY id ASC
+  `).bind(user_id, normalized_subject, normalized_category).all();
   return (result.results || []).map(map_knowledge_flash_card);
 }
 

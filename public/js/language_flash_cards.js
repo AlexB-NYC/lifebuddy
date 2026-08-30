@@ -21,6 +21,10 @@ export function empty_language_flash_card_category_counts() {
   return Object.fromEntries(FLASH_CARD_CATEGORIES.map((category) => [category.key, 0]));
 }
 
+export function language_flash_card_category(category_key) {
+  return FLASH_CARD_CATEGORIES.find((category) => category.key === category_key) || null;
+}
+
 export function normalize_language_flash_card_category_counts(counts = {}) {
   return Object.fromEntries(FLASH_CARD_CATEGORIES.map((category) => {
     const value = Number(counts?.[category.key] || 0);
@@ -105,10 +109,16 @@ export function set_language_flash_card_randomization(store, randomize_cards) {
   return current_language_flash_card(store);
 }
 
-export async function load_language_flash_cards(store, subject) {
+export async function load_language_flash_cards(
+  store,
+  subject,
+  category_filter = store.category_filter || null,
+) {
+  const normalized_category_filter = language_flash_card_category(category_filter)?.key || null;
   const request_id = (store.load_request_id || 0) + 1;
   store.load_request_id = request_id;
   store.subject = subject;
+  store.category_filter = normalized_category_filter;
   store.is_loading = true;
   store.load_error = '';
   store.notice = '';
@@ -118,7 +128,7 @@ export async function load_language_flash_cards(store, subject) {
   store.is_flipped = false;
   store.snooze_menu_open = false;
   try {
-    const result = await knowledge_api.flash_cards.list(subject);
+    const result = await knowledge_api.flash_cards.list(subject, normalized_category_filter);
     if (request_id !== store.load_request_id) return store.cards;
     const cards = result.cards || [];
     store.cards = store.randomize_cards === false
@@ -137,7 +147,7 @@ export async function load_language_flash_cards(store, subject) {
 
 export async function snooze_current_language_flash_card(store, option = 'next') {
   const card = current_language_flash_card(store);
-  if (!card || store.is_snoozing) return null;
+  if (!card || store.is_snoozing || store.category_filter) return null;
   const subject = store.subject;
   const request_id = store.load_request_id || 0;
   store.is_snoozing = true;
@@ -208,11 +218,18 @@ function flash_card_category_progress_html(store) {
       </div>
       <div class="knowledge-card-progress__legend">
         ${FLASH_CARD_CATEGORIES.map((category) => `
-          <span class="knowledge-card-progress__item knowledge-card-category--${category.key}">
+          <button
+            class="knowledge-card-progress__item knowledge-card-category--${category.key}${store.category_filter === category.key ? ' is-active' : ''}"
+            type="button"
+            data-knowledge-action="filter-cards-by-category"
+            data-category-key="${category.key}"
+            aria-pressed="${store.category_filter === category.key ? 'true' : 'false'}"
+            aria-label="Review ${category.label} cards, ${counts[category.key]} cards"
+          >
             <span class="knowledge-card-progress__swatch" aria-hidden="true"></span>
             <span>${category.label}</span>
             <strong>${counts[category.key]}</strong>
-          </span>
+          </button>
         `).join('')}
       </div>
     </section>
@@ -262,14 +279,26 @@ export function render_language_flash_card_deck(store, language) {
     `;
   }
 
+  const active_category = language_flash_card_category(store.category_filter);
   const card = current_language_flash_card(store);
   if (!card) {
     return `
       ${flash_card_category_progress_html(store)}
       <div class="knowledge-deck-state knowledge-deck-state--empty" tabindex="-1">
         <span class="knowledge-deck-state__symbol" aria-hidden="true">✓</span>
-        <strong>No ${escape_knowledge_text(language.label)} cards are ready.</strong>
-        <span>New cards and snoozed cards will appear here when they are available.</span>
+        <strong>${active_category
+          ? `No ${escape_knowledge_text(language.label)} cards are in the ${active_category.label} category.`
+          : `No ${escape_knowledge_text(language.label)} cards are ready.`}</strong>
+        <span>${active_category
+          ? 'Choose another category or return to the ready deck.'
+          : 'New cards and snoozed cards will appear here when they are available.'}</span>
+        ${active_category ? `
+          <button
+            class="button button-ghost"
+            type="button"
+            data-knowledge-action="filter-cards-by-category"
+          >Show ready cards</button>
+        ` : ''}
       </div>
     `;
   }
@@ -280,6 +309,13 @@ export function render_language_flash_card_deck(store, language) {
     <div class="knowledge-deck">
       ${flash_card_category_progress_html(store)}
       <div class="knowledge-deck__controls">
+        ${active_category ? `
+          <button
+            class="knowledge-deck__clear-filter"
+            type="button"
+            data-knowledge-action="filter-cards-by-category"
+          >Show ready cards</button>
+        ` : ''}
         <label class="app-toggle knowledge-deck__randomize">
           <input
             type="checkbox"
@@ -291,7 +327,9 @@ export function render_language_flash_card_deck(store, language) {
       </div>
       <div class="knowledge-deck__meta">
         <span>Card ${store.card_index + 1} of ${store.cards.length}</span>
-        <span>${escape_knowledge_text(language.label)}</span>
+        <span>${active_category
+          ? `Reviewing ${active_category.label}`
+          : escape_knowledge_text(language.label)}</span>
       </div>
 
       <div class="knowledge-flash-card${flipped ? ' is-flipped' : ''}">
@@ -331,7 +369,7 @@ export function render_language_flash_card_deck(store, language) {
                 ${store.is_snoozing ? 'disabled' : ''}
               >Next card</button>
 
-              <div class="knowledge-snooze">
+              ${active_category ? '' : `<div class="knowledge-snooze">
                 <div class="knowledge-snooze__split">
                   <button
                     class="knowledge-snooze__primary"
@@ -352,7 +390,7 @@ export function render_language_flash_card_deck(store, language) {
                   ><span aria-hidden="true">⌄</span></button>
                 </div>
                 ${snooze_menu_html(store)}
-              </div>
+              </div>`}
             </div>
           </section>
         </div>

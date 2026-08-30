@@ -53,11 +53,45 @@ test('knowledge flash-card API lists the authenticated user subject', async () =
   assert.equal(response.status, 200);
   assert.equal(payload.success, true);
   assert.equal(payload.data.subject, 'spanish');
+  assert.equal(payload.data.category, null);
   assert.deepEqual(payload.data.cards.map((card) => card.id), [1]);
   assert.deepEqual(payload.data.category_counts, {
     learning: 1,
     familiar: 0,
     learned: 0,
+    memorized: 0,
+    review: 0,
+    known: 0,
+  });
+});
+
+test('knowledge flash-card API returns all cards in a requested category', async () => {
+  const db = new FakeD1();
+  seed_card(db, {
+    id: 21,
+    snoozed_until: '2099-08-20T00:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, {
+    id: 22,
+    snoozed_until: '2020-08-20T00:00:00.000Z',
+    last_snooze_option: '1_day',
+  });
+  seed_card(db, { id: 23, last_snooze_option: '1_week' });
+
+  const response = await list_cards(context(
+    db,
+    new Request('https://example.com/api/knowledge/flash-cards?subject=spanish&category=familiar'),
+  ));
+  const payload = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(payload.data.category, 'familiar');
+  assert.deepEqual(payload.data.cards.map((card) => card.id), [21, 22]);
+  assert.deepEqual(payload.data.category_counts, {
+    learning: 0,
+    familiar: 2,
+    learned: 1,
     memorized: 0,
     review: 0,
     known: 0,
@@ -76,6 +110,12 @@ test('knowledge flash-card API validates subject and storage', async () => {
     new Request('https://example.com/api/knowledge/flash-cards?subject=spanish'),
   ));
   assert.equal(missing_storage.status, 503);
+
+  const invalid_category = await list_cards(context(
+    new FakeD1(),
+    new Request('https://example.com/api/knowledge/flash-cards?subject=spanish&category=sort-of-known'),
+  ));
+  assert.equal(invalid_category.status, 400);
 });
 
 test('snoozing a card removes it from the ready deck', async () => {

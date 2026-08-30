@@ -1930,13 +1930,32 @@ class FakeStatement {
   async all() {
     const normalized = this.sql.replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized.includes('from knowledge_flash_cards')) {
-      const [user_id, subject, current_time] = this.values;
-      const rows = [...this.db.knowledge_flash_cards.values()]
+      const [user_id, subject, category_or_current_time] = this.values;
+      let rows = [...this.db.knowledge_flash_cards.values()]
         .filter((card) => card.user_id === user_id)
-        .filter((card) => String(card.subject).toLowerCase() === String(subject).toLowerCase())
-        .filter((card) => Number(card.snoozed_forever || 0) === 0)
-        .filter((card) => !card.snoozed_until || String(card.snoozed_until) <= String(current_time))
-        .sort((left, right) => Number(left.id) - Number(right.id));
+        .filter((card) => String(card.subject).toLowerCase() === String(subject).toLowerCase());
+      if (normalized.includes("?3 = 'learning'")) {
+        const option_categories = {
+          '1_day': 'familiar',
+          '1_week': 'learned',
+          '1_month': 'memorized',
+          '90_days': 'review',
+        };
+        rows = rows.filter((card) => {
+          const category = Number(card.snoozed_forever || 0) === 1
+            ? 'known'
+            : option_categories[card.last_snooze_option] || 'learning';
+          return category === category_or_current_time;
+        });
+      } else {
+        rows = rows
+          .filter((card) => Number(card.snoozed_forever || 0) === 0)
+          .filter((card) => (
+            !card.snoozed_until
+            || String(card.snoozed_until) <= String(category_or_current_time)
+          ));
+      }
+      rows.sort((left, right) => Number(left.id) - Number(right.id));
       return { results: rows };
     }
     if (normalized === 'pragma table_info(fitness_exercises)') {
