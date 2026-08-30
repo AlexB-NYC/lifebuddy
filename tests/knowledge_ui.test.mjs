@@ -204,6 +204,7 @@ test('the flash-card progress bar renders each renamed category and its count', 
   }), KNOWLEDGE_LANGUAGES[0]);
 
   assert.ok(html.indexOf('knowledge-card-progress') < html.indexOf('knowledge-deck__controls'));
+  assert.equal((html.match(/data-knowledge-action="filter-cards-by-category"/g) || []).length, 6);
   for (const [label, count] of [
     ['Learning', 6],
     ['Familiar', 5],
@@ -215,6 +216,78 @@ test('the flash-card progress bar renders each renamed category and its count', 
     assert.match(html, new RegExp(`<span>${label}</span>\\s*<strong>${count}</strong>`));
   }
   assert.doesNotMatch(html, /To Learn|To Review|unsnoozed|snoozed for/);
+});
+
+test('category review marks the selected category and removes snooze controls', () => {
+  const html = render_language_flash_card_deck(deck_store({
+    category_filter: 'familiar',
+    category_counts: {
+      learning: 6,
+      familiar: 5,
+      learned: 4,
+      memorized: 3,
+      review: 2,
+      known: 1,
+    },
+  }), KNOWLEDGE_LANGUAGES[0]);
+
+  assert.match(html, /knowledge-card-category--familiar is-active/);
+  assert.match(html, /data-category-key="familiar"[\s\S]*?aria-pressed="true"/);
+  assert.match(html, /Reviewing Familiar/);
+  assert.match(html, /Show ready cards/);
+  assert.match(html, /data-knowledge-action="next-card"/);
+  assert.doesNotMatch(html, /data-knowledge-action="snooze-card"/);
+  assert.doesNotMatch(html, /data-knowledge-action="toggle-snooze-menu"/);
+});
+
+test('loading a category requests the category view and keeps all returned cards in it', async () => {
+  const original_fetch = globalThis.fetch;
+  let requested_path = '';
+  globalThis.fetch = async (path) => {
+    requested_path = path;
+    return {
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          subject: 'spanish',
+          category: 'familiar',
+          cards: [{ id: 31, front: 'hola', back: 'hello', last_snooze_option: '1_day' }],
+          category_counts: { familiar: 1 },
+        },
+      }),
+    };
+  };
+
+  try {
+    const store = create_knowledge_store();
+    await load_language_flash_cards(store, 'spanish', 'familiar');
+
+    assert.equal(requested_path, '/api/knowledge/flash-cards?subject=spanish&category=familiar');
+    assert.equal(store.category_filter, 'familiar');
+    assert.deepEqual(store.cards.map((card) => card.id), [31]);
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
+});
+
+test('category review cannot snooze a card even if the action is called directly', async () => {
+  const original_fetch = globalThis.fetch;
+  let fetch_called = false;
+  globalThis.fetch = async () => {
+    fetch_called = true;
+    throw new Error('Unexpected request');
+  };
+
+  try {
+    const result = await snooze_current_language_flash_card(deck_store({
+      category_filter: 'familiar',
+    }), '1_week');
+    assert.equal(result, null);
+    assert.equal(fetch_called, false);
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
 });
 
 test('the split snooze control exposes every direct duration and the progressive default', () => {

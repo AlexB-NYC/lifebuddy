@@ -63,6 +63,7 @@ export function create_knowledge_store() {
     subject: null,
     cards: [],
     category_counts: empty_language_flash_card_category_counts(),
+    category_filter: null,
     card_index: 0,
     randomize_cards: true,
     is_flipped: false,
@@ -251,6 +252,7 @@ export function wire_knowledge_controls(store) {
       store.language_id = language.id;
       store.topic_id = 'languages';
       store.screen = 'deck';
+      store.category_filter = null;
       const load_request = load_language_flash_cards(store, language.id);
       render_knowledge(store);
       focus_knowledge_heading();
@@ -265,6 +267,7 @@ export function wire_knowledge_controls(store) {
       store.load_error = '';
       store.is_flipped = false;
       store.snooze_menu_open = false;
+      store.category_filter = null;
       store.load_request_id += 1;
       store.is_loading = false;
       if (store.screen === 'deck') store.screen = 'languages';
@@ -289,6 +292,19 @@ export function wire_knowledge_controls(store) {
       set_language_flash_card_randomization(store, action_button.checked);
       render_knowledge(store);
       document.querySelector('[data-knowledge-action="toggle-randomize-cards"]')?.focus();
+      return;
+    }
+
+    if (action === 'filter-cards-by-category') {
+      const language = knowledge_language(store.language_id);
+      if (!language) return;
+      const selected_category = action_button.dataset.categoryKey || null;
+      const category_filter = selected_category === store.category_filter ? null : selected_category;
+      const load_request = load_language_flash_cards(store, language.id, category_filter);
+      render_knowledge(store);
+      await load_request;
+      render_knowledge(store);
+      focus_loaded_knowledge_deck();
       return;
     }
 
