@@ -125,7 +125,6 @@ test('category review lists every card in the selected category without changing
 
 test('flash-card category counts preserve the last learning bucket after snoozes expire', async () => {
   const db = new FakeD1();
-  const now = new Date('2026-08-12T12:00:00.000Z');
   seed_card(db, { id: 31 });
   seed_card(db, {
     id: 32,
@@ -156,7 +155,7 @@ test('flash-card category counts preserve the last learning bucket after snoozes
   seed_card(db, { id: 38, user_id: 'someone-else' });
   seed_card(db, { id: 39, subject: 'japanese' });
 
-  const counts = await get_knowledge_flash_card_category_counts(db, 'alex', 'SPANISH', now);
+  const counts = await get_knowledge_flash_card_category_counts(db, 'alex', 'SPANISH');
 
   assert.deepEqual(counts, {
     learning: 1,

@@ -297,9 +297,15 @@ export function wire_knowledge_controls(store) {
     }
 
     if (action === 'toggle-inverse-mode') {
+      const language = knowledge_language(store.language_id);
+      if (!language) return;
       store.inverse_mode = action_button.checked;
-      store.is_flipped = false;
-      store.snooze_menu_open = false;
+      const load_request = load_language_flash_cards(store, language.id);
+      const request_id = store.load_request_id;
+      render_knowledge(store);
+      document.querySelector('[data-knowledge-action="toggle-inverse-mode"]')?.focus();
+      await load_request;
+      if (store.load_request_id !== request_id) return;
       render_knowledge(store);
       document.querySelector('[data-knowledge-action="toggle-inverse-mode"]')?.focus();
       return;
@@ -352,8 +358,10 @@ export function wire_knowledge_controls(store) {
       const option = action_button.dataset.snoozeOption || 'next';
       store.snooze_menu_open = false;
       const snooze_request = snooze_current_language_flash_card(store, option);
+      const request_id = store.load_request_id;
       render_knowledge(store);
       await snooze_request;
+      if (store.load_request_id !== request_id) return;
       render_knowledge(store);
       document.querySelector('.knowledge-flash-card__front, [data-knowledge-action="back"]')?.focus();
     }
