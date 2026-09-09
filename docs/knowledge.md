@@ -25,7 +25,7 @@ Supported forms:
 | Affirmative imperative | tú, usted, nosotros, ustedes |
 | Negative imperative | tú, usted, nosotros, ustedes |
 
-This is up to 28 cards per verb in each direction. `soler` has present and imperfect cards only; `haber` has the four indicative tenses and no commands. There are no yo imperatives or vosotros cards. Both sides identify tense and parent infinitive so identical forms such as `fui` remain answerable; English prompts also distinguish informal singular, formal singular, and plural “you”.
+This is up to 28 cards per verb in each direction. `soler` has present and imperfect cards only; `haber` has the four indicative tenses and no commands. There are no yo imperatives or vosotros cards. The Spanish side shows only the conjugated form, without optional subject pronouns, tense labels, or the parent infinitive. Negative commands retain `no`. The English side keeps the subject, tense, and meaning cues, including informal singular, formal singular, and plural “you”, but omits the parent infinitive. These rules follow the language in inverse mode too. Identical forms such as `fui` can share visible text while retaining separate cards and progress.
 
 The cards are generated when the deck is requested. Regular text is never inserted into `knowledge_flash_cards` or progress rows. Shared spelling/irregular exceptions are stored in `knowledge_spanish_conjugation_overrides`, keyed by infinitive, tense, and person. `knowledge_flash_card_conjugation_progress` stores only an individual form's progress and creates a row on its first snooze. Cards have stable IDs such as `conjugation:42:present:yo` and use the existing snooze endpoint. Parent unlock flags prevent a shorter later snooze from hiding already-unlocked forms.
 

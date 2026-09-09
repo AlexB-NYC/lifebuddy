@@ -300,20 +300,20 @@ export const SPANISH_VERBS = Object.freeze(Object.fromEntries(verb_glosses.map(
 )));
 
 const subject_labels = {
-  yo: { spanish: 'yo', english: 'I', cue: '' },
-  tu: { spanish: 'tú', english: 'you', cue: 'informal singular' },
-  usted: { spanish: 'usted', english: 'you', cue: 'formal singular' },
-  nosotros: { spanish: 'nosotros', english: 'we', cue: '' },
-  ustedes: { spanish: 'ustedes', english: 'you', cue: 'plural' },
+  yo: { english: 'I', cue: '' },
+  tu: { english: 'you', cue: 'informal singular' },
+  usted: { english: 'you', cue: 'formal singular' },
+  nosotros: { english: 'we', cue: '' },
+  ustedes: { english: 'you', cue: 'plural' },
 };
 
 const tense_labels = {
-  present: { spanish: 'Presente', english: 'Present' },
-  preterite: { spanish: 'Pretérito indefinido', english: 'Preterite · completed past' },
-  imperfect: { spanish: 'Pretérito imperfecto', english: 'Imperfect · habitual or ongoing past' },
-  future: { spanish: 'Futuro simple', english: 'Simple future' },
-  imperative_affirmative: { spanish: 'Imperativo afirmativo', english: 'Affirmative imperative' },
-  imperative_negative: { spanish: 'Imperativo negativo', english: 'Negative imperative' },
+  present: 'Present',
+  preterite: 'Preterite · completed past',
+  imperfect: 'Imperfect · habitual or ongoing past',
+  future: 'Simple future',
+  imperative_affirmative: 'Affirmative imperative',
+  imperative_negative: 'Negative imperative',
 };
 
 // Regular model endings only. All irregular stems, spellings and accents are
@@ -380,7 +380,7 @@ function english_conjugation(verb, tense, person) {
   }
   phrase = phrase[0].toUpperCase() + phrase.slice(1);
   if (cue) phrase += ` (${cue})`;
-  return [phrase, tense_labels[tense].english, verb.meaning].filter(Boolean).join('\n');
+  return [phrase, tense_labels[tense], verb.meaning].filter(Boolean).join('\n');
 }
 
 /** Generate virtual content only. IDs and progress belong to the repository. */
@@ -396,8 +396,8 @@ export function generate_spanish_conjugations(infinitive, overrides = {}) {
       cards.push({
         tense,
         person,
-        front: `${subject_labels[person].spanish} ${negative}${form}\n${tense_labels[tense].spanish}\nInfinitivo: ${verb.infinitive}`,
-        back: `${english_conjugation(verb, tense, person)}\nInfinitive: ${verb.infinitive}`,
+        front: `${negative}${form}`,
+        back: english_conjugation(verb, tense, person),
       });
     }
   }

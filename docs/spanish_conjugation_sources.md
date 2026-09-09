@@ -23,7 +23,7 @@ The source was reviewed for the existing deck and the following differences were
 | `soler` | Generate present and imperfect only. Do not invent future or imperative cards for this defective verb. | [RAE/ASALE: soler](https://www.rae.es/dpd/soler) |
 | `haber` | Generate the four indicative tenses only; its imperative is not used in contemporary Spanish. Its grammatical-person forms represent auxiliary `haber`, not impersonal existential `hay`. | [RAE/ASALE: haber](https://www.rae.es/dpd/haber) |
 
-Commands use tú, usted, nosotros, and ustedes. There is no yo imperative. No vosotros or vos forms are included. The two past categories are preterite (completed past) and imperfect (ongoing or habitual past). Conjugation prompts explicitly identify their grammatical person and tense to distinguish forms that happen to look alike.
+Commands use tú, usted, nosotros, and ustedes. There is no yo imperative. No vosotros or vos forms are included. The two past categories are preterite (completed past) and imperfect (ongoing or habitual past). English card text identifies the grammatical person and tense. Spanish card text omits optional subject pronouns and grammar labels, and neither side includes a parent-infinitive label. These presentation rules also apply in inverse mode.
 
 ## Third-party notice
 

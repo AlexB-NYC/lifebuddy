@@ -158,18 +158,18 @@ test('regular and irregular virtual cards include both pasts and both imperative
     if (card.tense === 'imperfect') assert.match(card.back, /imperfect.*habitual or ongoing past/i);
   }
   for (const [id, expected_front] of [
-    [child_id(1), 'yo hablo'],
-    [child_id(1, 'preterite'), 'yo hablé'],
-    [child_id(1, 'imperfect', 'nosotros'), 'nosotros hablábamos'],
-    [child_id(1, 'future', 'ustedes'), 'ustedes hablarán'],
-    [child_id(1, 'imperative_affirmative', 'tu'), 'tú habla'],
-    [child_id(1, 'imperative_negative', 'tu'), 'tú no hables'],
-    [child_id(2), 'yo tengo'],
-    [child_id(2, 'preterite'), 'yo tuve'],
-    [child_id(2, 'future', 'nosotros'), 'nosotros tendremos'],
-    [child_id(2, 'imperative_affirmative', 'tu'), 'tú ten'],
-    [child_id(2, 'imperative_negative', 'tu'), 'tú no tengas'],
-  ]) assert.equal(cards.get(id)?.front.split('\n')[0], expected_front);
+    [child_id(1), 'hablo'],
+    [child_id(1, 'preterite'), 'hablé'],
+    [child_id(1, 'imperfect', 'nosotros'), 'hablábamos'],
+    [child_id(1, 'future', 'ustedes'), 'hablarán'],
+    [child_id(1, 'imperative_affirmative', 'tu'), 'habla'],
+    [child_id(1, 'imperative_negative', 'tu'), 'no hables'],
+    [child_id(2), 'tengo'],
+    [child_id(2, 'preterite'), 'tuve'],
+    [child_id(2, 'future', 'nosotros'), 'tendremos'],
+    [child_id(2, 'imperative_affirmative', 'tu'), 'ten'],
+    [child_id(2, 'imperative_negative', 'tu'), 'no tengas'],
+  ]) assert.equal(cards.get(id)?.front, expected_front);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM knowledge_flash_cards').get().count, 2);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM knowledge_spanish_conjugation_overrides WHERE infinitive = 'hablar'").get().count, 0);
   assert.equal(sqlite.prepare("SELECT form FROM knowledge_spanish_conjugation_overrides WHERE infinitive = 'tener' AND tense = 'present' AND person = 'yo'").get().form, 'tengo');

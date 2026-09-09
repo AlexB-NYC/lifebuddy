@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { generate_spanish_conjugations } from '../functions/_lib/spanish_conjugations.mjs';
 
 import {
   apply_flash_card_flip_state,
@@ -628,8 +629,10 @@ test('generated cards swap question and answer in inverse mode and snooze their 
   const original_fetch = globalThis.fetch;
   const requests = [];
   const card = {
+    ...generate_spanish_conjugations('tener', { present: { yo: 'tengo' } })
+      .find(({ tense, person }) => tense === 'present' && person === 'yo'),
     id: 'conjugation:12:present:yo', kind: 'conjugation', parent_card_id: 12,
-    front: 'yo tengo', back: 'I have (present)', last_snooze_option: null,
+    last_snooze_option: null,
   };
   globalThis.fetch = async (path, options) => {
     requests.push({ path, options });
@@ -648,8 +651,12 @@ test('generated cards swap question and answer in inverse mode and snooze their 
       const html = render_language_flash_card_deck(store, KNOWLEDGE_LANGUAGES[0]);
       const question_html = html.split('aria-label="Flash card answer"')[0];
       const answer_html = html.split('aria-label="Flash card answer"')[1];
-      assert.ok(question_html.includes(inverse_mode ? card.back : card.front));
-      assert.ok(answer_html.includes(inverse_mode ? card.front : card.back));
+      const spanish_html = inverse_mode ? answer_html : question_html;
+      const english_html = inverse_mode ? question_html : answer_html;
+      assert.match(spanish_html, />tengo</);
+      assert.doesNotMatch(spanish_html, /yo tengo|Present|Infinitiv[eo]|tener/);
+      assert.match(english_html, /I have<br>Present/);
+      assert.doesNotMatch(english_html, /Infinitiv[eo]|tener/);
       assert.equal(store.cards[0].id, card.id);
 
       await snooze_current_language_flash_card(store);
