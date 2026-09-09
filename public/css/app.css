@@ -1823,3 +1823,74 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   .knowledge-back-button:hover,
   .knowledge-back-button:focus-visible { transform: none; }
 }
+
+
+/* Mathematics practice */
+.math-practice { display: grid; gap: 1rem; width: min(100%, 52rem); margin: 0 auto; }
+.math-problem-card { border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface-2); padding: clamp(1rem, 3vw, 2rem); min-width: 0; }
+.math-problem-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.math-problem-card__head p { margin: 0 0 .45rem; color: var(--color-muted); font-size: .8rem; line-height: 1.5; }
+.math-problem-card__head h5 { margin: 0; font-size: 1.25rem; line-height: 1.35; }
+.math-problem-card__head h5:focus { outline: none; }
+.math-book-link { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: .5rem; min-height: 2.75rem; min-width: 2.75rem; border: 1px solid var(--color-border); border-radius: .6rem; padding: .55rem .7rem; color: var(--color-accent); text-decoration: none; font-size: .82rem; }
+.math-book-link:hover, .math-book-link:focus-visible { border-color: var(--color-accent); background: rgba(76, 201, 240, .1); }
+.math-progress-line { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: 1rem 0 1.5rem; font-size: .82rem; }
+.math-muted { color: var(--color-muted); }
+.math-category { display: inline-flex; align-items: center; gap: .45rem; font-size: .78rem; }
+.math-category::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: var(--knowledge-category-color); }
+.math-prompt { margin: 0 0 1rem; line-height: 1.65; white-space: pre-line; }
+.math-formula { display: block; max-width: 100%; overflow-x: auto; padding: .7rem 0 1rem; font-size: 1.25rem; }
+.math-answer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; margin-top: 1.4rem; }
+.math-answer-field { display: grid; align-content: start; gap: .45rem; min-width: 0; }
+.math-answer-field label { font-size: .86rem; font-weight: 700; line-height: 1.4; }
+.math-answer-field small, .math-input-help { color: var(--color-muted); font-size: .77rem; line-height: 1.5; }
+.math-answer-field math-field { width: 100%; min-height: 3rem; max-width: 100%; border: 1px solid var(--color-border); border-radius: .55rem; background: var(--color-surface); color: var(--color-text); padding: .5rem; font-size: 1.2rem; --caret-color: var(--color-accent); --selection-background-color: rgba(76, 201, 240, .25); --contains-highlight-background-color: rgba(76, 201, 240, .15); }
+.math-answer-field math-field:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.math-answer-field math-field[read-only] { opacity: .8; }
+.math-answer-field select { width: 100%; min-height: 3rem; border: 1px solid var(--color-border); border-radius: .55rem; padding: .6rem; background: var(--color-surface); color: var(--color-text); }
+.math-answer-fields--matrix { grid-template-columns: repeat(var(--math-matrix-columns), minmax(0, 1fr)); border-inline: 2px solid var(--color-muted); border-radius: .4rem; padding: .6rem; gap: .6rem; }
+.math-answer-fields--matrix .math-answer-field math-field { padding: .25rem; font-size: 1rem; }
+.math-interval-tools { display: flex; gap: .35rem; flex-wrap: wrap; }
+.math-interval-tools button { min-width: 2.4rem; min-height: 2.4rem; padding: .3rem .6rem; border: 1px solid var(--color-border); border-radius: .4rem; background: var(--color-surface); color: var(--color-text); cursor: pointer; font: inherit; }
+.math-scratch { border-top: 1px solid var(--color-border); margin: 1.3rem 0; padding-top: .9rem; }
+.math-scratch summary, .math-chapters summary { cursor: pointer; font-size: .9rem; font-weight: 700; }
+.math-scratch summary span, .math-chapters summary span { color: var(--color-muted); font-size: .77rem; font-weight: 400; margin-left: .5rem; }
+.math-scratch textarea { width: 100%; resize: vertical; min-height: 7rem; margin-top: .8rem; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-radius: .5rem; padding: .75rem; font: inherit; }
+.math-problem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1.2rem; }
+.math-problem-actions .button { min-height: 2.75rem; white-space: normal; }
+.math-feedback { margin-top: 1rem; padding: .8rem 1rem; border-radius: .6rem; border: 1px solid var(--color-border); line-height: 1.5; }
+.math-feedback p { margin: .25rem 0 0; font-size: .86rem; }
+.math-feedback--correct { border-color: rgba(34, 197, 94, .6); background: rgba(34, 197, 94, .08); }
+.math-feedback--incorrect, .math-feedback--error { border-color: rgba(249, 115, 22, .6); background: rgba(249, 115, 22, .08); }
+.math-solution { border-top: 1px solid var(--color-border); margin-top: 1.5rem; padding-top: 1.25rem; }
+.math-solution h6 { font-size: 1rem; margin: 0; }
+.math-solution ol { display: grid; gap: 1rem; padding-left: 1.4rem; line-height: 1.6; }
+.math-solution .math-formula { font-size: 1.1rem; padding-bottom: 0; }
+.math-chapters { border: 1px solid var(--color-border); border-radius: .75rem; padding: .9rem 1rem; }
+.math-chapters > p { font-size: .83rem; line-height: 1.6; color: var(--color-muted); }
+.math-category-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: 1rem; }
+.math-chapters ol { list-style: none; padding: 0; margin: 0; }
+.math-chapters li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .75rem 0; border-top: 1px solid var(--color-border); }
+.math-chapters li > div { display: grid; gap: .35rem; width: 100%; }
+.math-chapters li strong { font-size: .85rem; }
+.math-chapters li span { font-size: .77rem; color: var(--color-muted); }
+.math-chapters li.is-locked strong { color: var(--color-muted); }
+.math-chapters progress { width: min(100%, 22rem); height: .4rem; accent-color: #22c55e; }
+.math-graph-workspace { width: min(100%, 26rem); margin: 1rem auto; }
+.math-graph-workspace p, .math-graph-coordinates { font-size: .8rem; color: var(--color-muted); line-height: 1.5; }
+.math-graph { display: block; width: 100%; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: .6rem; overflow: hidden; }
+.math-graph text { fill: var(--color-muted); font: 10px sans-serif; pointer-events: none; }
+.math-graph__grid { stroke: var(--color-border); stroke-width: .6; fill: none; }
+.math-graph__axis { stroke: var(--color-muted); stroke-width: 1.4; fill: none; }
+.math-graph__curve { stroke: var(--color-accent); stroke-width: 2; fill: none; pointer-events: none; }
+.math-graph__point { fill: var(--color-accent); stroke: var(--color-surface); stroke-width: 3; cursor: grab; touch-action: none; }
+.math-graph__point:focus { outline: none; stroke: var(--color-text); stroke-width: 4; }
+.math-graph-coordinates { min-height: 2rem; padding-top: .5rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 540px) {
+  .math-problem-card__head { gap: .6rem; }
+  .math-problem-card__head .math-book-link span { display: none; }
+  .math-answer-fields { grid-template-columns: 1fr; }
+  .math-answer-fields--matrix { grid-template-columns: repeat(var(--math-matrix-columns), minmax(0, 1fr)); }
+  .math-problem-actions { align-items: stretch; flex-direction: column; }
+  .math-chapters summary span { display: block; margin: .4rem 0 0 1rem; }
+}

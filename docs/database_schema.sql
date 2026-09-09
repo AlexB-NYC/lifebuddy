@@ -81,6 +81,32 @@ CREATE TABLE knowledge_flash_card_conjugation_progress (
   PRIMARY KEY (flash_card_id, tense, person, direction),
   FOREIGN KEY (flash_card_id) REFERENCES knowledge_flash_cards(id) ON DELETE CASCADE
 );
+CREATE TABLE knowledge_mathematics_progress (
+  user_id TEXT NOT NULL DEFAULT 'default',
+  subject TEXT NOT NULL,
+  concept_id TEXT NOT NULL,
+  category INTEGER NOT NULL DEFAULT 0 CHECK (category BETWEEN 0 AND 5),
+  correct_streak INTEGER NOT NULL DEFAULT 0 CHECK (correct_streak BETWEEN 0 AND 2),
+  incorrect_streak INTEGER NOT NULL DEFAULT 0 CHECK (incorrect_streak BETWEEN 0 AND 2),
+  PRIMARY KEY (user_id, subject, concept_id)
+);
+
+CREATE TABLE knowledge_mathematics_subject_progress (
+  user_id TEXT NOT NULL DEFAULT 'default',
+  subject TEXT NOT NULL,
+  unlocked_chapter INTEGER NOT NULL DEFAULT 1 CHECK (unlocked_chapter >= 1),
+  PRIMARY KEY (user_id, subject)
+);
+
+CREATE TABLE knowledge_mathematics_attempts (
+  user_id TEXT NOT NULL DEFAULT 'default',
+  subject TEXT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  concept_id TEXT NOT NULL,
+  seed INTEGER NOT NULL CHECK (seed BETWEEN 0 AND 4294967295),
+  result TEXT NOT NULL CHECK (result IN ('correct', 'incorrect')),
+  PRIMARY KEY (user_id, subject, attempt_id)
+);
 CREATE TABLE nutrition_foods (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL DEFAULT 'default',   name TEXT NOT NULL,   normalized_name TEXT NOT NULL,   brand TEXT,   normalized_brand TEXT,   serving_amount REAL,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   source TEXT NOT NULL DEFAULT 'web',   archived_at TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL );
 CREATE TABLE nutrition_log_entries (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL,   food_id INTEGER,   entry_date TEXT NOT NULL,   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),   food_name TEXT NOT NULL,   serving_quantity REAL NOT NULL DEFAULT 1,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   source TEXT NOT NULL DEFAULT 'web',   raw_input TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   FOREIGN KEY (food_id) REFERENCES nutrition_foods(id) );
 CREATE TABLE nutrition_meal_plan_items (   id INTEGER PRIMARY KEY AUTOINCREMENT,   plan_id INTEGER NOT NULL,   food_id INTEGER,   position INTEGER NOT NULL DEFAULT 0,   food_name TEXT NOT NULL,   serving_quantity REAL NOT NULL DEFAULT 1,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   FOREIGN KEY (plan_id) REFERENCES nutrition_meal_plans(id) ON DELETE CASCADE,   FOREIGN KEY (food_id) REFERENCES nutrition_foods(id) );

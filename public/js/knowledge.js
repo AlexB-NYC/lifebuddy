@@ -7,6 +7,13 @@ import {
   set_language_flash_card_randomization,
   snooze_current_language_flash_card,
 } from './language_flash_cards.js';
+import {
+  create_mathematics_store,
+  mount_mathematics,
+  render_mathematics_practice,
+  render_mathematics_subjects,
+  wire_mathematics_controls,
+} from './mathematics.js';
 
 export const KNOWLEDGE_TOPICS = Object.freeze([
   Object.freeze({
@@ -21,7 +28,7 @@ export const KNOWLEDGE_TOPICS = Object.freeze([
     label: 'Mathematics',
     marker: '∑',
     description: 'Numbers, patterns, and problem solving.',
-    available: false,
+    available: true,
   }),
   Object.freeze({
     id: 'physics',
@@ -74,6 +81,7 @@ export function create_knowledge_store() {
     is_snoozing: false,
     load_error: '',
     notice: '',
+    mathematics: create_mathematics_store(),
   };
 }
 
@@ -126,6 +134,16 @@ function screen_heading_html(store, title, subtitle) {
 }
 
 export function render_knowledge_screen(store) {
+  if (store.screen === 'mathematics') {
+    return screen_heading_html(store, 'Mathematics', 'Choose a subject to practice one problem at a time.')
+      + render_mathematics_subjects();
+  }
+
+  if (store.screen === 'algebra') {
+    return screen_heading_html(store, 'Algebra', 'Mixed concepts, fresh problems, and progress at your pace.')
+      + render_mathematics_practice(store.mathematics);
+  }
+
   if (store.screen === 'languages') {
     return `
       ${screen_heading_html(store, 'Languages', 'Choose a language to open its flash-card deck.')}
@@ -168,6 +186,7 @@ export function render_knowledge(store) {
   status.textContent = store.load_error || store.notice || '';
   status.classList.toggle('is-error', Boolean(store.load_error));
   status.classList.toggle('is-success', Boolean(store.notice && !store.load_error));
+  if (store.screen === 'algebra') mount_mathematics(store.mathematics, content);
 }
 
 function focus_knowledge_heading() {
@@ -223,6 +242,7 @@ export function initialize_knowledge(store) {
 export function wire_knowledge_controls(store) {
   const content = document.getElementById('knowledge-content');
   if (!content) return;
+  wire_mathematics_controls(store, content, () => render_knowledge(store));
 
   content.addEventListener('click', async (event) => {
     const action_button = event.target.closest('[data-knowledge-action]');
@@ -241,7 +261,7 @@ export function wire_knowledge_controls(store) {
       store.topic_id = topic.id;
       store.notice = '';
       store.load_error = '';
-      store.screen = topic.id === 'languages' ? 'languages' : 'placeholder';
+      store.screen = topic.id === 'languages' ? 'languages' : topic.id === 'mathematics' ? 'mathematics' : 'placeholder';
       render_knowledge(store);
       focus_knowledge_heading();
       return;
@@ -272,6 +292,7 @@ export function wire_knowledge_controls(store) {
       store.load_request_id += 1;
       store.is_loading = false;
       if (store.screen === 'deck') store.screen = 'languages';
+      else if (store.screen === 'algebra') store.screen = 'mathematics';
       else store.screen = 'topics';
       render_knowledge(store);
       focus_knowledge_heading();
