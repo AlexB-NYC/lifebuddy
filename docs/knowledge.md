@@ -2,7 +2,11 @@
 
 LifeBuddy stores language prompts on the front and concise English glosses on the back. The primary `default` user has 1,000-card Spanish, Japanese, and Thai decks. Japanese and Thai fronts use two lines: natural script followed by romanization.
 
-Enable **Inverse mode** beside **Randomize cards** to practice from English to the selected language: the stored back appears first, and revealing the answer shows the stored front, including script and romanization. Switching modes keeps the current card and order, hides the answer, and closes the snooze menu. The setting stays selected across language and category navigation until the page is reloaded, when normal mode is restored. Both directions share the card's existing snooze and learning category; category review remains read-only. No database migration is needed for inverse mode.
+Enable **Inverse mode** beside **Randomize cards** to practice from English to the selected language: the stored back appears first, and revealing the answer shows the stored front, including script and romanization. Normal and inverse practice have separate learning categories, snooze schedules, and progressive snooze stages. Existing normal progress is preserved; every card starts in Learning for inverse practice, including cards already snoozed forever in normal mode.
+
+Switching modes reloads the ready cards (or selected review category) and category counts for that direction, hides the answer, and closes the snooze menu. Each direction can have a different available deck. Category review remains read-only. The setting stays selected across language and category navigation until the page is reloaded, when normal mode is restored.
+
+Apply migration `0039_flash_card_inverse_progress.sql` with `npm run d1:migrate:remote` before using inverse progress. It adds independent inverse fields without copying or resetting normal progress. The flash-card list API accepts `direction=normal|inverse`; snooze requests accept the same `direction` in their JSON body. Omitting direction uses normal progress.
 
 ## Japanese and Thai sources
 

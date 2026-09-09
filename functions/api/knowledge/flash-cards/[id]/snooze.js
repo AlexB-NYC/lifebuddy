@@ -14,6 +14,7 @@ export async function onRequestPost(context) {
       context.params.id,
       body.option || 'next',
       new Date(),
+      body.direction,
     );
     return json_response({ success: true, data: result, error: null });
   } catch (error) {

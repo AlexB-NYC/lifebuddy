@@ -115,11 +115,13 @@ export async function load_language_flash_cards(
   category_filter = store.category_filter || null,
 ) {
   const normalized_category_filter = language_flash_card_category(category_filter)?.key || null;
+  const inverse_mode = store.inverse_mode === true;
   const request_id = (store.load_request_id || 0) + 1;
   store.load_request_id = request_id;
   store.subject = subject;
   store.category_filter = normalized_category_filter;
   store.is_loading = true;
+  store.is_snoozing = false;
   store.load_error = '';
   store.notice = '';
   store.cards = [];
@@ -128,8 +130,10 @@ export async function load_language_flash_cards(
   store.is_flipped = false;
   store.snooze_menu_open = false;
   try {
-    const result = await knowledge_api.flash_cards.list(subject, normalized_category_filter);
-    if (request_id !== store.load_request_id) return store.cards;
+    const result = await knowledge_api.flash_cards.list(
+      subject, normalized_category_filter, inverse_mode ? 'inverse' : 'normal',
+    );
+    if (request_id !== store.load_request_id || inverse_mode !== (store.inverse_mode === true)) return store.cards;
     const cards = result.cards || [];
     store.cards = store.randomize_cards === false
       ? canonical_language_flash_card_order(cards)
@@ -137,10 +141,10 @@ export async function load_language_flash_cards(
     store.category_counts = normalize_language_flash_card_category_counts(result.category_counts);
     store.subject = result.subject || subject;
   } catch (error) {
-    if (request_id !== store.load_request_id) return store.cards;
+    if (request_id !== store.load_request_id || inverse_mode !== (store.inverse_mode === true)) return store.cards;
     store.load_error = error.message || 'Unable to load flash cards.';
   } finally {
-    if (request_id === store.load_request_id) store.is_loading = false;
+    if (request_id === store.load_request_id && inverse_mode === (store.inverse_mode === true)) store.is_loading = false;
   }
   return store.cards;
 }
@@ -149,14 +153,18 @@ export async function snooze_current_language_flash_card(store, option = 'next')
   const card = current_language_flash_card(store);
   if (!card || store.is_snoozing || store.category_filter) return null;
   const subject = store.subject;
+  const inverse_mode = store.inverse_mode === true;
   const request_id = store.load_request_id || 0;
+  const is_current_deck = () => store.subject === subject
+    && (store.load_request_id || 0) === request_id
+    && inverse_mode === (store.inverse_mode === true);
   store.is_snoozing = true;
   store.load_error = '';
   store.snooze_menu_open = false;
   try {
-    const result = await knowledge_api.flash_cards.snooze(card.id, option);
+    const result = await knowledge_api.flash_cards.snooze(card.id, option, inverse_mode ? 'inverse' : 'normal');
     const label = result.applied_snooze?.label || 'later';
-    if (store.subject === subject && (store.load_request_id || 0) === request_id) {
+    if (is_current_deck()) {
       const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
       if (card_index !== -1) {
         store.cards.splice(card_index, 1);
@@ -172,12 +180,12 @@ export async function snooze_current_language_flash_card(store, option = 'next')
     }
     return result;
   } catch (error) {
-    if (store.subject === subject && (store.load_request_id || 0) === request_id) {
+    if (is_current_deck()) {
       store.load_error = error.message || 'Unable to snooze this card.';
     }
     return null;
   } finally {
-    store.is_snoozing = false;
+    if (is_current_deck()) store.is_snoozing = false;
   }
 }
 
@@ -259,9 +267,40 @@ function snooze_menu_html(store) {
   `;
 }
 
+function flash_card_controls_html(store) {
+  return `
+    <div class="knowledge-deck__controls">
+      ${store.category_filter ? `
+        <button
+          class="knowledge-deck__clear-filter"
+          type="button"
+          data-knowledge-action="filter-cards-by-category"
+        >Show ready cards</button>
+      ` : ''}
+      <label class="app-toggle knowledge-deck__randomize">
+        <input
+          type="checkbox"
+          data-knowledge-action="toggle-randomize-cards"
+          ${store.randomize_cards === false ? '' : 'checked'}
+        >
+        <span>Randomize cards</span>
+      </label>
+      <label class="app-toggle knowledge-deck__inverse">
+        <input
+          type="checkbox"
+          data-knowledge-action="toggle-inverse-mode"
+          ${store.inverse_mode === true ? 'checked' : ''}
+        >
+        <span>Inverse mode</span>
+      </label>
+    </div>
+  `;
+}
+
 export function render_language_flash_card_deck(store, language) {
   if (store.is_loading) {
     return `
+      ${flash_card_controls_html(store)}
       <div class="knowledge-deck-state" role="status">
         <span class="knowledge-deck-state__pulse" aria-hidden="true"></span>
         <strong>Loading ${escape_knowledge_text(language.label)} cards…</strong>
@@ -271,6 +310,7 @@ export function render_language_flash_card_deck(store, language) {
 
   if (store.load_error && !store.cards.length) {
     return `
+      ${flash_card_controls_html(store)}
       <div class="knowledge-deck-state knowledge-deck-state--error" tabindex="-1">
         <strong>Flash cards could not be loaded.</strong>
         <span>${escape_knowledge_text(store.load_error)}</span>
@@ -284,6 +324,7 @@ export function render_language_flash_card_deck(store, language) {
   if (!card) {
     return `
       ${flash_card_category_progress_html(store)}
+      ${flash_card_controls_html(store)}
       <div class="knowledge-deck-state knowledge-deck-state--empty" tabindex="-1">
         <span class="knowledge-deck-state__symbol" aria-hidden="true">✓</span>
         <strong>${active_category
@@ -292,13 +333,6 @@ export function render_language_flash_card_deck(store, language) {
         <span>${active_category
           ? 'Choose another category or return to the ready deck.'
           : 'New cards and snoozed cards will appear here when they are available.'}</span>
-        ${active_category ? `
-          <button
-            class="button button-ghost"
-            type="button"
-            data-knowledge-action="filter-cards-by-category"
-          >Show ready cards</button>
-        ` : ''}
       </div>
     `;
   }
@@ -309,31 +343,7 @@ export function render_language_flash_card_deck(store, language) {
   return `
     <div class="knowledge-deck">
       ${flash_card_category_progress_html(store)}
-      <div class="knowledge-deck__controls">
-        ${active_category ? `
-          <button
-            class="knowledge-deck__clear-filter"
-            type="button"
-            data-knowledge-action="filter-cards-by-category"
-          >Show ready cards</button>
-        ` : ''}
-        <label class="app-toggle knowledge-deck__randomize">
-          <input
-            type="checkbox"
-            data-knowledge-action="toggle-randomize-cards"
-            ${store.randomize_cards === false ? '' : 'checked'}
-          >
-          <span>Randomize cards</span>
-        </label>
-        <label class="app-toggle knowledge-deck__inverse">
-          <input
-            type="checkbox"
-            data-knowledge-action="toggle-inverse-mode"
-            ${inverse_mode ? 'checked' : ''}
-          >
-          <span>Inverse mode</span>
-        </label>
-      </div>
+      ${flash_card_controls_html(store)}
       <div class="knowledge-deck__meta">
         <span>Card ${store.card_index + 1} of ${store.cards.length}</span>
         <span>${active_category

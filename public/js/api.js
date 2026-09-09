@@ -232,14 +232,15 @@ export const my_files_api = {
 
 export const knowledge_api = {
   flash_cards: {
-    list: (subject, category = null) => {
+    list: (subject, category = null, direction = 'normal') => {
       const params = new URLSearchParams({ subject });
       if (category) params.set('category', category);
+      if (direction !== 'normal') params.set('direction', direction);
       return request_json(`/api/knowledge/flash-cards?${params.toString()}`);
     },
-    snooze: (id, option = 'next') => request_json(
+    snooze: (id, option = 'next', direction = 'normal') => request_json(
       `/api/knowledge/flash-cards/${encodeURIComponent(id)}/snooze`,
-      { method: 'POST', body: JSON.stringify({ option }) },
+      { method: 'POST', body: JSON.stringify({ option, ...(direction === 'normal' ? {} : { direction }) }) },
     ),
   },
 };
