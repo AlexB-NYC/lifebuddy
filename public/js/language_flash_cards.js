@@ -304,6 +304,7 @@ export function render_language_flash_card_deck(store, language) {
   }
 
   const flipped = store.is_flipped === true;
+  const inverse_mode = store.inverse_mode === true;
   const next_label = card.next_snooze_label || '1 day';
   return `
     <div class="knowledge-deck">
@@ -324,6 +325,14 @@ export function render_language_flash_card_deck(store, language) {
           >
           <span>Randomize cards</span>
         </label>
+        <label class="app-toggle knowledge-deck__inverse">
+          <input
+            type="checkbox"
+            data-knowledge-action="toggle-inverse-mode"
+            ${inverse_mode ? 'checked' : ''}
+          >
+          <span>Inverse mode</span>
+        </label>
       </div>
       <div class="knowledge-deck__meta">
         <span>Card ${store.card_index + 1} of ${store.cards.length}</span>
@@ -341,8 +350,8 @@ export function render_language_flash_card_deck(store, language) {
             aria-hidden="${flipped ? 'true' : 'false'}"
             ${flipped ? 'inert' : ''}
           >
-            <span class="knowledge-flash-card__side-label">Front</span>
-            <span class="knowledge-flash-card__text">${flash_card_text(card.front)}</span>
+            <span class="knowledge-flash-card__side-label">${inverse_mode ? 'Back' : 'Front'}</span>
+            <span class="knowledge-flash-card__text">${flash_card_text(inverse_mode ? card.back : card.front)}</span>
             <span class="knowledge-flash-card__hint">Tap to reveal answer</span>
           </button>
 
@@ -356,10 +365,10 @@ export function render_language_flash_card_deck(store, language) {
               class="knowledge-flash-card__flip-back"
               type="button"
               data-knowledge-action="flip-card"
-              aria-label="Show front of card"
+              aria-label="Show ${inverse_mode ? 'back' : 'front'} of card"
             >↶</button>
-            <span class="knowledge-flash-card__side-label">Back</span>
-            <div class="knowledge-flash-card__text" tabindex="-1">${flash_card_text(card.back)}</div>
+            <span class="knowledge-flash-card__side-label">${inverse_mode ? 'Front' : 'Back'}</span>
+            <div class="knowledge-flash-card__text" tabindex="-1">${flash_card_text(inverse_mode ? card.front : card.back)}</div>
 
             <div class="knowledge-flash-card__actions">
               <button

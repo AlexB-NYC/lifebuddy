@@ -1566,7 +1566,8 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
   text-decoration: underline;
   outline: none;
 }
-.knowledge-deck__randomize {
+.knowledge-deck__randomize,
+.knowledge-deck__inverse {
   font-size: .84rem;
   font-weight: 700;
 }

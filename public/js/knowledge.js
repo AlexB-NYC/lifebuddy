@@ -66,6 +66,7 @@ export function create_knowledge_store() {
     category_filter: null,
     card_index: 0,
     randomize_cards: true,
+    inverse_mode: false,
     is_flipped: false,
     snooze_menu_open: false,
     load_request_id: 0,
@@ -292,6 +293,15 @@ export function wire_knowledge_controls(store) {
       set_language_flash_card_randomization(store, action_button.checked);
       render_knowledge(store);
       document.querySelector('[data-knowledge-action="toggle-randomize-cards"]')?.focus();
+      return;
+    }
+
+    if (action === 'toggle-inverse-mode') {
+      store.inverse_mode = action_button.checked;
+      store.is_flipped = false;
+      store.snooze_menu_open = false;
+      render_knowledge(store);
+      document.querySelector('[data-knowledge-action="toggle-inverse-mode"]')?.focus();
       return;
     }
 

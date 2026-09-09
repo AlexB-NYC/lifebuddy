@@ -2,6 +2,8 @@
 
 LifeBuddy stores language prompts on the front and concise English glosses on the back. The primary `default` user has 1,000-card Spanish, Japanese, and Thai decks. Japanese and Thai fronts use two lines: natural script followed by romanization.
 
+Enable **Inverse mode** beside **Randomize cards** to practice from English to the selected language: the stored back appears first, and revealing the answer shows the stored front, including script and romanization. Switching modes keeps the current card and order, hides the answer, and closes the snooze menu. The setting stays selected across language and category navigation until the page is reloaded, when normal mode is restored. Both directions share the card's existing snooze and learning category; category review remains read-only. No database migration is needed for inverse mode.
+
 ## Japanese and Thai sources
 
 The Japanese ranking is derived from the University of Leeds Japanese Internet Corpus cleanup in [`hingston/japanese`](https://github.com/hingston/japanese/tree/8590ae556bfdb69fdb967941cc4bf43f7f4c2902) under CC BY 2.5. Readings and short English glosses are derived from JMdict/EDRDG, with explicit learner-facing handling for ambiguous high-frequency grammar words.
