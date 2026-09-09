@@ -15,6 +15,7 @@ import {
 } from '../functions/_lib/knowledge_repository.mjs';
 
 const migration_sql = readFileSync(new URL('../migrations/0039_flash_card_inverse_progress.sql', import.meta.url), 'utf8');
+const conjugation_migration_sql = readFileSync(new URL('../migrations/0040_spanish_conjugations.sql', import.meta.url), 'utf8');
 const original_schema = `
   CREATE TABLE knowledge_flash_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,12 +55,12 @@ function create_database(context, migrate = true) {
   const sqlite = new DatabaseSync(':memory:');
   context.after(() => sqlite.close());
   sqlite.exec(original_schema);
-  if (migrate) sqlite.exec(migration_sql);
+  if (migrate) sqlite.exec(migration_sql + conjugation_migration_sql);
   return { sqlite, db: sqlite_d1(sqlite) };
 }
 
 function seed_card(sqlite, id, fields = {}) {
-  const row = { id, user_id: 'alex', subject: 'spanish', front: 'hablar', back: 'to speak', ...fields };
+  const row = { id, user_id: 'alex', subject: 'spanish', front: 'palabra', back: 'word', ...fields };
   const columns = Object.keys(row);
   sqlite.prepare(`INSERT INTO knowledge_flash_cards (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
     .run(...Object.values(row));
@@ -75,6 +76,7 @@ test('inverse migration preserves normal progress and agrees with the documented
   seed_card(sqlite, 2, { snooze_stage: 2, snoozed_forever: 1, last_snooze_option: 'forever' });
   const original_rows = sqlite.prepare('SELECT * FROM knowledge_flash_cards ORDER BY id').all();
   sqlite.exec(migration_sql);
+  sqlite.exec(conjugation_migration_sql);
   const migrated_rows = sqlite.prepare('SELECT * FROM knowledge_flash_cards ORDER BY id').all();
 
   for (const [index, row] of migrated_rows.entries()) {

@@ -1,3 +1,5 @@
+import { get_spanish_verb } from './spanish_conjugations.mjs';
+
 function flash_card_columns(prefix) {
   return `
   id,
@@ -8,7 +10,8 @@ function flash_card_columns(prefix) {
   ${prefix}snooze_stage AS snooze_stage,
   ${prefix}snoozed_until AS snoozed_until,
   ${prefix}snoozed_forever AS snoozed_forever,
-  ${prefix}last_snooze_option AS last_snooze_option
+  ${prefix}last_snooze_option AS last_snooze_option,
+  ${prefix}conjugations_unlocked AS conjugations_unlocked
   `;
 }
 
@@ -130,6 +133,7 @@ export function map_knowledge_flash_card(row = null) {
     snoozed_until: row.snoozed_until || null,
     snoozed_forever: Number(row.snoozed_forever || 0) === 1,
     last_snooze_option: row.last_snooze_option || null,
+    conjugations_unlocked: Number(row.conjugations_unlocked || 0) === 1,
     next_snooze_option: next_snooze.value,
     next_snooze_label: next_snooze.label,
   };
@@ -232,12 +236,16 @@ export async function snooze_knowledge_flash_card(db, user_id, card_id, requeste
   const option = normalize_flash_card_snooze_option(requested_option, card.snooze_stage);
   const snoozed_until = calculate_flash_card_snoozed_until(option, now);
   const snooze_stage = next_snooze_stage(card.snooze_stage, option);
+  const unlock_conjugations = card.subject.toLowerCase() === 'spanish'
+    && Boolean(get_spanish_verb(card.front))
+    && ['1_month', '90_days', 'forever'].includes(option.value);
   await db.prepare(`
     UPDATE knowledge_flash_cards
     SET ${prefix}snooze_stage = ?3,
         ${prefix}snoozed_until = ?4,
         ${prefix}snoozed_forever = ?5,
-        ${prefix}last_snooze_option = ?6
+        ${prefix}last_snooze_option = ?6,
+        ${prefix}conjugations_unlocked = CASE WHEN ?7 = 1 THEN 1 ELSE ${prefix}conjugations_unlocked END
     WHERE user_id = ?1 AND id = ?2
   `).bind(
     user_id,
@@ -246,6 +254,7 @@ export async function snooze_knowledge_flash_card(db, user_id, card_id, requeste
     snoozed_until,
     option.value === 'forever' ? 1 : 0,
     option.value,
+    unlock_conjugations ? 1 : 0,
   ).run();
   return {
     card: await get_knowledge_flash_card(db, user_id, card.id, direction),

@@ -67,7 +67,14 @@ function flash_card_text(value) {
 }
 
 function canonical_language_flash_card_order(cards = []) {
-  return [...cards].sort((left, right) => Number(left.id) - Number(right.id));
+  return [...cards].sort((left, right) => {
+    const parent_order = Number(left.parent_card_id ?? left.id) - Number(right.parent_card_id ?? right.id);
+    if (parent_order) return parent_order;
+    const left_is_conjugation = left.kind === 'conjugation';
+    const right_is_conjugation = right.kind === 'conjugation';
+    if (left_is_conjugation !== right_is_conjugation) return left_is_conjugation ? 1 : -1;
+    return String(left.id).localeCompare(String(right.id));
+  });
 }
 
 export function randomize_language_flash_cards(cards = [], random_value = Math.random) {
@@ -149,12 +156,12 @@ export async function load_language_flash_cards(
   return store.cards;
 }
 
-export async function snooze_current_language_flash_card(store, option = 'next') {
+export async function snooze_current_language_flash_card(store, option = 'next', on_deck_reload = () => {}) {
   const card = current_language_flash_card(store);
   if (!card || store.is_snoozing || store.category_filter) return null;
   const subject = store.subject;
   const inverse_mode = store.inverse_mode === true;
-  const request_id = store.load_request_id || 0;
+  let request_id = store.load_request_id || 0;
   const is_current_deck = () => store.subject === subject
     && (store.load_request_id || 0) === request_id
     && inverse_mode === (store.inverse_mode === true);
@@ -165,17 +172,25 @@ export async function snooze_current_language_flash_card(store, option = 'next')
     const result = await knowledge_api.flash_cards.snooze(card.id, option, inverse_mode ? 'inverse' : 'normal');
     const label = result.applied_snooze?.label || 'later';
     if (is_current_deck()) {
-      const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
-      if (card_index !== -1) {
-        store.cards.splice(card_index, 1);
-        update_language_flash_card_category_counts_after_snooze(
-          store,
-          card.last_snooze_option,
-          result.applied_snooze?.option,
-        );
+      if (card.kind !== 'conjugation' && !card.conjugations_unlocked && result.card?.conjugations_unlocked) {
+        const load_request = load_language_flash_cards(store, subject, null);
+        request_id = store.load_request_id;
+        on_deck_reload();
+        await load_request;
+        if (!is_current_deck()) return result;
+      } else {
+        const card_index = store.cards.findIndex((candidate) => candidate.id === card.id);
+        if (card_index !== -1) {
+          store.cards.splice(card_index, 1);
+          update_language_flash_card_category_counts_after_snooze(
+            store,
+            card.last_snooze_option,
+            result.applied_snooze?.option,
+          );
+        }
+        if (store.card_index >= store.cards.length) store.card_index = 0;
+        store.is_flipped = false;
       }
-      if (store.card_index >= store.cards.length) store.card_index = 0;
-      store.is_flipped = false;
       store.notice = label === 'Forever' ? 'Card snoozed forever.' : `Card snoozed for ${label}.`;
     }
     return result;

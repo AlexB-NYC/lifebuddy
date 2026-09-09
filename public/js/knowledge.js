@@ -357,8 +357,11 @@ export function wire_knowledge_controls(store) {
       if (store.is_snoozing) return;
       const option = action_button.dataset.snoozeOption || 'next';
       store.snooze_menu_open = false;
-      const snooze_request = snooze_current_language_flash_card(store, option);
-      const request_id = store.load_request_id;
+      let request_id = store.load_request_id;
+      const snooze_request = snooze_current_language_flash_card(store, option, () => {
+        request_id = store.load_request_id;
+        render_knowledge(store);
+      });
       render_knowledge(store);
       await snooze_request;
       if (store.load_request_id !== request_id) return;

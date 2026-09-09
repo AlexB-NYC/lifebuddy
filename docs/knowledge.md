@@ -8,6 +8,29 @@ Switching modes reloads the ready cards (or selected review category) and catego
 
 Apply migration `0039_flash_card_inverse_progress.sql` with `npm run d1:migrate:remote` before using inverse progress. It adds independent inverse fields without copying or resetting normal progress. The flash-card list API accepts `direction=normal|inverse`; snooze requests accept the same `direction` in their JSON body. Omitting direction uses normal progress.
 
+## Spanish verb conjugations
+
+The 277 supported infinitives in the existing Spanish deck unlock conjugation practice when that infinitive reaches **Memorized**, **Review**, or **Known**. Unlocking is permanent and separate for normal and inverse practice: a memorized normal infinitive unlocks normal conjugations; its inverse must reach the threshold to unlock inverse conjugations. Existing qualifying verbs are unlocked by the migration. Nouns, unsupported words, Japanese, and Thai are not expanded.
+
+Each form has its own Learning → Known progression and snooze schedule in each direction. A parent snooze, another conjugation, and the opposite direction do not change that form's progress. Unlocking refreshes the deck and counts immediately. Category review includes the unlocked forms and remains read-only.
+
+Supported forms:
+
+| Tense or mood | Subjects |
+| --- | --- |
+| Present | yo, tú, usted, nosotros, ustedes |
+| Preterite (completed past) | yo, tú, usted, nosotros, ustedes |
+| Imperfect (habitual or ongoing past) | yo, tú, usted, nosotros, ustedes |
+| Simple future | yo, tú, usted, nosotros, ustedes |
+| Affirmative imperative | tú, usted, nosotros, ustedes |
+| Negative imperative | tú, usted, nosotros, ustedes |
+
+This is up to 28 cards per verb in each direction. `soler` has present and imperfect cards only; `haber` has the four indicative tenses and no commands. There are no yo imperatives or vosotros cards. Both sides identify tense and parent infinitive so identical forms such as `fui` remain answerable; English prompts also distinguish informal singular, formal singular, and plural “you”.
+
+The cards are generated when the deck is requested. Regular text is never inserted into `knowledge_flash_cards` or progress rows. Shared spelling/irregular exceptions are stored in `knowledge_spanish_conjugation_overrides`, keyed by infinitive, tense, and person. `knowledge_flash_card_conjugation_progress` stores only an individual form's progress and creates a row on its first snooze. Cards have stable IDs such as `conjugation:42:present:yo` and use the existing snooze endpoint. Parent unlock flags prevent a shorter later snooze from hiding already-unlocked forms.
+
+Apply `0040_spanish_conjugations.sql` with `npm run d1:migrate:remote` after pulling this change and before using the updated flash-card API. The migration preserves all existing vocabulary and both directions' study progress. Source details and the exception-data license are in [Spanish conjugation sources](spanish_conjugation_sources.md).
+
 ## Japanese and Thai sources
 
 The Japanese ranking is derived from the University of Leeds Japanese Internet Corpus cleanup in [`hingston/japanese`](https://github.com/hingston/japanese/tree/8590ae556bfdb69fdb967941cc4bf43f7f4c2902) under CC BY 2.5. Readings and short English glosses are derived from JMdict/EDRDG, with explicit learner-facing handling for ambiguous high-frequency grammar words.

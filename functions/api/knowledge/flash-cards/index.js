@@ -9,6 +9,7 @@ import {
   normalize_knowledge_flash_card_direction,
   normalize_knowledge_subject,
 } from '../../../_lib/knowledge_repository.mjs';
+import { list_spanish_conjugation_cards } from '../../../_lib/spanish_conjugation_repository.mjs';
 
 export async function onRequestGet(context) {
   if (!has_db(context.env)) return error_response('Knowledge storage is not configured.', 503);
@@ -28,9 +29,15 @@ export async function onRequestGet(context) {
       subject,
       direction,
     );
+    const conjugations = await list_spanish_conjugation_cards(
+      context.env.DB, user_id, subject, direction, category, now,
+    );
+    for (const category_key of Object.keys(category_counts)) {
+      category_counts[category_key] += conjugations.category_counts[category_key];
+    }
     return json_response({
       success: true,
-      data: { subject, category, direction, cards, category_counts },
+      data: { subject, category, direction, cards: [...cards, ...conjugations.cards], category_counts },
       error: null,
     });
   } catch (error) {
