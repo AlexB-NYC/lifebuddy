@@ -600,3 +600,187 @@ test('Knowledge CSS provides responsive grids, a physical flip, polish, and redu
   assert.match(css, /\.knowledge-choice:active\s*\{[^}]*scale\(/s);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.knowledge-flash-card__inner/);
 });
+
+test('canonical ordering groups generated cards with their infinitive and preserves the selected generated card', () => {
+  const cards = [
+    { id: 'conjugation:10:present:yo', kind: 'conjugation', parent_card_id: 10 },
+    { id: 10 },
+    { id: 'conjugation:2:present:yo', kind: 'conjugation', parent_card_id: 2 },
+    { id: 2 },
+    { id: 'conjugation:2:future:yo', kind: 'conjugation', parent_card_id: 2 },
+    { id: 1 },
+  ];
+  const expected_ids = [
+    1, 2, 'conjugation:2:future:yo', 'conjugation:2:present:yo',
+    10, 'conjugation:10:present:yo',
+  ];
+  const store = deck_store({ cards: [...cards], card_index: 2 });
+  set_language_flash_card_randomization(store, false);
+  assert.deepEqual(store.cards.map((card) => card.id), expected_ids);
+  assert.equal(store.cards[store.card_index].id, 'conjugation:2:present:yo');
+
+  store.cards = [...cards].reverse();
+  set_language_flash_card_randomization(store, false);
+  assert.deepEqual(store.cards.map((card) => card.id), expected_ids);
+});
+
+test('generated cards swap question and answer in inverse mode and snooze their unchanged compound ID', async () => {
+  const original_fetch = globalThis.fetch;
+  const requests = [];
+  const card = {
+    id: 'conjugation:12:present:yo', kind: 'conjugation', parent_card_id: 12,
+    front: 'yo tengo', back: 'I have (present)', last_snooze_option: null,
+  };
+  globalThis.fetch = async (path, options) => {
+    requests.push({ path, options });
+    return {
+      ok: true,
+      json: async () => ({ success: true, data: {
+        card: { ...card, conjugations_unlocked: true },
+        applied_snooze: { option: '1_day', label: '1 day' },
+      } }),
+    };
+  };
+
+  try {
+    for (const inverse_mode of [false, true]) {
+      const store = deck_store({ subject: 'spanish', cards: [card], inverse_mode });
+      const html = render_language_flash_card_deck(store, KNOWLEDGE_LANGUAGES[0]);
+      const question_html = html.split('aria-label="Flash card answer"')[0];
+      const answer_html = html.split('aria-label="Flash card answer"')[1];
+      assert.ok(question_html.includes(inverse_mode ? card.back : card.front));
+      assert.ok(answer_html.includes(inverse_mode ? card.front : card.back));
+      assert.equal(store.cards[0].id, card.id);
+
+      await snooze_current_language_flash_card(store);
+      const request = requests.at(-1);
+      assert.equal(request.path, '/api/knowledge/flash-cards/conjugation%3A12%3Apresent%3Ayo/snooze');
+      assert.deepEqual(JSON.parse(request.options.body), inverse_mode
+        ? { option: 'next', direction: 'inverse' }
+        : { option: 'next' });
+      assert.equal(store.cards.length, 0);
+      assert.equal(store.category_counts.learning, 0);
+      assert.equal(store.category_counts.familiar, 1);
+    }
+    assert.equal(requests.length, 2);
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
+});
+
+test('memorizing an infinitive refreshes and renders newly unlocked cards and counts in the selected direction', async () => {
+  const original_fetch = globalThis.fetch;
+  const original_document = globalThis.document;
+  const requests = [];
+  const listeners = {};
+  const content = {
+    innerHTML: '',
+    addEventListener: (name, listener) => { listeners[name] = listener; },
+  };
+  const status = { textContent: '', classList: { toggle() {} } };
+  const children = [
+    { id: 'conjugation:12:present:yo', kind: 'conjugation', parent_card_id: 12, front: 'yo tengo', back: 'I have (present)' },
+    { id: 'conjugation:12:future:yo', kind: 'conjugation', parent_card_id: 12, front: 'yo tendré', back: 'I will have (future)' },
+  ];
+  globalThis.document = {
+    getElementById: (id) => id === 'knowledge-content' ? content : status,
+    querySelector: () => null,
+    addEventListener() {},
+  };
+  globalThis.fetch = async (path, options) => {
+    requests.push({ path, options });
+    const data = options?.method === 'POST' ? {
+      card: { id: 12, conjugations_unlocked: true },
+      applied_snooze: { option: '1_month', label: '1 month' },
+    } : {
+      subject: 'spanish', cards: children, category_counts: { learning: 2, memorized: 1 },
+    };
+    return { ok: true, json: async () => ({ success: true, data }) };
+  };
+
+  try {
+    for (const inverse_mode of [false, true]) {
+      const store = deck_store({
+        subject: 'spanish', inverse_mode, randomize_cards: false,
+        category_counts: { learned: 1 },
+        cards: [{ id: 12, front: 'tener', back: 'to have', last_snooze_option: '1_week', conjugations_unlocked: false }],
+      });
+      wire_knowledge_controls(store);
+      await listeners.click({ target: { closest: () => ({
+        dataset: { knowledgeAction: 'snooze-card', snoozeOption: 'next' },
+      }) } });
+
+      assert.equal(requests.at(-2).path, '/api/knowledge/flash-cards/12/snooze');
+      assert.equal(requests.at(-1).path, '/api/knowledge/flash-cards?subject=spanish' + (inverse_mode ? '&direction=inverse' : ''));
+      assert.deepEqual(store.cards.map((card) => card.id), [children[1].id, children[0].id]);
+      assert.equal(store.category_counts.learning, 2);
+      assert.equal(store.category_counts.memorized, 1);
+      assert.equal(store.category_counts.learned, 0);
+      assert.equal(store.is_loading, false);
+      assert.equal(store.is_snoozing, false);
+      assert.match(content.innerHTML, /yo tendré/);
+      assert.match(content.innerHTML, /I will have \(future\)/);
+      assert.match(content.innerHTML, /<span>Learning<\/span>\s*<strong>2<\/strong>/);
+      assert.equal(status.textContent, 'Card snoozed for 1 month.');
+    }
+    assert.equal(requests.length, 4);
+  } finally {
+    globalThis.fetch = original_fetch;
+    globalThis.document = original_document;
+  }
+});
+
+test('switching direction during an unlock refresh prevents it from changing the new deck or finishing a new snooze', async () => {
+  const original_fetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = (path, options) => new Promise((resolve) => requests.push({ path, options, resolve }));
+  let notify_reload;
+  const reload_started = new Promise((resolve) => { notify_reload = resolve; });
+
+  try {
+    const store = deck_store({
+      subject: 'spanish', category_counts: { learned: 1 },
+      cards: [{ id: 12, front: 'tener', back: 'to have', last_snooze_option: '1_week', conjugations_unlocked: false }],
+    });
+    const normal_snooze = snooze_current_language_flash_card(store, 'next', notify_reload);
+    requests[0].resolve({ ok: true, json: async () => ({ success: true, data: {
+      card: { id: 12, conjugations_unlocked: true },
+      applied_snooze: { option: '1_month', label: '1 month' },
+    } }) });
+    await reload_started;
+    assert.equal(requests.length, 2);
+
+    store.inverse_mode = true;
+    const inverse_load = load_language_flash_cards(store, 'spanish');
+    requests[2].resolve({ ok: true, json: async () => ({ success: true, data: {
+      cards: [{ id: 12, front: 'tener', back: 'to have', conjugations_unlocked: false }],
+      category_counts: { learning: 1 },
+    } }) });
+    await inverse_load;
+    const inverse_snooze = snooze_current_language_flash_card(store);
+    assert.equal(store.is_snoozing, true);
+
+    requests[1].resolve({ ok: true, json: async () => ({ success: true, data: {
+      cards: [{ id: 'conjugation:12:present:yo', kind: 'conjugation', parent_card_id: 12, front: 'yo tengo', back: 'I have' }],
+      category_counts: { learning: 1, memorized: 1 },
+    } }) });
+    await normal_snooze;
+    assert.equal(store.inverse_mode, true);
+    assert.equal(store.is_snoozing, true);
+    assert.deepEqual(store.cards.map((card) => card.id), [12]);
+    assert.equal(store.category_counts.learning, 1);
+    assert.equal(store.category_counts.memorized, 0);
+    assert.equal(store.notice, '');
+
+    requests[3].resolve({ ok: true, json: async () => ({ success: true, data: {
+      card: { id: 12, conjugations_unlocked: false },
+      applied_snooze: { option: '1_day', label: '1 day' },
+    } }) });
+    await inverse_snooze;
+    assert.equal(store.is_snoozing, false);
+    assert.equal(store.category_counts.familiar, 1);
+    assert.equal(store.notice, 'Card snoozed for 1 day.');
+  } finally {
+    globalThis.fetch = original_fetch;
+  }
+});
