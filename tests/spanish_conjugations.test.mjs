@@ -62,24 +62,25 @@ test('supplied irregular forms replace only their matching tense and person', ()
   assert.equal(conjugate_spanish_verb('tener', 'present', 'yo', overrides), 'tengo');
   assert.equal(conjugate_spanish_verb('tener', 'present', 'nosotros', overrides), 'tenemos');
   assert.equal(conjugate_spanish_verb('tener', 'future', 'yo', overrides), 'tendré');
-  assert.match(card('tener', 'imperative_affirmative', 'tu', overrides).front, /^tú ten\nImperativo afirmativo\n/);
-  assert.match(card('tener', 'imperative_negative', 'tu', overrides).front, /^tú no tengas\nImperativo negativo\n/);
+  assert.equal(card('tener', 'imperative_affirmative', 'tu', overrides).front, 'ten');
+  assert.equal(card('tener', 'imperative_negative', 'tu', overrides).front, 'no tengas');
   assert.equal(conjugate_spanish_verb('tener', 'imperative_negative', 'yo', { imperative_negative: { yo: 'tenga' } }), null);
 });
 
-test('both sides retain tense and subject distinctions for normal or inverse practice', () => {
+test('only the English side retains tense and subject distinctions', () => {
   const preterite = card('hablar', 'preterite', 'nosotros');
   const imperfect = card('hablar', 'imperfect', 'nosotros');
-  assert.match(preterite.front, /^nosotros hablamos\nPretérito indefinido\n/);
-  assert.equal(preterite.back, 'We spoke\nPreterite · completed past\nInfinitive: hablar');
-  assert.equal(imperfect.back, 'We used to speak\nImperfect · habitual or ongoing past\nInfinitive: hablar');
-  assert.match(card('hablar', 'present', 'tu').back, /^You speak \(informal singular\)\nPresent\n/);
-  assert.match(card('hablar', 'present', 'usted').back, /^You speak \(formal singular\)\nPresent\n/);
-  assert.match(card('hablar', 'present', 'ustedes').back, /^You speak \(plural\)\nPresent\n/);
-  assert.match(card('hablar', 'future', 'yo').back, /^I will speak\nSimple future\n/);
-  assert.match(card('hablar', 'imperative_affirmative', 'nosotros').back, /^Let’s speak\nAffirmative imperative\n/);
-  assert.match(card('hablar', 'imperative_negative', 'nosotros').back, /^Let’s not speak\nNegative imperative\n/);
-  assert.match(card('hablar', 'imperative_negative', 'usted').back, /^Do not speak \(formal singular\)\nNegative imperative\n/);
+  assert.equal(preterite.front, 'hablamos');
+  assert.equal(imperfect.front, 'hablábamos');
+  assert.equal(preterite.back, 'We spoke\nPreterite · completed past');
+  assert.equal(imperfect.back, 'We used to speak\nImperfect · habitual or ongoing past');
+  assert.equal(card('hablar', 'present', 'tu').back, 'You speak (informal singular)\nPresent');
+  assert.equal(card('hablar', 'present', 'usted').back, 'You speak (formal singular)\nPresent');
+  assert.equal(card('hablar', 'present', 'ustedes').back, 'You speak (plural)\nPresent');
+  assert.equal(card('hablar', 'future', 'yo').back, 'I will speak\nSimple future');
+  assert.equal(card('hablar', 'imperative_affirmative', 'nosotros').back, 'Let’s speak\nAffirmative imperative');
+  assert.equal(card('hablar', 'imperative_negative', 'nosotros').back, 'Let’s not speak\nNegative imperative');
+  assert.equal(card('hablar', 'imperative_negative', 'usted').back, 'Do not speak (formal singular)\nNegative imperative');
 });
 
 test('learner English preserves grammatical subjects and lexical meaning', () => {
@@ -88,8 +89,8 @@ test('learner English preserves grammatical subjects and lexical meaning', () =>
   assert.match(card('nacer', 'preterite', 'yo').back, /^I was born\n/);
   assert.match(card('nacer', 'preterite', 'ustedes').back, /^You were born \(plural\)/);
   assert.match(card('nacer', 'imperfect', 'yo').back, /^I was being born\n/);
-  assert.match(card('ser', 'present', 'yo').back, /\nidentity or inherent quality\n/);
-  assert.match(card('estar', 'present', 'yo').back, /\nstate or location\n/);
+  assert.match(card('ser', 'present', 'yo').back, /\nidentity or inherent quality$/);
+  assert.match(card('estar', 'present', 'yo').back, /\nstate or location$/);
   assert.match(card('saber', 'preterite', 'yo').back, /^I found out\n/);
   assert.match(card('conocer', 'preterite', 'yo').back, /^I met\n/);
   assert.match(card('sentar', 'present', 'yo').back, /^I seat someone\n/);
@@ -103,19 +104,26 @@ test('defective and auxiliary verbs avoid nonexistent or archaic study prompts',
   assert.match(card('soler', 'imperfect', 'yo').back, /^I used to do something\nImperfect/);
   assert.equal(generate_spanish_conjugations('haber').length, 20);
   assert.equal(conjugate_spanish_verb('haber', 'imperative_affirmative', 'tu'), null);
-  assert.match(card('haber', 'imperfect', 'yo').back, /^I had\nImperfect.*\nauxiliary; followed by a past participle\n/);
+  assert.match(card('haber', 'imperfect', 'yo').back, /^I had\nImperfect.*\nauxiliary; followed by a past participle$/);
 });
 
-test('parent infinitive cues disambiguate identical forms and English synonyms', () => {
+test('conjugation cards omit parent infinitives and optional Spanish subject pronouns', () => {
+  const bromeamos = card('bromear', 'present', 'nosotros');
+  assert.equal(bromeamos.front, 'bromeamos');
+  assert.equal(bromeamos.back, 'We joke around\nPresent');
   const shared_override = { preterite: { yo: 'fui' } };
   const ser = card('ser', 'preterite', 'yo', shared_override);
   const ir = card('ir', 'preterite', 'yo', shared_override);
-  assert.match(ser.front, /^yo fui\n.*\nInfinitivo: ser$/);
-  assert.match(ir.front, /^yo fui\n.*\nInfinitivo: ir$/);
-  assert.notEqual(ser.front, ir.front);
+  assert.equal(ser.front, 'fui');
+  assert.equal(ir.front, 'fui');
   const acabar = card('acabar', 'present', 'yo');
   const terminar = card('terminar', 'present', 'yo');
-  assert.equal(acabar.back, 'I finish\nPresent\nInfinitive: acabar');
-  assert.equal(terminar.back, 'I finish\nPresent\nInfinitive: terminar');
-  assert.notEqual(acabar.back, terminar.back);
+  assert.equal(acabar.back, 'I finish\nPresent');
+  assert.equal(terminar.back, 'I finish\nPresent');
+  for (const infinitive of ['hablar', 'comer', 'vivir']) {
+    for (const conjugation of generate_spanish_conjugations(infinitive)) {
+      assert.doesNotMatch(conjugation.front, /^(yo|tú|usted|nosotros|ustedes)\b|\n/);
+      assert.doesNotMatch(`${conjugation.front}\n${conjugation.back}`, /Infinitiv[eo]:/);
+    }
+  }
 });
