@@ -231,6 +231,12 @@ export const my_files_api = {
 };
 
 export const knowledge_api = {
+  mathematics: {
+    progress: (subject = 'algebra') => request_json(`/api/knowledge/mathematics?subject=${encodeURIComponent(subject)}`),
+    result: (attempt) => request_json('/api/knowledge/mathematics/result', {
+      method: 'POST', body: JSON.stringify(attempt),
+    }),
+  },
   flash_cards: {
     list: (subject, category = null, direction = 'normal') => {
       const params = new URLSearchParams({ subject });
