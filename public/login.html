@@ -6,6 +6,22 @@
   <title>LifeBuddy Login</title>
   <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/css/app.css">
+  <script type="module">
+    import LifeBuddy from "./js/lifebuddy.js";
+
+    async function init_site(){
+      try{
+        const lifebuddy = new LifeBuddy();
+
+        await lifebuddy.events.waitFor('ready');
+
+        const complete = lifebuddy.events.waitFor('complete');
+        await lifebuddy.initialize?.();
+        await complete;
+        console.log('UI Initialized');
+      }
+    }
+  </script>
 </head>
 <body class="auth-page">
   <main class="auth-shell">
