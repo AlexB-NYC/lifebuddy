@@ -5,6 +5,7 @@ import { has_db } from './_lib/journal_repository.mjs';
 const PUBLIC_PREFIXES = [
   '/api/telegram/webhook',
   '/css/',
+  '/js/webslinger/src',
 ];
 
 const PUBLIC_PATHS = new Set([
@@ -16,6 +17,7 @@ const PUBLIC_PATHS = new Set([
   '/login.html',
   '/js/api.js',
   '/js/auth.js',
+  '/js/lifebuddy.js',
   '/favicon.ico',
 ]);
 
