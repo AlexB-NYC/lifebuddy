@@ -1,8 +1,13 @@
-import Webslinger from "./webslinger/src/core.js";
+import Webslinger from './webslinger/src/core.js';
+import initialize_auth from './auth.js';
 
 export default class LifeBuddy extends Webslinger {
-    constructor(){
-        super();
+  constructor() {
+    super();
+  }
 
-    }
+  async initialize() {
+    await this.dom_ready();
+    initialize_auth();
+  }
 }
