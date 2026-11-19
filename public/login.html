@@ -19,6 +19,8 @@
         await lifebuddy.initialize?.();
         await complete;
         console.log('UI Initialized');
+      } catch (e){
+        console.log(e);
       }
     }
   </script>
@@ -29,7 +31,7 @@
       <div class="auth-card__intro">
         <p class="brand__eyebrow">LifeBuddy</p>
         <h1 id="auth-title">Sign in to your dashboard</h1>
-        <p>Keep your calendar, tasks, work, and finances tied to your account.</p>
+        <p>Keep your calendarhow tasks, work, and finances tied to your account.</p>
       </div>
 
       <form id="login-form" class="auth-form" novalidate>
