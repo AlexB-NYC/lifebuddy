@@ -8,6 +8,7 @@ export default class LifeBuddy extends Webslinger {
 
   async initialize() {
     await this.dom_ready();
+    await this.insert('auth/login')
     initialize_auth();
   }
 }

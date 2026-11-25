@@ -1,0 +1,32 @@
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-card__intro">
+        <p class="brand__eyebrow">LifeBuddy</p>
+        <h1 id="auth-title">Sign in to your dashboard</h1>
+        <p>Keep your calendarhow tasks, work, and finances tied to your account.</p>
+      </div>
+
+      <form id="login-form" class="auth-form" novalidate>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" required minlength="8" maxlength="256"></label>
+        <button class="btn-primary" type="submit">Log in</button>
+        <button class="btn-subtle auth-switch" type="button" data-auth-mode="signup">Create an account</button>
+      </form>
+
+      <form id="signup-form" class="auth-form" novalidate hidden>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="256"></label>
+        <label>Confirm password <input type="password" name="password_confirm" autocomplete="new-password" required minlength="8" maxlength="256"></label>
+        <button class="btn-primary" type="submit">Create account</button>
+        <button class="btn-subtle auth-switch" type="button" data-auth-mode="login">Back to login</button>
+      </form>
+
+      <section id="telegram-setup-panel" class="auth-telegram" hidden aria-labelledby="telegram-setup-title">
+        <h2 id="telegram-setup-title">Link Telegram</h2>
+        <p>Open <span id="telegram-bot-label">your configured LifeBuddy Telegram bot</span> and send:</p>
+        <code id="telegram-link-command">/link CODE</code>
+        <ul id="telegram-setup-instructions"></ul>
+        <button class="btn-primary" type="button" id="continue-to-app">Continue to app</button>
+      </section>
+
+      <p id="auth-status" class="settings-status" aria-live="polite"></p>
+    </section>

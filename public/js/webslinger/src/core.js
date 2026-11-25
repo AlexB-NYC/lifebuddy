@@ -612,7 +612,7 @@ class Webslinger{
         return content;
     }
 
-    async insert(template, elem, data={},invade=true, prepend=false){
+    async insert(template, elem='main', data={},invade=true, prepend=false){
         if (typeof elem === "string") { elem = this.get(elem); }
         const resultHTML = await this.render(template,data);
         if (invade){
