@@ -12,6 +12,7 @@
     async function init_site(){
       try{
         const lifebuddy = new LifeBuddy();
+        window.lifebuddy = lifebuddy;
         await lifebuddy.events.waitFor('ready');
         const complete = lifebuddy.events.waitFor('complete');
         await lifebuddy.initialize();
