@@ -14,7 +14,7 @@ const logger = create_logger('Core');
 
 class Webslinger{
     constructor(namespace="webslinger"){
-        this.template_dir = '/interface';
+        this.template_dir = 'interface';
         this.evt = new Events(namespace);
         this.dataman = new Dataman();
         const session_check = sessionStorage.getItem('session_token');
