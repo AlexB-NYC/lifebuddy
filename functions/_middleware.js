@@ -6,6 +6,7 @@ const PUBLIC_PREFIXES = [
   '/api/telegram/webhook',
   '/css/',
   '/js/webslinger/src',
+  '/interface/'
 ];
 
 const PUBLIC_PATHS = new Set([
