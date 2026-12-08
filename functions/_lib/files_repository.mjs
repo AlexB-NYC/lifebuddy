@@ -59,7 +59,7 @@ function safe_user_segment(user_id) {
   return String(user_id || 'user').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || 'user';
 }
 
-function storage_key_for({ user_id, file_id, safe_filename }) {
+export function storage_key_for({ user_id, file_id, safe_filename }) {
   return `users/${safe_user_segment(user_id)}/${file_id}/${safe_filename}`;
 }
 

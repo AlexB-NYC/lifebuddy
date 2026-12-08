@@ -1,7 +1,7 @@
 -- LifeBuddy D1 schema reference
 -- Source: remote Cloudflare D1 database: lifebuddy_db
 -- Generated: 2026-07-05
--- Updated through migration 0036_knowledge_flash_card_categories.sql on 2026-08-26.
+-- Includes migration 0042_reader_grants.sql for the reader preview.
 -- Method: Cloudflare D1 REST /query against sqlite_schema
 -- Do not include production data in this file.
 -- Regenerate after migrations that change database structure.
@@ -221,3 +221,16 @@ CREATE TABLE telegram_reminders (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL
 CREATE INDEX idx_telegram_reminders_entity ON telegram_reminders (user_id, entity_type, entity_id);
 CREATE INDEX idx_telegram_reminders_due ON telegram_reminders (enabled, delivery_state, next_retry_at, scheduled_at);
 CREATE UNIQUE INDEX idx_telegram_reminders_unique_active_lead ON telegram_reminders (user_id, entity_type, entity_id, lead_minutes) WHERE delivery_state != 'cancelled';
+CREATE TABLE IF NOT EXISTS reader_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  code_expires_at TEXT NOT NULL,
+  code_hash TEXT UNIQUE,
+  session_hash TEXT UNIQUE,
+  redeemed_at TEXT,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reader_grants_user ON reader_grants (user_id, created_at DESC);

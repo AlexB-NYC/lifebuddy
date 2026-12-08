@@ -1,3 +1,4 @@
+import { handle_reader_request, is_reader_request } from './_lib/reader_router.mjs';
 import { authenticate_request } from './_lib/auth_repository.mjs';
 import { error_response } from './_lib/http.mjs';
 import { has_db } from './_lib/journal_repository.mjs';
@@ -32,6 +33,7 @@ function is_api_path(pathname) {
 export async function onRequest(context) {
   const url = new URL(context.request.url);
   const pathname = url.pathname;
+  if (is_reader_request(context.request, pathname)) return handle_reader_request(context);
   if (is_public_path(pathname)) {
     if (LOGIN_PATHS.has(pathname) && has_db(context.env)) {
       const auth = await authenticate_request(context.env.DB, context.request).catch(() => null);
