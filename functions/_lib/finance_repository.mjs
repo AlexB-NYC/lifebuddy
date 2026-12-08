@@ -486,6 +486,10 @@ export async function ensure_finance_system_accounts(db, user_id = 'default', no
 
 export async function list_finance_accounts(db, user_id, options = {}) {
   await ensure_finance_system_accounts(db, user_id);
+  return read_finance_accounts(db, user_id, options);
+}
+
+async function read_finance_accounts(db, user_id, options = {}) {
   const result = await db.prepare(`
     SELECT ${ACCOUNT_FIELDS}
     FROM finance_accounts
@@ -1149,7 +1153,13 @@ function normalize_entry_with_lines(entry, lines, account_map = new Map()) {
   };
 }
 
-export async function list_journal_entries(db, { user_id, start_date, end_date }) {
+export async function list_journal_entries(db, range) {
+  require_range(range.start_date, range.end_date);
+  await ensure_finance_system_accounts(db, range.user_id);
+  return read_journal_entries(db, range);
+}
+
+async function read_journal_entries(db, { user_id, start_date, end_date }) {
   require_range(start_date, end_date);
   const entry_result = await db.prepare(`
     SELECT ${ENTRY_FIELDS}
@@ -1159,7 +1169,7 @@ export async function list_journal_entries(db, { user_id, start_date, end_date }
   `).bind(user_id, start_date, end_date).all();
   const entries = entry_result.results || [];
   const lines = await list_journal_lines_for_entries(db, entries.map((entry) => entry.id));
-  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  const accounts = new Map((await read_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
   return attach_tags_to_entries(
     db,
     user_id,
@@ -1390,6 +1400,10 @@ export async function get_recurring_template(db, user_id, template_id) {
 
 export async function list_recurring_templates(db, user_id, options = {}) {
   await ensure_finance_system_accounts(db, user_id);
+  return read_recurring_templates(db, user_id, options);
+}
+
+async function read_recurring_templates(db, user_id, options = {}) {
   const result = await db.prepare(`
     SELECT ${TEMPLATE_FIELDS}
     FROM finance_recurring_templates
@@ -1991,12 +2005,18 @@ export async function get_finance_entry_snapshot(db, user_id, entry_key_or_id) {
   return occurrence ? recurring_occurrence_to_entry(template, parsed.occurrence_date, accounts) : null;
 }
 
-export async function list_finance_entries(db, { user_id, start_date, end_date }) {
+export async function list_finance_entries(db, range) {
+  require_range(range.start_date, range.end_date);
+  await ensure_finance_system_accounts(db, range.user_id);
+  return read_finance_entries(db, range);
+}
+
+async function read_finance_entries(db, { user_id, start_date, end_date }) {
   const [entries, templates] = await Promise.all([
-    list_journal_entries(db, { user_id, start_date, end_date }),
-    list_recurring_templates(db, user_id),
+    read_journal_entries(db, { user_id, start_date, end_date }),
+    read_recurring_templates(db, user_id),
   ]);
-  const accounts = new Map((await list_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
+  const accounts = new Map((await read_finance_accounts(db, user_id, { include_archived: true })).map((account) => [account.id, account]));
   const template_ids = templates.map((template) => template.id);
   const skips = await list_recurring_skips(db, template_ids);
   const overrides = await list_recurring_overrides(db, user_id, template_ids, { start_date, end_date });
@@ -2126,21 +2146,22 @@ export async function finance_day_detail(db, {
   as_of_date = null,
   app_timezone = 'America/Los_Angeles',
   now = new Date(),
+  ensure_accounts = true,
 } = {}) {
   require_date(date);
   const resolved_timezone = app_timezone || 'America/Los_Angeles';
   const resolved_as_of_date = as_of_date || to_local_date_string(now, resolved_timezone);
   require_date(resolved_as_of_date, 'as_of_date');
-  await ensure_finance_system_accounts(db, user_id);
+  if (ensure_accounts) await ensure_finance_system_accounts(db, user_id);
 
-  const accounts = visible_bank_accounts(await list_finance_accounts(db, user_id, { include_archived: true }));
+  const accounts = visible_bank_accounts(await read_finance_accounts(db, user_id, { include_archived: true }));
   const account_map = new Map(accounts.map((account) => [account.id, account]));
   const entries_through_day = accounts.length
-    ? await list_finance_entries(db, { user_id, start_date: '0000-01-01', end_date: date })
+    ? await read_finance_entries(db, { user_id, start_date: '0000-01-01', end_date: date })
     : [];
   const actual_end_date = compare_date_strings(date, resolved_as_of_date) <= 0 ? date : resolved_as_of_date;
   const actual_entries = accounts.length
-    ? await list_journal_entries(db, { user_id, start_date: '0000-01-01', end_date: actual_end_date })
+    ? await read_journal_entries(db, { user_id, start_date: '0000-01-01', end_date: actual_end_date })
     : [];
 
   const balances_by_account = new Map(accounts.map((account) => [account.id, normalize_int(account.initial_balance_cents)]));

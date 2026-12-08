@@ -60,7 +60,7 @@ function conjugation_category(card) {
   return SNOOZE_CATEGORIES[card.last_snooze_option] || null;
 }
 
-async function load_conjugation_overrides(db, infinitives) {
+export async function load_conjugation_overrides(db, infinitives) {
   const overrides = new Map();
   const unique_infinitives = [...new Set(infinitives)];
   // Keep every query below D1's bound-variable limit without querying per verb.

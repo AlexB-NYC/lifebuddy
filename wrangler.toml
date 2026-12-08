@@ -15,3 +15,19 @@ database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"
 [[r2_buckets]]
 binding = "FILE_BUCKET"
 bucket_name = "lifebuddy-files"
+
+# This hosted preview uses the existing organizer data and files. Run fixture
+# tests only with Wrangler's local D1 and R2 emulators.
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "lifebuddy_db"
+database_id = "58afa354-7001-46ee-a894-8f1fad3b7265"
+
+[[env.preview.r2_buckets]]
+binding = "FILE_BUCKET"
+bucket_name = "lifebuddy-files"
+
+[env.preview.vars]
+DEFAULT_USER_ID = "default"
+APP_TIMEZONE = "America/Anchorage"
+READER_PREVIEW = "1"
