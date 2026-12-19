@@ -143,6 +143,7 @@ export async function load_settings(store) {
         return [];
       }),
     ]);
+    store.app_timezone = settings.app_timezone;
     store.settings = normalize_user_settings(settings);
     store.time_abstractions = Array.isArray(time_abstractions) ? time_abstractions : [];
   } catch (error) {

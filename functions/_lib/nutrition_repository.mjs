@@ -1,3 +1,6 @@
+import { record_sync_change } from "./sync_repository.mjs";
+import { normalize_hhmm } from "./time_format.mjs";
+
 export const NUTRITION_MEAL_TYPES = new Set(["breakfast", "lunch", "dinner", "snack", "other"]);
 export const NUTRITION_PLAN_STATUSES = new Set(["planned", "eaten", "skipped"]);
 
@@ -29,6 +32,7 @@ const LOG_COLUMNS = `
   user_id,
   food_id,
   entry_date,
+  entry_time,
   meal_type,
   food_name,
   serving_quantity,
@@ -51,6 +55,7 @@ const PLAN_COLUMNS = `
   id,
   user_id,
   plan_date,
+  plan_time,
   meal_type,
   title,
   notes,
@@ -82,6 +87,20 @@ const PLAN_ITEM_COLUMNS = `
 
 function iso_now(now = new Date()) {
   return now instanceof Date ? now.toISOString() : String(now);
+}
+
+function sync_nutrition_change(db, user_id, operation, entry, previous_date) {
+  const date = entry.plan_date || entry.entry_date;
+  return record_sync_change(db, {
+    user_id,
+    entity_type: entry.plan_date ? "nutrition_meal_plan" : "nutrition_log_entry",
+    entity_id: entry.id,
+    operation,
+    scope_json: {
+      modules: ["calendar"],
+      dates: previous_date && previous_date !== date ? [previous_date, date] : [date],
+    },
+  });
 }
 
 function clean_whitespace(value) {
@@ -171,9 +190,8 @@ function validate_plan_status(value) {
 
 function normalize_number(value, label, { nullable = false, positive = false } = {}) {
   if (value === undefined || value === null || value === "") {
-    if (nullable) {
-      return null;
-    }
+    if (nullable) return null;
+    if (positive) throw new Error(`${label} must be greater than zero.`);
     return 0;
   }
   const number = Number(value);
@@ -233,13 +251,13 @@ function normalize_food_snapshot(input = {}, { existing_food = null } = {}) {
     ? required_text(input.food_name || existing_food.name, "Food name", 160)
     : required_text(input.food_name || input.name, "Food name", 160);
   const serving_unit = optional_text(
-    has_value(input, "serving_unit") ? input.serving_unit : existing_food?.serving_unit,
+    input.serving_unit === undefined ? existing_food?.serving_unit : input.serving_unit,
     "Serving unit",
     40,
   );
   const from_food = Boolean(existing_food);
   const macro_value = (key, label, { nullable = false } = {}) => {
-    if (has_value(input, key)) {
+    if (has_value(input, key) || (nullable && input[key] === null)) {
       return normalize_macro_value(input[key], label, { nullable });
     }
     if (from_food) {
@@ -267,6 +285,7 @@ export function normalize_log_entry_payload(input = {}, { existing_food = null }
   return {
     ...normalize_food_snapshot(input, { existing_food }),
     entry_date: validate_nutrition_date(input.entry_date, "Entry date"),
+    entry_time: normalize_hhmm(input.entry_time) ?? null,
     meal_type: validate_meal_type(input.meal_type),
     source: optional_text(input.source, "Source", 40) || "web",
     raw_input: optional_text(input.raw_input, "Raw input", 1000),
@@ -281,12 +300,19 @@ function normalize_plan_item_payload(input = {}, { existing_food = null, positio
   };
 }
 
-export function normalize_meal_plan_payload(input = {}) {
+function normalize_meal_fields(input) {
   return {
-    plan_date: validate_nutrition_date(input.plan_date, "Plan date"),
     meal_type: validate_meal_type(input.meal_type),
     title: required_text(input.title, "Meal title", 160),
     notes: optional_text(input.notes, "Notes", 1000),
+  };
+}
+
+export function normalize_meal_plan_payload(input = {}) {
+  return {
+    ...normalize_meal_fields(input),
+    plan_date: validate_nutrition_date(input.plan_date, "Plan date"),
+    plan_time: normalize_hhmm(input.plan_time) ?? null,
     status: validate_plan_status(input.status),
   };
 }
@@ -570,26 +596,21 @@ export async function list_nutrition_log_entries(db, user_id, filters = {}) {
       `SELECT ${LOG_COLUMNS}
        FROM nutrition_log_entries
        WHERE user_id = ?1 AND entry_date >= ?2 AND entry_date <= ?3
-       ORDER BY entry_date ASC, meal_type ASC, created_at ASC, id ASC`,
+       ORDER BY entry_date ASC, entry_time ASC, meal_type ASC, created_at ASC, id ASC`,
     )
     .bind(user_id, start_date, end_date)
     .all();
   return (result.results || []).map(map_log_entry);
 }
 
-export async function create_nutrition_log_entry(db, user_id, input, now = new Date()) {
-  const existing_food = input?.food_id
-    ? await get_nutrition_food(db, user_id, input.food_id, { include_archived: false })
-    : null;
-  const payload = normalize_log_entry_payload(input, { existing_food });
-  const timestamp = iso_now(now);
-  const result = await db
+function insert_log_statement(db, user_id, payload, timestamp) {
+  return db
     .prepare(
       `INSERT INTO nutrition_log_entries (
         user_id, food_id, entry_date, meal_type, food_name, serving_quantity, serving_unit,
         calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, notes, source,
-        raw_input, created_at, updated_at
-      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`,
+        raw_input, created_at, updated_at, entry_time
+      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`,
     )
     .bind(
       user_id,
@@ -611,17 +632,32 @@ export async function create_nutrition_log_entry(db, user_id, input, now = new D
       payload.raw_input,
       timestamp,
       timestamp,
-    )
-    .run();
-  return get_nutrition_log_entry(db, user_id, result.meta.last_row_id);
+      payload.entry_time,
+    );
+}
+
+export async function create_nutrition_log_entry(db, user_id, input, now = new Date()) {
+  const existing_food = input?.food_id
+    ? await get_nutrition_food(db, user_id, input.food_id, { include_archived: false })
+    : null;
+  const payload = normalize_log_entry_payload(input, { existing_food });
+  const timestamp = iso_now(now);
+  const result = await insert_log_statement(db, user_id, payload, timestamp).run();
+  const entry = await get_nutrition_log_entry(db, user_id, result.meta.last_row_id);
+  await sync_nutrition_change(db, user_id, "create", entry);
+  return entry;
 }
 
 export async function update_nutrition_log_entry(db, user_id, entry_id, updates, now = new Date()) {
   const existing = await get_nutrition_log_entry(db, user_id, entry_id);
-  const existing_food = updates?.food_id
-    ? await get_nutrition_food(db, user_id, updates.food_id, { include_archived: false })
-    : null;
-  const payload = normalize_log_entry_payload({ ...existing, ...updates }, { existing_food });
+  const replacing_food = updates.food_id && Number(updates.food_id) !== existing.food_id;
+  const existing_food = replacing_food ? await get_nutrition_food(db, user_id, updates.food_id) : null;
+  // Keep the schedule and use the replacement food's own nutrients.
+  const base = replacing_food
+    ? { entry_date: existing.entry_date, entry_time: existing.entry_time, meal_type: existing.meal_type,
+        notes: existing.notes, source: existing.source, raw_input: existing.raw_input }
+    : existing;
+  const payload = normalize_log_entry_payload({ ...base, ...updates }, { existing_food });
   const timestamp = iso_now(now);
   await db
     .prepare(
@@ -642,7 +678,8 @@ export async function update_nutrition_log_entry(db, user_id, entry_id, updates,
            notes = ?16,
            source = ?17,
            raw_input = ?18,
-           updated_at = ?19
+           updated_at = ?19,
+           entry_time = ?20
        WHERE user_id = ?1 AND id = ?2`,
     )
     .bind(
@@ -665,18 +702,22 @@ export async function update_nutrition_log_entry(db, user_id, entry_id, updates,
       payload.source,
       payload.raw_input,
       timestamp,
+      payload.entry_time,
     )
     .run();
-  return get_nutrition_log_entry(db, user_id, entry_id);
+  const entry = await get_nutrition_log_entry(db, user_id, entry_id);
+  await sync_nutrition_change(db, user_id, "update", entry, existing.entry_date);
+  return entry;
 }
 
 export async function delete_nutrition_log_entry(db, user_id, entry_id) {
-  await get_nutrition_log_entry(db, user_id, entry_id);
+  const entry = await get_nutrition_log_entry(db, user_id, entry_id);
   await db
     .prepare("DELETE FROM nutrition_log_entries WHERE user_id = ?1 AND id = ?2")
     .bind(user_id, Number(entry_id))
     .run();
-  return { id: Number(entry_id), deleted: true };
+  await sync_nutrition_change(db, user_id, "delete", entry);
+  return { id: entry.id, deleted: true };
 }
 
 export function nutrition_totals_for_entries(entries = []) {
@@ -728,7 +769,7 @@ export async function list_nutrition_meal_plans(db, user_id, filters = {}) {
       `SELECT ${PLAN_COLUMNS}
        FROM nutrition_meal_plans
        WHERE user_id = ?1 AND plan_date >= ?2 AND plan_date <= ?3
-       ORDER BY plan_date ASC, meal_type ASC, created_at ASC, id ASC`,
+       ORDER BY plan_date ASC, plan_time ASC, meal_type ASC, created_at ASC, id ASC`,
     )
     .bind(user_id, start_date, end_date)
     .all();
@@ -739,142 +780,90 @@ export async function list_nutrition_meal_plans(db, user_id, filters = {}) {
   return plans;
 }
 
-async function normalize_plan_items(db, user_id, items = [], now = new Date()) {
-  const timestamp = iso_now(now);
+async function normalize_meal_items(db, user_id, items) {
+  if (!Array.isArray(items) || !items.length) throw new Error("Add at least one food to the meal.");
   const normalized = [];
-  for (const [index, item] of items.entries()) {
-    const existing_food = item?.food_id
-      ? await get_nutrition_food(db, user_id, item.food_id, { include_archived: false })
+  for (const [position, item] of items.entries()) {
+    if (!item || typeof item !== "object") throw new Error("Invalid meal item.");
+    // Previously saved meals may reference a food no longer shown in the library.
+    const existing_food = item.food_id
+      ? await get_nutrition_food(db, user_id, item.food_id, { include_archived: true })
       : null;
-    normalized.push({
-      ...normalize_plan_item_payload(item, { existing_food, position: index }),
-      created_at: timestamp,
-      updated_at: timestamp,
-    });
+    normalized.push(normalize_plan_item_payload(item, { existing_food, position }));
   }
   return normalized;
 }
 
-async function insert_plan_items(db, plan_id, items) {
-  const inserted = [];
-  for (const item of items) {
-    const result = await db
-      .prepare(
-        `INSERT INTO nutrition_meal_plan_items (
-          plan_id, food_id, position, food_name, serving_quantity, serving_unit,
-          calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, notes,
-          created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
-      )
-      .bind(
-        Number(plan_id),
-        item.food_id,
-        item.position,
-        item.food_name,
-        item.serving_quantity,
-        item.serving_unit,
-        item.calories,
-        item.protein_g,
-        item.carbs_g,
-        item.fat_g,
-        item.fiber_g,
-        item.sugar_g,
-        item.sodium_mg,
-        item.notes,
-        item.created_at,
-        item.updated_at,
-      )
-      .run();
-    inserted.push(map_plan_item({ ...item, id: result.meta.last_row_id, plan_id: Number(plan_id) }));
-  }
-  return inserted;
+function insert_items_statement(db, plan_id, items, timestamp) {
+  // On creation the previous statement in this D1 batch inserted the plan.
+  // Evaluate its row ID once, before inserting any children.
+  return db.prepare(`
+    INSERT INTO nutrition_meal_plan_items (
+      plan_id, food_id, position, food_name, serving_quantity, serving_unit,
+      calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, notes,
+      created_at, updated_at
+    )
+    SELECT COALESCE(?1, (SELECT last_insert_rowid())),
+      json_extract(value, '$.food_id'), json_extract(value, '$.position'),
+      json_extract(value, '$.food_name'), json_extract(value, '$.serving_quantity'),
+      json_extract(value, '$.serving_unit'), json_extract(value, '$.calories'),
+      json_extract(value, '$.protein_g'), json_extract(value, '$.carbs_g'),
+      json_extract(value, '$.fat_g'), json_extract(value, '$.fiber_g'),
+      json_extract(value, '$.sugar_g'), json_extract(value, '$.sodium_mg'),
+      json_extract(value, '$.notes'), ?3, ?3
+    FROM json_each(?2)
+  `).bind(plan_id, JSON.stringify(items), timestamp);
 }
 
 export async function create_nutrition_meal_plan(db, user_id, input, now = new Date()) {
   const payload = normalize_meal_plan_payload(input);
-  const items = await normalize_plan_items(db, user_id, input.items || [], now);
+  const items = await normalize_meal_items(db, user_id, input.items);
   const timestamp = iso_now(now);
-  const result = await db
-    .prepare(
-      `INSERT INTO nutrition_meal_plans (
-        user_id, plan_date, meal_type, title, notes, status, eaten_at, created_at, updated_at
-      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8)`,
-    )
-    .bind(
-      user_id,
-      payload.plan_date,
-      payload.meal_type,
-      payload.title,
-      payload.notes,
-      payload.status,
-      timestamp,
-      timestamp,
-    )
-    .run();
-  const plan_id = result.meta.last_row_id;
-  await insert_plan_items(db, plan_id, items);
-  return get_nutrition_meal_plan(db, user_id, plan_id);
+  const [result] = await db.batch([
+    db.prepare(`
+      INSERT INTO nutrition_meal_plans (
+        user_id, plan_date, meal_type, title, notes, status, eaten_at, created_at, updated_at, plan_time
+      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9)
+    `).bind(user_id, payload.plan_date, payload.meal_type, payload.title, payload.notes,
+      payload.status, timestamp, timestamp, payload.plan_time),
+    insert_items_statement(db, null, items, timestamp),
+  ]);
+  const plan = await get_nutrition_meal_plan(db, user_id, result.meta.last_row_id);
+  await sync_nutrition_change(db, user_id, "create", plan);
+  return plan;
 }
 
 export async function update_nutrition_meal_plan(db, user_id, plan_id, updates, now = new Date()) {
   const existing = await get_nutrition_meal_plan(db, user_id, plan_id);
   const payload = normalize_meal_plan_payload({ ...existing, ...updates });
   const timestamp = iso_now(now);
-  await db
-    .prepare(
-      `UPDATE nutrition_meal_plans
-       SET plan_date = ?3,
-           meal_type = ?4,
-           title = ?5,
-           notes = ?6,
-           status = ?7,
-           updated_at = ?8
-       WHERE user_id = ?1 AND id = ?2`,
-    )
-    .bind(
-      user_id,
-      Number(plan_id),
-      payload.plan_date,
-      payload.meal_type,
-      payload.title,
-      payload.notes,
-      payload.status,
-      timestamp,
-    )
-    .run();
-  if (Array.isArray(updates.items)) {
-    const items = await normalize_plan_items(db, user_id, updates.items, now);
-    await db
-      .prepare("DELETE FROM nutrition_meal_plan_items WHERE plan_id = ?1")
-      .bind(Number(plan_id))
-      .run();
-    await insert_plan_items(db, plan_id, items);
+  const statements = [db.prepare(`
+    UPDATE nutrition_meal_plans
+    SET plan_date = ?3, meal_type = ?4, title = ?5, notes = ?6, status = ?7, updated_at = ?8, plan_time = ?9
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, existing.id, payload.plan_date, payload.meal_type, payload.title,
+    payload.notes, payload.status, timestamp, payload.plan_time)];
+  if (updates.items !== undefined) {
+    const items = await normalize_meal_items(db, user_id, updates.items);
+    statements.push(
+      db.prepare("DELETE FROM nutrition_meal_plan_items WHERE plan_id = ?1").bind(existing.id),
+      insert_items_statement(db, existing.id, items, timestamp),
+    );
   }
-  return get_nutrition_meal_plan(db, user_id, plan_id);
+  await db.batch(statements);
+  const plan = await get_nutrition_meal_plan(db, user_id, plan_id);
+  await sync_nutrition_change(db, user_id, "update", plan, existing.plan_date);
+  return plan;
 }
 
 export async function delete_nutrition_meal_plan(db, user_id, plan_id) {
-  await get_nutrition_meal_plan(db, user_id, plan_id);
-  await db
-    .prepare("DELETE FROM nutrition_meal_plan_items WHERE plan_id = ?1")
-    .bind(Number(plan_id))
-    .run();
-  await db
-    .prepare("DELETE FROM nutrition_meal_plans WHERE user_id = ?1 AND id = ?2")
-    .bind(user_id, Number(plan_id))
-    .run();
-  return { id: Number(plan_id), deleted: true };
-}
-
-async function run_prepared_batch(db, statements) {
-  if (typeof db.batch === "function") {
-    return db.batch(statements);
-  }
-  const results = [];
-  for (const statement of statements) {
-    results.push(await statement.run());
-  }
-  return results;
+  const plan = await get_nutrition_meal_plan(db, user_id, plan_id);
+  await db.batch([
+    db.prepare("DELETE FROM nutrition_meal_plan_items WHERE plan_id = ?1").bind(plan.id),
+    db.prepare("DELETE FROM nutrition_meal_plans WHERE user_id = ?1 AND id = ?2").bind(user_id, plan.id),
+  ]);
+  await sync_nutrition_change(db, user_id, "delete", plan);
+  return { id: plan.id, deleted: true };
 }
 
 export async function mark_meal_plan_eaten(db, user_id, plan_id, now = new Date()) {
@@ -883,37 +872,14 @@ export async function mark_meal_plan_eaten(db, user_id, plan_id, now = new Date(
     return { plan, created_log_entries: [] };
   }
   const timestamp = iso_now(now);
-  const insert_statements = plan.items.map((item) =>
-    db
-      .prepare(
-        `INSERT INTO nutrition_log_entries (
-          user_id, food_id, entry_date, meal_type, food_name, serving_quantity, serving_unit,
-          calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, notes, source,
-          raw_input, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`,
-      )
-      .bind(
-        user_id,
-        item.food_id,
-        plan.plan_date,
-        plan.meal_type,
-        item.food_name,
-        item.serving_quantity,
-        item.serving_unit,
-        item.calories,
-        item.protein_g,
-        item.carbs_g,
-        item.fat_g,
-        item.fiber_g,
-        item.sugar_g,
-        item.sodium_mg,
-        item.notes,
-        "meal_plan",
-        `meal_plan:${plan.id}`,
-        timestamp,
-        timestamp,
-      ),
-  );
+  const insert_statements = plan.items.map((item) => insert_log_statement(db, user_id, {
+    ...item,
+    entry_date: plan.plan_date,
+    entry_time: plan.plan_time,
+    meal_type: plan.meal_type,
+    source: "meal_plan",
+    raw_input: `meal_plan:${plan.id}`,
+  }, timestamp));
   const update_statement = db
     .prepare(
       `UPDATE nutrition_meal_plans
@@ -921,7 +887,8 @@ export async function mark_meal_plan_eaten(db, user_id, plan_id, now = new Date(
        WHERE user_id = ?1 AND id = ?2`,
     )
     .bind(user_id, Number(plan_id), timestamp);
-  const results = await run_prepared_batch(db, [...insert_statements, update_statement]);
+  const results = await db.batch([...insert_statements, update_statement]);
+  await sync_nutrition_change(db, user_id, "update", plan);
   const created_ids = results
     .slice(0, insert_statements.length)
     .map((result) => result?.meta?.last_row_id)
@@ -934,4 +901,56 @@ export async function mark_meal_plan_eaten(db, user_id, plan_id, now = new Date(
     plan: await get_nutrition_meal_plan(db, user_id, plan_id),
     created_log_entries,
   };
+}
+
+function map_template({ items_json, ...template }) {
+  return { ...template, items: JSON.parse(items_json) };
+}
+
+async function get_nutrition_meal_template(db, user_id, template_id) {
+  const id = Number(template_id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Template ID must be a positive integer.");
+  const row = await db.prepare(`
+    SELECT id, title, meal_type, notes, items_json
+    FROM nutrition_meal_templates WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, id).first();
+  if (!row) throw new Error("Meal template not found.");
+  return map_template(row);
+}
+
+export async function list_nutrition_meal_templates(db, user_id) {
+  const result = await db.prepare(`
+    SELECT id, title, meal_type, notes, items_json
+    FROM nutrition_meal_templates WHERE user_id = ?1 ORDER BY title COLLATE NOCASE, id
+  `).bind(user_id).all();
+  return (result.results || []).map(map_template);
+}
+
+export async function create_nutrition_meal_template(db, user_id, input, now = new Date()) {
+  const { title, meal_type, notes } = normalize_meal_fields(input);
+  const items = await normalize_meal_items(db, user_id, input.items);
+  const result = await db.prepare(`
+    INSERT INTO nutrition_meal_templates (user_id, title, meal_type, notes, items_json, created_at, updated_at)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+  `).bind(user_id, title, meal_type, notes, JSON.stringify(items), iso_now(now)).run();
+  return { id: result.meta.last_row_id, title, meal_type, notes, items };
+}
+
+export async function update_nutrition_meal_template(db, user_id, template_id, updates, now = new Date()) {
+  const existing = await get_nutrition_meal_template(db, user_id, template_id);
+  const { title, meal_type, notes } = normalize_meal_fields({ ...existing, ...updates });
+  const items = updates.items === undefined ? existing.items : await normalize_meal_items(db, user_id, updates.items);
+  await db.prepare(`
+    UPDATE nutrition_meal_templates
+    SET title = ?3, meal_type = ?4, notes = ?5, items_json = ?6, updated_at = ?7
+    WHERE user_id = ?1 AND id = ?2
+  `).bind(user_id, existing.id, title, meal_type, notes, JSON.stringify(items), iso_now(now)).run();
+  return { id: existing.id, title, meal_type, notes, items };
+}
+
+export async function delete_nutrition_meal_template(db, user_id, template_id) {
+  const template = await get_nutrition_meal_template(db, user_id, template_id);
+  await db.prepare("DELETE FROM nutrition_meal_templates WHERE user_id = ?1 AND id = ?2")
+    .bind(user_id, template.id).run();
+  return { id: template.id, deleted: true };
 }

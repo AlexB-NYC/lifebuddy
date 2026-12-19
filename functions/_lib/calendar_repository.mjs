@@ -31,6 +31,7 @@ function normalize_calendar_day(row) {
     journal_notes: [],
     work_shifts: [],
     workouts: [],
+    meals: [],
   };
 }
 
@@ -93,6 +94,7 @@ function ensure_day(map, date, user_id) {
       journal_notes: [],
       work_shifts: [],
       workouts: [],
+      meals: [],
     });
   }
   return map.get(date);
@@ -159,13 +161,33 @@ async function inherited_location_at_range_start(db, { user_id, start_date }) {
   return detail.location_source === 'default' ? null : detail;
 }
 
+// The old "mark eaten" action already created log entries for those plans.
+// Only load the fields the calendar needs, regardless of the number of foods.
+async function list_calendar_meals(db, user_id, start_date, end_date) {
+  const { results } = await db.prepare(`
+    SELECT id, 'plan' AS kind, title, plan_date AS date, plan_time AS start_time, status
+    FROM nutrition_meal_plans
+    WHERE user_id = ?1 AND plan_date BETWEEN ?2 AND ?3 AND status != 'eaten'
+    UNION ALL
+    SELECT id, 'log', food_name, entry_date, entry_time, 'logged'
+    FROM nutrition_log_entries
+    WHERE user_id = ?1 AND entry_date BETWEEN ?2 AND ?3
+  `).bind(user_id, start_date, end_date).all();
+  return results || [];
+}
+
 export async function list_calendar_range(db, { user_id, start_date, end_date, include_notes_on_grid = false } = {}) {
-  const [days, entries, journal_items, work_shifts, workouts, finance_totals] = await Promise.all([
+  const [days, entries, journal_items, work_shifts, workouts, meals, finance_totals] = await Promise.all([
     list_calendar_days(db, { user_id, start_date, end_date }),
     list_calendar_entries(db, { user_id, start_date, end_date }),
     list_journal_entries_for_calendar(db, { user_id, start_date, end_date, include_notes: true }),
     list_work_shift_occurrences(db, { user_id, start_date, end_date, include_archived: true }),
     list_scheduled_workouts_for_calendar(db, { user_id, start_date, end_date }),
+    list_calendar_meals(db, user_id, start_date, end_date).catch((error) => {
+      // A preview can start before migration 0042 reaches the shared database.
+      if (/no such column: (plan_time|entry_time)\b/i.test(error.message)) return [];
+      throw error;
+    }),
     daily_finance_totals(db, { user_id, start_date, end_date }).catch(() => new Map()),
   ]);
 
@@ -181,6 +203,7 @@ export async function list_calendar_range(db, { user_id, start_date, end_date, i
   }
   for (const shift of work_shifts) ensure_day(by_date, shift.date, user_id).work_shifts.push(shift);
   for (const workout of workouts) ensure_day(by_date, workout.scheduled_date, user_id).workouts.push(workout);
+  for (const meal of meals) ensure_day(by_date, meal.date, user_id).meals.push(meal);
   for (const [date, finance] of finance_totals.entries()) ensure_day(by_date, date, user_id).finance = finance;
 
   let current_location = await inherited_location_at_range_start(db, { user_id, start_date });
@@ -225,6 +248,7 @@ export async function get_calendar_day_detail(db, { user_id, date, app_timezone 
     journal_notes: [],
     work_shifts: [],
     workouts: [],
+    meals: [],
   };
   try {
     detail.finance = await finance_day_detail(db, { user_id, date, app_timezone, as_of_date, now });
