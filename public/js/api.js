@@ -177,6 +177,12 @@ export const fitness_api = {
 };
 
 export const nutrition_api = {
+  templates: {
+    list: () => request_json('/api/nutrition/templates'),
+    create: (meal) => request_json('/api/nutrition/templates', { method: 'POST', body: JSON.stringify(meal) }),
+    update: (id, meal) => request_json(`/api/nutrition/templates/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(meal) }),
+    delete: (id) => request_json(`/api/nutrition/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
   foods: {
     list: ({ include_archived = false, q = '' } = {}) => {
       const params = new URLSearchParams();

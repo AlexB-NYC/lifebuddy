@@ -1,7 +1,7 @@
 -- LifeBuddy D1 schema reference
 -- Source: remote Cloudflare D1 database: lifebuddy_db
 -- Generated: 2026-07-05
--- Updated through migration 0036_knowledge_flash_card_categories.sql on 2026-08-26.
+-- Updated through migration 0042_nutrition_calendar.sql.
 -- Method: Cloudflare D1 REST /query against sqlite_schema
 -- Do not include production data in this file.
 -- Regenerate after migrations that change database structure.
@@ -108,9 +108,19 @@ CREATE TABLE knowledge_mathematics_attempts (
   PRIMARY KEY (user_id, subject, attempt_id)
 );
 CREATE TABLE nutrition_foods (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL DEFAULT 'default',   name TEXT NOT NULL,   normalized_name TEXT NOT NULL,   brand TEXT,   normalized_brand TEXT,   serving_amount REAL,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   source TEXT NOT NULL DEFAULT 'web',   archived_at TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL );
-CREATE TABLE nutrition_log_entries (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL,   food_id INTEGER,   entry_date TEXT NOT NULL,   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),   food_name TEXT NOT NULL,   serving_quantity REAL NOT NULL DEFAULT 1,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   source TEXT NOT NULL DEFAULT 'web',   raw_input TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   FOREIGN KEY (food_id) REFERENCES nutrition_foods(id) );
+CREATE TABLE nutrition_log_entries (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL,   food_id INTEGER,   entry_date TEXT NOT NULL,   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),   food_name TEXT NOT NULL,   serving_quantity REAL NOT NULL DEFAULT 1,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   source TEXT NOT NULL DEFAULT 'web',   raw_input TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   entry_time TEXT,   FOREIGN KEY (food_id) REFERENCES nutrition_foods(id) );
 CREATE TABLE nutrition_meal_plan_items (   id INTEGER PRIMARY KEY AUTOINCREMENT,   plan_id INTEGER NOT NULL,   food_id INTEGER,   position INTEGER NOT NULL DEFAULT 0,   food_name TEXT NOT NULL,   serving_quantity REAL NOT NULL DEFAULT 1,   serving_unit TEXT,   calories REAL NOT NULL DEFAULT 0,   protein_g REAL NOT NULL DEFAULT 0,   carbs_g REAL NOT NULL DEFAULT 0,   fat_g REAL NOT NULL DEFAULT 0,   fiber_g REAL,   sugar_g REAL,   sodium_mg REAL,   notes TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   FOREIGN KEY (plan_id) REFERENCES nutrition_meal_plans(id) ON DELETE CASCADE,   FOREIGN KEY (food_id) REFERENCES nutrition_foods(id) );
-CREATE TABLE nutrition_meal_plans (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL,   plan_date TEXT NOT NULL,   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),   title TEXT NOT NULL,   notes TEXT,   status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'eaten', 'skipped')),   eaten_at TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL );
+CREATE TABLE nutrition_meal_plans (   id INTEGER PRIMARY KEY AUTOINCREMENT,   user_id TEXT NOT NULL,   plan_date TEXT NOT NULL,   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),   title TEXT NOT NULL,   notes TEXT,   status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'eaten', 'skipped')),   eaten_at TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   plan_time TEXT );
+CREATE TABLE nutrition_meal_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack', 'other')),
+  notes TEXT,
+  items_json TEXT NOT NULL CHECK (json_array_length(items_json) > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE pending_messages (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   provider TEXT NOT NULL,   external_user_id TEXT NOT NULL,   kind TEXT NOT NULL,   payload TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (provider, external_user_id, kind) );
 CREATE TABLE platform_operation_logs (   id INTEGER PRIMARY KEY AUTOINCREMENT,   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),   request_id TEXT,   level TEXT NOT NULL DEFAULT 'info',   source TEXT NOT NULL,   operation TEXT NOT NULL,   message TEXT NOT NULL,   user_id TEXT,   details_json TEXT );
 CREATE TABLE processed_messages (   id TEXT PRIMARY KEY,   provider TEXT NOT NULL,   external_message_id TEXT NOT NULL,   processed_at TEXT NOT NULL,   UNIQUE (provider, external_message_id) );
@@ -186,6 +196,8 @@ CREATE INDEX idx_nutrition_log_entries_user_date_meal   ON nutrition_log_entries
 CREATE INDEX idx_nutrition_log_entries_user_food   ON nutrition_log_entries(user_id, food_id);
 CREATE INDEX idx_nutrition_meal_plan_items_plan_position   ON nutrition_meal_plan_items(plan_id, position);
 CREATE INDEX idx_nutrition_meal_plans_user_date_meal_status   ON nutrition_meal_plans(user_id, plan_date, meal_type, status);
+CREATE INDEX idx_nutrition_meal_templates_user_title
+  ON nutrition_meal_templates(user_id, title COLLATE NOCASE);
 CREATE INDEX idx_pending_messages_user ON pending_messages (user_id, provider, external_user_id);
 CREATE INDEX idx_platform_operation_logs_created_at   ON platform_operation_logs(created_at);
 CREATE INDEX idx_platform_operation_logs_request_id   ON platform_operation_logs(request_id);

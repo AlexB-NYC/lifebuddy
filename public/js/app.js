@@ -4,6 +4,7 @@ import {
   initialize_calendar_view,
   month_key,
   reload_calendar_data,
+  refresh_calendar_days,
   refresh_calendar_view,
   restore_calendar_scroll_position,
   save_calendar_scroll_position,
@@ -12,6 +13,7 @@ import {
 import { create_files_store, load_my_files_data, refresh_my_files, render_my_files, wire_files_controls } from './files.js';
 import { create_finance_store, load_finance_data, render_finances, wire_finance_controls } from './finances.js';
 import { create_health_store, health_load_error_message, load_health_data, render_health, set_health_settings, wire_health_controls } from './health.js';
+import { refresh_nutrition, render_nutrition, wire_nutrition_controls } from './nutrition.js';
 import { create_knowledge_store, initialize_knowledge, render_knowledge, wire_knowledge_controls } from './knowledge.js';
 import { apply_user_settings, create_settings_store, load_settings, render_settings, wire_settings_controls } from './settings.js';
 import { show_section_loading } from './section_loading.js';
@@ -140,6 +142,9 @@ async function refresh_settings(settings) {
   set_calendar_settings(calendar_store, settings);
   set_work_settings(settings);
   set_health_settings(settings);
+  health_store.nutrition.timezone = settings_store.app_timezone;
+  health_store.nutrition.time_format = settings.time_format;
+  if (health_store.initialized) render_nutrition(health_store.nutrition);
   render_settings(settings_store);
   render_journal(journal_store, refresh);
   if (calendar_store.initialized) refresh_calendar_view(calendar_store);
@@ -536,6 +541,11 @@ async function initialize_app() {
   wire_files_controls(files_store);
   wire_knowledge_controls(knowledge_store);
   wire_health_controls(health_store, refresh_health);
+  const nutrition = health_store.nutrition;
+  calendar_store.on_nutrition = wire_nutrition_controls(nutrition, (dates) => refresh_calendar_days(calendar_store, dates));
+  calendar_store.on_nutrition_move = (dates) => {
+    if (dates.includes(nutrition.selected_date)) refresh_nutrition(nutrition);
+  };
   apply_user_settings(settings_store.settings);
   set_calendar_settings(calendar_store, settings_store.settings);
   render_settings(settings_store);

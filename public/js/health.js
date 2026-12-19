@@ -5,7 +5,6 @@ import {
   create_nutrition_store,
   load_nutrition_data,
   render_nutrition,
-  wire_nutrition_controls,
 } from './nutrition.js';
 
 let health_time_format = 'ampm';
@@ -2276,12 +2275,6 @@ export function wire_health_controls(store, refresh_health) {
     },
   });
   if (!health_view) return;
-
-  wire_nutrition_controls(store.nutrition, async () => {
-    await load_nutrition_data(store.nutrition);
-    store.nutrition.is_loading = false;
-    render_health(store);
-  });
 
   document.getElementById('fitness-delete-workout-modal')?.addEventListener('click', async (event) => {
     const action_button = event.target.closest('[data-fitness-delete-reference-action]');
