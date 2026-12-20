@@ -41,6 +41,19 @@ test('calendar schedules contribute their full height to the row', async () => {
   assert.match(css_block(css, '.calendar-line'), /overflow-wrap:\s*anywhere/);
 });
 
+test('calendar work labels use at most two lines aligned with the shift times', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const label = css_block(css, '.calendar-line--work .calendar-line__label');
+  const times = css_block(css, '.calendar-line--work .calendar-line__times');
+
+  assert.match(label, /-webkit-line-clamp:\s*2\b/);
+  assert.match(label, /overflow:\s*hidden/);
+  assert.match(label, /align-self:\s*start/);
+  assert.match(times, /align-self:\s*start/);
+  assert.match(times, /line-height:\s*inherit/);
+  assert.match(times, /gap:\s*0\b/);
+});
+
 test('desktop calendar width and balance label stay readable', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
   const balance_block = css_block(css, '.day-card-finance-balance');
