@@ -1,7 +1,7 @@
 -- LifeBuddy D1 schema reference
 -- Source: remote Cloudflare D1 database: lifebuddy_db
 -- Generated: 2026-07-05
--- Updated through migration 0042_nutrition_calendar.sql.
+-- Updated through migration 0043_weight_entries.sql.
 -- Method: Cloudflare D1 REST /query against sqlite_schema
 -- Do not include production data in this file.
 -- Regenerate after migrations that change database structure.
@@ -133,6 +133,13 @@ CREATE TABLE user_files (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL,   stor
 CREATE TABLE user_identities (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL,   provider TEXT NOT NULL,   external_user_id TEXT NOT NULL,   display_name TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (provider, external_user_id) );
 CREATE TABLE user_settings (   user_id TEXT NOT NULL DEFAULT 'default',   setting_key TEXT NOT NULL,   setting_value TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   PRIMARY KEY (user_id, setting_key) );
 CREATE TABLE users (   id TEXT PRIMARY KEY,   email TEXT NOT NULL,   email_normalized TEXT NOT NULL UNIQUE,   password_hash TEXT NOT NULL,   password_algorithm TEXT NOT NULL,   password_params_json TEXT NOT NULL,   password_updated_at TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   last_login_at TEXT );
+CREATE TABLE weight_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  entry_date TEXT NOT NULL,
+  weight_kg REAL NOT NULL CHECK (weight_kg > 0),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE work_employers (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   name TEXT NOT NULL,   location TEXT,   notes TEXT,   is_archived INTEGER NOT NULL DEFAULT 0,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL , job_title TEXT);
 CREATE TABLE work_shift_occurrence_overrides (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   shift_template_id TEXT NOT NULL,   occurrence_date TEXT NOT NULL,   effective_date TEXT NOT NULL,   employer_name TEXT NOT NULL,   job_title TEXT,   start_time TEXT NOT NULL,   end_time TEXT NOT NULL,   notes TEXT,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (user_id, shift_template_id, occurrence_date),   FOREIGN KEY (shift_template_id) REFERENCES work_shift_templates(id) );
 CREATE TABLE work_shift_skips (   id TEXT PRIMARY KEY,   user_id TEXT NOT NULL DEFAULT 'default',   shift_template_id TEXT NOT NULL,   occurrence_date TEXT NOT NULL,   created_at TEXT NOT NULL,   updated_at TEXT NOT NULL,   UNIQUE (user_id, shift_template_id, occurrence_date) );
@@ -223,6 +230,7 @@ CREATE INDEX idx_user_files_user_status_created ON user_files (user_id, status, 
 CREATE INDEX idx_user_identities_user ON user_identities (user_id);
 CREATE INDEX idx_user_settings_user_id ON user_settings (user_id);
 CREATE INDEX idx_users_email_normalized ON users (email_normalized);
+CREATE INDEX idx_weight_entries_user_date ON weight_entries (user_id, entry_date);
 CREATE INDEX idx_work_employers_user   ON work_employers (user_id, is_archived, name);
 CREATE INDEX idx_work_shift_occurrence_overrides_effective_date   ON work_shift_occurrence_overrides (user_id, effective_date, start_time);
 CREATE INDEX idx_work_shift_occurrence_overrides_template   ON work_shift_occurrence_overrides (user_id, shift_template_id, occurrence_date);

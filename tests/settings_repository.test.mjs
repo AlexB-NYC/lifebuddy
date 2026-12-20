@@ -17,6 +17,7 @@ test('load_user_settings returns defaults when no rows exist', async () => {
   assert.deepEqual(settings, {
     appearance: DEFAULT_USER_SETTINGS.appearance,
     time_format: DEFAULT_USER_SETTINGS.time_format,
+    weight_unit: 'lbs',
     calendar: {
       normal_day_color: DEFAULT_USER_SETTINGS.calendar.normal_day_color,
       work_shift_color: DEFAULT_USER_SETTINGS.calendar.work_shift_color,
@@ -39,6 +40,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
   const db = new FakeD1();
   const settings = await save_user_settings(db, 'default', {
     appearance: 'light',
+    weight_unit: 'kg',
     calendar: {
       normal_day_color: '#ffffff',
       work_shift_color: '#14532d',
@@ -51,6 +53,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
   }, new Date('2026-06-10T12:00:00Z'));
 
   assert.equal(settings.appearance, 'light');
+  assert.equal(settings.weight_unit, 'kg');
   assert.equal(settings.calendar.normal_day_color, '#FFFFFF');
   assert.equal(settings.calendar.work_shift_color, '#14532D');
   assert.equal(settings.calendar.display_location, true);
@@ -63,6 +66,7 @@ test('save_user_settings validates and persists calendar colors', async () => {
 
 test('normalize_user_settings rejects invalid appearance, colors, and locations', () => {
   assert.throws(() => normalize_user_settings({ appearance: 'sepia' }), /Appearance/);
+  assert.throws(() => normalize_user_settings({ weight_unit: 'oz' }), /Weight unit/);
   assert.throws(() => normalize_user_settings({ calendar: { normal_day_color: 'red' } }), /Normal day color/);
   assert.throws(() => normalize_user_settings({ calendar: { display_location: 'yes' } }), /Display location/);
   assert.throws(() => normalize_user_settings({ calendar: { location_colors: [{ location: '', color: '#FFFFFF' }] } }), /Location name/);

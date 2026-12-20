@@ -176,6 +176,12 @@ export const fitness_api = {
   delete_scheduled_workout,
 };
 
+export const weight_api = {
+  list: () => request_json('/api/weight'),
+  create: (entry) => request_json('/api/weight', { method: 'POST', body: JSON.stringify(entry) }),
+  delete: (id) => request_json(`/api/weight/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
 export const nutrition_api = {
   templates: {
     list: () => request_json('/api/nutrition/templates'),

@@ -1,11 +1,4 @@
-export function nutrition_now(timezone, now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now);
-  const { year, month, day, hour, minute } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return { date: `${year}-${month}-${day}`, time: `${hour}:${minute}` };
-}
+export { local_date_time as nutrition_now } from './date_utils.js';
 
 export function format_nutrition_number(value, digits = 1) {
   return String(Number(Number(value || 0).toFixed(digits)));

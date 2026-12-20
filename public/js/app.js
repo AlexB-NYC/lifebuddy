@@ -142,6 +142,7 @@ async function refresh_settings(settings) {
   set_calendar_settings(calendar_store, settings);
   set_work_settings(settings);
   set_health_settings(settings);
+  health_store.weight.configure(settings.weight_unit, settings_store.app_timezone);
   health_store.nutrition.timezone = settings_store.app_timezone;
   health_store.nutrition.time_format = settings.time_format;
   if (health_store.initialized) render_nutrition(health_store.nutrition);
@@ -412,8 +413,9 @@ async function show_view(view_id, { persist = true } = {}) {
   if (resolved_view_id === 'knowledge-view' && !knowledge_store.initialized) {
     initialize_knowledge(knowledge_store);
   }
-  if (resolved_view_id === 'health-view' && !health_store.initialized) {
-    await refresh_health();
+  if (resolved_view_id === 'health-view') {
+    if (!health_store.initialized) await refresh_health();
+    else if (health_store.active_tab === 'weight') await health_store.weight.open();
   }
 }
 

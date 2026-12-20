@@ -14,6 +14,7 @@
   --color-warning: #facc15;
   --calendar-normal-day-bg: #101a2b;
   --calendar-work-day-bg: #14532d;
+  --calendar-meal: #d6d5d2;
   --page-glow-1: rgba(76, 201, 240, 0.15);
   --page-glow-2: rgba(247, 178, 103, 0.12);
 
@@ -47,6 +48,7 @@
   --color-warning: #b45309;
   --calendar-normal-day-bg: #ffffff;
   --calendar-work-day-bg: #dcfce7;
+  --calendar-meal: #24272b;
   --page-glow-1: rgba(5, 118, 168, 0.12);
   --page-glow-2: rgba(244, 114, 22, 0.10);
 

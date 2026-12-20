@@ -1,5 +1,6 @@
 import { fitness_api } from './api.js';
 import { setup_modal } from './modal.js';
+import { wire_weight_tracker } from './weight.js';
 import { format_hhmm_for_user, parse_time_input_to_hhmm } from './date_utils.js';
 import {
   create_nutrition_store,
@@ -1804,7 +1805,7 @@ function render_builder_mode(store) {
 }
 
 function set_active_tab(store, tab) {
-  store.active_tab = tab === 'nutrition' ? 'nutrition' : 'fitness';
+  store.active_tab = ['fitness', 'nutrition', 'weight'].includes(tab) ? tab : 'fitness';
   document.querySelectorAll('[data-health-tab]').forEach((button) => {
     const active = button.dataset.healthTab === store.active_tab;
     button.classList.toggle('is-active', active);
@@ -2250,6 +2251,17 @@ function update_block_from_input(store, event) {
 
 export function wire_health_controls(store, refresh_health) {
   const health_view = document.getElementById('health-view');
+  store.weight = wire_weight_tracker(document.getElementById('health-weight-panel'));
+  const tabs = [...health_view.querySelectorAll('[data-health-tab]')];
+  health_view.addEventListener('keydown', (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
   const workout_form = document.getElementById('fitness-workout-form');
   const schedule_form = document.getElementById('fitness-schedule-form');
   const exercise_form = document.getElementById('fitness-exercise-form');
@@ -2293,6 +2305,7 @@ export function wire_health_controls(store, refresh_health) {
 
     if (tab) {
       set_active_tab(store, tab);
+      if (tab === 'weight') await store.weight.open();
       return;
     }
 
