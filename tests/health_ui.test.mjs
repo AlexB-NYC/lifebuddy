@@ -35,6 +35,20 @@ import {
   workout_from_store,
   workout_preview_html,
 } from '../public/js/health.js';
+import { weight_series } from '../public/js/weight.js';
+
+test('weight points preserve day gaps across daylight saving and convert without changing stored kg', () => {
+  const entries = [
+    { entry_date: '2026-03-07', weight_kg: 81.646626 },
+    { entry_date: '2026-03-08', weight_kg: 81 },
+    { entry_date: '2026-03-11', weight_kg: 80 },
+    { entry_date: '2026-03-11', weight_kg: 80.4 },
+  ];
+  const points = weight_series(entries, 'lbs');
+  assert.deepEqual(points.map(({ day }) => day - points[0].day), [0, 1, 4, 4]);
+  assert.equal(points[0].weight_label, '180 lbs');
+  assert.equal(weight_series(entries, 'kg')[0].value, 81.646626);
+});
 
 test('fitness duration parsing accepts friendly deterministic inputs', () => {
   assert.equal(parse_duration_input('30s'), 30);

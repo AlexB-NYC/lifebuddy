@@ -5,6 +5,7 @@ import { format_hhmm_for_user, normalize_time_format, parse_time_input_to_hhmm }
 export const DEFAULT_USER_SETTINGS = Object.freeze({
   appearance: 'dark',
   time_format: 'ampm',
+  weight_unit: 'lbs',
   calendar: Object.freeze({
     normal_day_color: '#101A2B',
     work_shift_color: '#14532D',
@@ -59,6 +60,7 @@ export function normalize_user_settings(settings = {}) {
   return {
     appearance,
     time_format,
+    weight_unit: settings.weight_unit === 'kg' ? 'kg' : DEFAULT_USER_SETTINGS.weight_unit,
     calendar: {
       normal_day_color: normalize_hex_color(calendar.normal_day_color, DEFAULT_USER_SETTINGS.calendar.normal_day_color),
       work_shift_color: normalize_hex_color(calendar.work_shift_color, DEFAULT_USER_SETTINGS.calendar.work_shift_color),
@@ -182,6 +184,7 @@ function settings_elements() {
     journal_form: document.getElementById('journal-settings-form'),
     appearance: document.getElementById('settings-appearance'),
     time_format: document.getElementById('settings-time-format'),
+    weight_unit: document.getElementById('settings-weight-unit'),
     normal_color: document.getElementById('settings-normal-day-color'),
     work_color: document.getElementById('settings-work-shift-color'),
     display_location: document.getElementById('settings-display-location'),
@@ -246,10 +249,11 @@ function default_snooze_from_form(store) {
 }
 
 function settings_payload_from_form(store) {
-  const { appearance, time_format, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
+  const { appearance, time_format, weight_unit, normal_color, work_color, display_location, display_notes, notes_immutable } = settings_elements();
   return normalize_user_settings({
     appearance: appearance?.value || store.settings.appearance,
     time_format: time_format?.value || store.settings.time_format,
+    weight_unit: weight_unit?.value || store.settings.weight_unit,
     calendar: {
       normal_day_color: normal_color?.value || store.settings.calendar.normal_day_color,
       work_shift_color: work_color?.value || store.settings.calendar.work_shift_color,
@@ -281,6 +285,7 @@ export function render_settings(store) {
   const {
     appearance,
     time_format,
+    weight_unit,
     normal_color,
     work_color,
     display_location,
@@ -294,6 +299,7 @@ export function render_settings(store) {
   } = settings_elements();
   if (appearance) appearance.value = settings.appearance;
   if (time_format) time_format.value = settings.time_format;
+  if (weight_unit) weight_unit.value = settings.weight_unit;
   if (normal_color) normal_color.value = settings.calendar.normal_day_color;
   if (work_color) work_color.value = settings.calendar.work_shift_color;
   if (display_location) display_location.checked = settings.calendar.display_location;
@@ -403,6 +409,7 @@ export function wire_settings_controls(store, on_change = () => {}) {
     journal_form,
     appearance,
     time_format,
+    weight_unit,
     display_location,
     display_notes,
     notes_immutable,
@@ -451,15 +458,18 @@ export function wire_settings_controls(store, on_change = () => {}) {
     });
   }
 
-  time_format?.addEventListener('change', async () => {
+  async function save_format(label) {
     try {
       await save_and_apply_settings(settings_payload_from_form(store));
-      set_status('Time format saved.');
+      set_status(`${label} saved.`);
     } catch (error) {
       set_status(error.message, true);
       render_settings(store);
     }
-  });
+  }
+
+  time_format?.addEventListener('change', () => save_format('Time format'));
+  weight_unit?.addEventListener('change', () => save_format('Weight unit'));
 
   async function save_calendar_settings() {
     const next = calendar_payload_from_form(store);

@@ -180,13 +180,14 @@
         <div class="health-panel__head">
           <div>
             <h3 id="health-panel-title">Health</h3>
-            <p class="health-panel__subtitle">Workouts, meal plans and nutrition.</p>
+            <p class="health-panel__subtitle">Workouts, nutrition and weight.</p>
           </div>
         </div>
 
         <div class="health-tabs" role="tablist" aria-label="Health sections">
           <button class="health-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="health-fitness-panel" id="health-tab-fitness" data-health-tab="fitness">Fitness</button>
           <button class="health-tab" type="button" role="tab" aria-selected="false" aria-controls="health-nutrition-panel" id="health-tab-nutrition" data-health-tab="nutrition" tabindex="-1">Nutrition</button>
+          <button class="health-tab" type="button" role="tab" aria-selected="false" aria-controls="health-weight-panel" id="health-tab-weight" data-health-tab="weight" tabindex="-1">Weight</button>
         </div>
 
         <div class="app-states" id="health-status" aria-live="polite"></div>
@@ -325,6 +326,38 @@
               <div id="nutrition-food-list" class="nutrition-list"></div>
             </section>
           </div>
+        </div>
+
+        <div class="health-tab-panel" id="health-weight-panel" role="tabpanel" aria-labelledby="health-tab-weight" data-health-panel="weight" hidden>
+          <section class="health-card weight-card" aria-label="Weight tracker">
+            <form id="weight-form">
+              <label>Date
+                <input name="entry_date" type="date" required>
+              </label>
+              <label>Weight
+                <input name="weight" type="number" inputmode="decimal" min="0.01" step="0.01" required>
+              </label>
+              <label>Unit
+                <select name="unit">
+                  <option value="lbs">lbs</option>
+                  <option value="kg">kg</option>
+                </select>
+              </label>
+              <button class="button button-primary" type="submit">Log weight</button>
+            </form>
+            <div id="weight-status" class="app-states" role="status"></div>
+            <div id="weight-trend" hidden>
+              <div class="health-card__head">
+                <h4>Weight over time</h4>
+                <span id="weight-latest"></span>
+              </div>
+              <svg id="weight-chart" role="img" aria-label="Weight by date"></svg>
+            </div>
+            <details id="weight-history" hidden>
+              <summary>History</summary>
+              <ul></ul>
+            </details>
+          </section>
         </div>
       </section>
 
@@ -569,6 +602,12 @@
                 <select id="settings-time-format" name="time_format">
                   <option value="ampm">AM/PM</option>
                   <option value="24h">24-hour</option>
+                </select>
+              </label>
+              <label>Weight unit
+                <select id="settings-weight-unit" name="weight_unit">
+                  <option value="lbs">Pounds (lbs)</option>
+                  <option value="kg">Kilograms (kg)</option>
                 </select>
               </label>
               <div class="settings-color-row">

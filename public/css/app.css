@@ -592,7 +592,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-line--note { color: #dbeafe; }
 .calendar-line--work { color: #bbf7d0; }
 .calendar-line--workout { color: #fde68a; }
-.calendar-line--meal, .calendar-detail-list__item--meal { color: #f9a8d4; }
+.calendar-line--meal, .calendar-detail-list__item--meal { color: var(--calendar-meal); }
 .calendar-line--meal:hover { text-decoration: underline; }
 .calendar-line--completed { color: var(--color-muted); text-decoration: line-through; }
 .calendar-line--lodging { color: #fef3c7; }
@@ -602,7 +602,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 :root[data-theme="light"] .calendar-line--note { color: #1e3a8a; }
 :root[data-theme="light"] .calendar-line--work { color: #166534; }
 :root[data-theme="light"] .calendar-line--workout { color: #92400e; }
-:root[data-theme="light"] .calendar-line--meal, :root[data-theme="light"] .calendar-detail-list__item--meal { color: #9d174d; }
+:root[data-theme="light"] .calendar-line--timeline.calendar-line--meal { background: rgba(255, 255, 255, .22); }
 :root[data-theme="light"] .calendar-line--lodging { color: #854d0e; }
 :root[data-theme="light"] .calendar-line--transport { color: #1d4ed8; }
 .calendar-day__finance { position: absolute; z-index: 1; left: .55rem; right: .55rem; bottom: .45rem; display: flex; align-items: center; gap: .35rem; pointer-events: none; }
@@ -707,7 +707,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .work-occurrence input { width: auto; margin: 0 .3rem 0 0; padding: 0; border: 0; background: transparent; accent-color: var(--color-accent); }
 .work-empty { margin: 0; color: var(--color-muted); font-size: .86rem; }
 
-.health-panel { display: grid; gap: var(--space-3); }
+.health-panel { display: grid; gap: var(--space-3); align-self: start; }
 .health-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .health-panel__head h3 { margin: 0; }
 .health-panel__subtitle { margin: .25rem 0 0; color: var(--color-muted); font-size: .9rem; }
@@ -791,6 +791,39 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .fitness-delete-workout-actions span { color: var(--color-muted); font-size: .78rem; font-weight: 700; }
 
 .health-card__subtitle { margin: .2rem 0 0; color: var(--color-muted); font-size: .84rem; }
+.weight-card { min-width: 0; background: var(--color-surface); }
+#weight-form { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); }
+#weight-form label { min-width: 0; }
+#weight-form input, #weight-form select { font: inherit; min-width: 0; height: 2.75rem; }
+#weight-form input[type="number"] { max-width: 8rem; }
+#weight-form select, #settings-weight-unit { appearance: auto; min-height: 2.75rem; padding-block: 0; }
+#weight-form select { min-width: 5rem; background-color: var(--color-surface-2); }
+#weight-form button { min-height: 2.75rem; }
+#weight-status:empty { display: none; }
+#weight-status.is-error { color: var(--color-danger); }
+#weight-trend { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
+#weight-trend .health-card__head { flex-wrap: wrap; }
+#weight-latest { color: var(--color-muted); font-size: .9rem; }
+#weight-latest strong { color: var(--color-text); }
+#weight-chart { display: block; width: 100%; height: clamp(14rem, 32vh, 22rem); margin-top: var(--space-3); }
+#weight-chart line { stroke: var(--color-border); }
+#weight-chart text { fill: var(--color-muted); font-size: .75rem; }
+#weight-chart polyline { stroke: var(--color-accent); fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+#weight-chart circle { fill: var(--color-accent); stroke: var(--color-surface); stroke-width: 1.5; }
+#weight-chart circle:hover { r: 6px; }
+#weight-history summary { cursor: pointer; color: var(--color-accent); font-size: .9rem; }
+#weight-history summary::marker { content: '▸ '; }
+#weight-history[open] summary::marker { content: '▾ '; }
+#weight-history ul { margin: var(--space-2) 0 0; padding: 0; }
+#weight-history li { display: flex; align-items: center; gap: var(--space-2); border-top: 1px solid var(--color-border); padding: .5rem 0; font-variant-numeric: tabular-nums; font-size: .9rem; }
+#weight-history time { flex: 1; color: var(--color-muted); }
+@media (max-width: 640px) {
+  #weight-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  #weight-form label:first-child, #weight-form button { grid-column: 1 / -1; }
+  #weight-form input[type="number"] { max-width: none; }
+  #weight-form input, #weight-form select { font-size: 1rem; }
+}
+
 .nutrition-grid { align-items: start; }
 .nutrition-card { min-width: 0; background: var(--color-surface); }
 .nutrition-card__head, .nutrition-date-controls, .nutrition-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -1242,7 +1275,7 @@ body.is-calendar-view .calendar-panel { border-top-left-radius: 0; border-top-ri
 .calendar-year-dot--work { background: #86efac; }
 .calendar-year-dot--activity { background: #93c5fd; }
 .calendar-year-dot--workout { background: #fde68a; }
-.calendar-year-dot--meal { background: #f9a8d4; }
+.calendar-year-dot--meal { background: var(--calendar-meal); }
 .calendar-year-dot--todo { background: #dbeafe; }
 .calendar-year-dot--finance { background: #c4b5fd; }
 .calendar-year-dot--note { background: #fef3c7; }
