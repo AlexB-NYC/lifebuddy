@@ -10,17 +10,14 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 export const DEFAULT_CALENDAR_LOCATION = 'Home';
-const DAY_TIMELINE_VISIBLE_HEIGHT = 104;
+const DAY_TIMELINE_SCALE_HEIGHT = 104;
 const DAY_TIMELINE_ITEM_HEIGHT = 18;
 const DAY_TIMELINE_RANGE_HEIGHT = 30;
 const DAY_TIMELINE_ITEM_GAP = 4;
-const DAY_TIMELINE_ANCHOR_RATIO = 0.12;
 const DAY_TIMELINE_PREVIEW_START_MINUTE = 6 * 60;
 const DAY_TIMELINE_PREVIEW_END_MINUTE = 18 * 60;
 const DATE_ONLY_TODO_PLACEMENT_TIME = '18:00';
 const MULTI_DAY_EVENT_PLACEMENT_TIME = '08:00';
-const MAX_DAY_CARD_PREVIEW_ITEMS = 24;
-const MAX_DAY_CARD_UNTIMED_ITEMS = 2;
 export const CALENDAR_ZOOM_STOPS = Object.freeze({ week: 0, month: 35, three_month: 65, year: 100 });
 const CALENDAR_SNAP_DISTANCE = 3;
 const CALENDAR_TOP_EXTENSION_THRESHOLD = 0.5;
@@ -314,12 +311,6 @@ function minute_of_day(time) {
 function calendar_time_abstraction_start_time(value) {
   const key = String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
   return CALENDAR_TIME_ABSTRACTION_STARTS[key] || null;
-}
-
-function current_minute_of_day(now = new Date()) {
-  const value = now instanceof Date ? now : new Date(now);
-  if (Number.isNaN(value.getTime())) return 0;
-  return (value.getHours() * 60) + value.getMinutes();
 }
 
 export function calendar_item_time(item = {}) {
@@ -631,9 +622,14 @@ function clamp_number(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+function timeline_minute(value, fallback_time) {
+  if (value == null || !Number.isFinite(Number(value))) return minute_of_day(fallback_time);
+  return clamp_number(Number(value), 0, 1439);
+}
+
 function timeline_item_height(item = {}, options = {}) {
   if (Number.isFinite(Number(item.height))) return Number(item.height);
-  if (Number.isFinite(Number(item.end_minute)) && Number(item.end_minute) > Number(item.start_minute)) {
+  if (Number.isFinite(item.end_minute)) {
     return Number(options.range_height || DAY_TIMELINE_RANGE_HEIGHT);
   }
   return Number(options.item_height || DAY_TIMELINE_ITEM_HEIGHT);
@@ -653,33 +649,9 @@ function timeline_top_for_minute(minute, {
   return Math.round(((safe_minute - safe_start) / (safe_end - safe_start)) * usable_height);
 }
 
-function compact_timeline_whitespace(items, visible_height, item_gap) {
-  let remaining_overflow = items.reduce((max, item) => Math.max(max, item.bottom), 0) - visible_height;
-  if (remaining_overflow <= 0) return items;
-
-  for (let index = 1; index < items.length && remaining_overflow > 0; index += 1) {
-    const previous = items[index - 1];
-    const current = items[index];
-    const extra_gap = Math.max(0, current.top - previous.bottom - item_gap);
-    if (!extra_gap) continue;
-
-    const reduction = Math.min(extra_gap, remaining_overflow);
-    for (let move_index = index; move_index < items.length; move_index += 1) {
-      items[move_index].top -= reduction;
-      items[move_index].bottom -= reduction;
-    }
-    remaining_overflow -= reduction;
-  }
-
-  return items;
-}
-
 export function layoutDayTimelineItems(items = [], options = {}) {
-  const visible_height = Math.max(1, Number(options.visible_height || DAY_TIMELINE_VISIBLE_HEIGHT));
   const item_gap = Math.max(0, Number(options.item_gap ?? DAY_TIMELINE_ITEM_GAP));
-  const time_scale_height = Math.max(1, Number(options.time_scale_height || visible_height));
-  const anchor_ratio = clamp_number(Number(options.anchor_ratio ?? DAY_TIMELINE_ANCHOR_RATIO), 0, 0.5);
-  const current_minute = clamp_number(Number(options.current_minute ?? current_minute_of_day()), 0, 1439);
+  const time_scale_height = Math.max(1, Number(options.time_scale_height || DAY_TIMELINE_SCALE_HEIGHT));
   const preview_start_minute = Number.isFinite(Number(options.preview_start_minute))
     ? clamp_number(Number(options.preview_start_minute), 0, 1438)
     : DAY_TIMELINE_PREVIEW_START_MINUTE;
@@ -694,8 +666,8 @@ export function layoutDayTimelineItems(items = [], options = {}) {
   const normalized = (items || []).map((item, index) => ({
     ...item,
     order: Number.isFinite(Number(item.order)) ? Number(item.order) : index,
-    start_minute: Number.isFinite(Number(item.start_minute)) ? clamp_number(Number(item.start_minute), 0, 1439) : minute_of_day(item.start_time || item.sort_time || item.display_time),
-    end_minute: Number.isFinite(Number(item.end_minute)) ? clamp_number(Number(item.end_minute), 0, 1439) : minute_of_day(item.end_time),
+    start_minute: timeline_minute(item.start_minute, item.start_time || item.sort_time || item.display_time),
+    end_minute: timeline_minute(item.end_minute, item.end_time),
   }));
   const timed = normalized
     .filter((item) => Number.isFinite(item.start_minute))
@@ -709,55 +681,25 @@ export function layoutDayTimelineItems(items = [], options = {}) {
     .filter((item) => !Number.isFinite(item.start_minute))
     .sort((left, right) => left.order - right.order || String(left.title || left.label || '').localeCompare(String(right.title || right.label || '')));
 
-  let cursor = 0;
-  const laid_out_items = timed.map((item) => {
-    const height = timeline_item_height(item, options);
+  // Keep time-of-day spacing where it fits. A full day uses just the gap between rows.
+  for (const item of timed) item.height = timeline_item_height(item, options);
+  let remaining = timed.reduce((sum, item) => sum + item.height + item_gap, 0) - item_gap;
+  let previous_bottom = 0;
+  for (const [index, item] of timed.entries()) {
     const natural_top = timeline_top_for_minute(item.start_minute, {
       track_height: time_scale_height,
       start_minute: preview_start_minute,
       end_minute: preview_end_minute,
       reserved_height: anchor_reserved_height,
     });
-    const top = Math.max(natural_top, cursor);
-    cursor = top + height + item_gap;
-    return {
-      ...item,
-      top,
-      height,
-      bottom: top + height,
-    };
-  });
-  compact_timeline_whitespace(laid_out_items, visible_height, item_gap);
-
-  const content_bottom = laid_out_items.reduce((max, item) => Math.max(max, item.bottom), 0);
-  const virtual_height = Math.max(visible_height, time_scale_height, content_bottom);
-  const content_fits = laid_out_items.every((item) => item.bottom <= visible_height) && virtual_height <= visible_height;
-  const max_offset = Math.max(0, virtual_height - visible_height);
-  const current_y = timeline_top_for_minute(current_minute, {
-    track_height: content_fits ? time_scale_height : virtual_height,
-    start_minute: preview_start_minute,
-    end_minute: preview_end_minute,
-  });
-  const viewport_offset = content_fits
-    ? 0
-    : Math.round(clamp_number(current_y - (visible_height * anchor_ratio), 0, max_offset));
-  const viewport_bottom = viewport_offset + visible_height;
-  const overflow_above = laid_out_items.some((item) => item.top < viewport_offset);
-  const overflow_below = laid_out_items.some((item) => item.bottom > viewport_bottom);
-  const current_marker_y = Math.round(current_y - viewport_offset);
-
-  return {
-    items: laid_out_items,
-    untimed_items: untimed,
-    visible_height,
-    virtual_height,
-    viewport_offset,
-    viewport_bottom,
-    overflow_above,
-    overflow_below,
-    overflow: overflow_above || overflow_below,
-    current_marker_y: current_marker_y >= 0 && current_marker_y <= visible_height ? current_marker_y : null,
-  };
+    const earliest = previous_bottom + (index ? item_gap : 0);
+    item.top = Math.max(earliest, Math.min(natural_top, time_scale_height - remaining));
+    item.gap_before = item.top - previous_bottom;
+    item.bottom = item.top + item.height;
+    previous_bottom = item.bottom;
+    remaining -= item.height + item_gap;
+  }
+  return { items: timed, untimed_items: untimed };
 }
 
 export function is_fitness_tagged_activity(activity = {}) {
@@ -922,6 +864,8 @@ function create_calendar_line(snippet) {
 function create_calendar_timeline_line(snippet) {
   const line = create_calendar_line(snippet);
   line.classList.add('calendar-line--timeline');
+  line.style.marginTop = `${snippet.gap_before}px`;
+  line.style.minHeight = `${snippet.height}px`;
   return line;
 }
 
@@ -1468,62 +1412,49 @@ export function render_calendar_day_cell(cell, store) {
     cell.appendChild(finance);
   }
 
-  const is_week_view = !!(cell.closest('.calendar-container--week') || cell.closest('.calendar-range-section--roomy'));
-  const is_compact_view = !!(cell.closest('.calendar-container--three-month') || cell.closest('.calendar-range-section--compact'));
-  const max_items = is_week_view ? 40 : (is_compact_view ? 4 : MAX_DAY_CARD_PREVIEW_ITEMS);
-  const snippets = calendar_card_snippets(data).map((snippet) => is_compact_view ? { ...snippet, label: compact_calendar_label(snippet.label, 14), text: compact_calendar_label(snippet_text(snippet), 18) } : snippet);
-  const preview_snippets = snippets.slice(0, max_items);
-  const hidden_count = Math.max(0, snippets.length - preview_snippets.length);
-  const untimed_snippets = preview_snippets.filter((snippet) => !Number.isFinite(snippet.start_minute));
-  const timed_snippets = preview_snippets.filter((snippet) => Number.isFinite(snippet.start_minute));
+  const is_compact_view = cell.closest('.calendar-container--three-month') || cell.closest('.calendar-range-section--compact');
+  const snippets = calendar_card_snippets(data);
+  const preview = is_compact_view ? snippets.slice(0, 4) : snippets;
+  const untimed = preview.filter((snippet) => !Number.isFinite(snippet.start_minute));
 
-  if (untimed_snippets.length) {
-    const untimed = document.createElement('div');
-    untimed.className = 'calendar-day__untimed';
-    untimed_snippets.slice(0, is_week_view ? 6 : MAX_DAY_CARD_UNTIMED_ITEMS).forEach((snippet) => {
-      untimed.appendChild(create_calendar_line(snippet));
-    });
-    if (untimed_snippets.length > (is_week_view ? 6 : MAX_DAY_CARD_UNTIMED_ITEMS)) {
-      const more_untimed = document.createElement('span');
-      more_untimed.className = 'calendar-line calendar-line--more';
-      more_untimed.textContent = `+${untimed_snippets.length - (is_week_view ? 6 : MAX_DAY_CARD_UNTIMED_ITEMS)} untimed`;
-      untimed.appendChild(more_untimed);
+  if (untimed.length) {
+    const list = document.createElement('div');
+    list.className = 'calendar-day__untimed';
+    const visible = is_compact_view ? untimed.slice(0, 2) : untimed;
+    for (const snippet of visible) {
+      list.appendChild(create_calendar_line(is_compact_view ? {
+        ...snippet,
+        label: compact_calendar_label(snippet.label, 14),
+        text: compact_calendar_label(snippet_text(snippet)),
+      } : snippet));
     }
-    body.appendChild(untimed);
+    if (visible.length < untimed.length) {
+      const more = document.createElement('span');
+      more.className = 'calendar-line calendar-line--more';
+      more.textContent = `+${untimed.length - visible.length} untimed`;
+      list.appendChild(more);
+    }
+    body.appendChild(list);
   }
 
-  if (timed_snippets.length) {
-    const layout = layoutDayTimelineItems(timed_snippets, {
-      visible_height: DAY_TIMELINE_VISIBLE_HEIGHT,
-      current_minute: current_minute_of_day(),
-    });
+  if (is_compact_view) {
+    if (snippets.length > preview.length) {
+      const more = document.createElement('span');
+      more.className = 'calendar-line calendar-line--more';
+      more.textContent = `+${snippets.length - preview.length} more`;
+      body.appendChild(more);
+    }
+    return;
+  }
+
+  const timed = snippets.filter((snippet) => Number.isFinite(snippet.start_minute));
+  if (timed.length) {
     const timeline = document.createElement('div');
     timeline.className = 'calendar-day__timeline';
-    timeline.classList.toggle('calendar-day__timeline--overflow-above', layout.overflow_above);
-    timeline.classList.toggle('calendar-day__timeline--overflow-below', layout.overflow_below);
-    timeline.style.setProperty('--calendar-day-timeline-height', `${layout.visible_height}px`);
-    timeline.setAttribute('aria-label', 'Timed calendar preview');
-
-    const track = document.createElement('div');
-    track.className = 'calendar-day__timeline-track';
-    track.style.height = `${layout.virtual_height}px`;
-    track.style.transform = `translateY(-${layout.viewport_offset}px)`;
-    layout.items.forEach((snippet) => {
-      const line = create_calendar_timeline_line(snippet);
-      line.style.top = `${snippet.top}px`;
-      line.style.minHeight = `${snippet.height}px`;
-      track.appendChild(line);
-    });
-    timeline.appendChild(track);
-
+    for (const item of layoutDayTimelineItems(timed).items) {
+      timeline.appendChild(create_calendar_timeline_line(item));
+    }
     body.appendChild(timeline);
-  }
-
-  if (hidden_count > 0) {
-    const more = document.createElement('span');
-    more.className = 'calendar-line calendar-line--more';
-    more.textContent = `+${hidden_count} more`;
-    body.appendChild(more);
   }
 }
 
@@ -1753,7 +1684,8 @@ export function preserve_calendar_viewport(container, scroll_container, mutate) 
     const result = mutate();
     if (anchor_node && before_offset !== null) {
       const after_offset = anchor_node.getBoundingClientRect().top - (scroll_container.getBoundingClientRect?.().top || 0);
-      const offset_delta = after_offset - before_offset;
+      // WebKit truncates scrollTop, so round fractional row changes before applying them.
+      const offset_delta = Math.round(after_offset - before_offset);
       if (offset_delta) scroll_container.scrollTop = Number(scroll_container.scrollTop || 0) + offset_delta;
     }
     return result;
