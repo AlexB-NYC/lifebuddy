@@ -48,6 +48,7 @@ import {
   location_source_for_day,
   calendar_day_colors,
   normalize_calendar_time,
+  render_calendar_day_cell,
   render_day_finance,
   restore_calendar_scroll_anchor,
   restore_calendar_scroll_position,
@@ -77,6 +78,7 @@ class FakeElement {
     this.clientHeight = 0;
     this.dataset = {};
     this.rectTop = 0;
+    this.style = { setProperty() {} };
     this.classList = {
       add: (...names) => {
         const next = new Set(this.className.split(/\s+/).filter(Boolean));
@@ -87,6 +89,7 @@ class FakeElement {
         const remove = new Set(names);
         this.className = this.className.split(/\s+/).filter((name) => name && !remove.has(name)).join(' ');
       },
+      toggle: (name, enabled) => enabled ? this.classList.add(name) : this.classList.remove(name),
       contains: (name) => this.className.split(/\s+/).includes(name),
     };
   }
@@ -548,10 +551,14 @@ test('synchronous in-place repaint preserves the same mounted day and offset', (
   };
   try {
     preserve_calendar_viewport(container, scroll_container, () => {
-      day.rectTop += 45;
+      day.rectTop += 44.75;
     });
     assert.equal(container.children[0], day);
     assert.equal(scroll_container.scrollTop, 365);
+    preserve_calendar_viewport(container, scroll_container, () => {
+      day.rectTop -= 44.75;
+    });
+    assert.equal(scroll_container.scrollTop, 320);
   } finally {
     if (original_document === undefined) delete globalThis.document;
     else globalThis.document = original_document;
@@ -1681,8 +1688,7 @@ test('day timeline layout keeps date-only To-Dos below a morning shift without o
     ],
   });
   const layout = layoutDayTimelineItems(snippets, {
-    visible_height: 104,
-    current_minute: 12 * 60,
+    time_scale_height: 104,
   });
 
   assert.deepEqual(layout.items.map((item) => item.label), [
@@ -1697,8 +1703,7 @@ test('day timeline layout keeps date-only To-Dos below a morning shift without o
   assert.ok(second_todo.top >= first_todo.bottom + 4);
   assert.equal(first_todo.start_minute, 18 * 60);
   assert.equal(second_todo.start_minute, 18 * 60);
-  assert.equal(layout.viewport_offset, 0);
-  assert.equal(layout.overflow, false);
+  assert.ok(layout.items.at(-1).bottom <= 104);
 });
 
 test('day timeline layout positions sparse items relative to time of day', () => {
@@ -1706,11 +1711,10 @@ test('day timeline layout positions sparse items relative to time of day', () =>
     { id: 'morning', title: 'Morning task', start_minute: 8 * 60 },
     { id: 'evening', title: 'Evening task', start_minute: 18 * 60 },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
 
-  assert.equal(layout.overflow, false);
+  assert.ok(layout.items.at(-1).bottom <= 100);
   assert.equal(layout.items.length, 2);
   assert.equal(layout.items[0].id, 'morning');
   assert.equal(layout.items[1].id, 'evening');
@@ -1725,13 +1729,10 @@ test('day timeline layout maps 06:00 12:00 and 18:00 to calibrated anchors', () 
     { id: 'midpoint', start_time: '12:00' },
     { id: 'end', start_time: '18:00' },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
 
   const by_id = new Map(layout.items.map((item) => [item.id, item]));
-  assert.equal(layout.overflow, false);
-  assert.equal(layout.viewport_offset, 0);
   assert.equal(by_id.get('start').top, 0);
   assert.ok(by_id.get('midpoint').top >= 34 && by_id.get('midpoint').top <= 36);
   assert.ok(by_id.get('end').top >= 69 && by_id.get('end').top <= 71);
@@ -1741,11 +1742,10 @@ test('day timeline layout places early morning entries near the top of the timel
   const layout = layoutDayTimelineItems([
     { id: 'early', start_time: '06:30' },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
 
-  assert.equal(layout.overflow, false);
+  assert.ok(layout.items.at(-1).bottom <= 100);
   assert.equal(layout.items[0].start_minute, (6 * 60) + 30);
   assert.ok(layout.items[0].top >= 1);
   assert.ok(layout.items[0].top <= 4);
@@ -1756,15 +1756,13 @@ test('day timeline layout clamps out-of-range times to preview anchors', () => {
     { id: 'before', start_time: '05:30' },
     { id: 'after', start_time: '21:30' },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
   const anchors = layoutDayTimelineItems([
     { id: 'start', start_time: '06:00' },
     { id: 'end', start_time: '18:00' },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
 
   assert.equal(layout.items.find((item) => item.id === 'before').top, anchors.items.find((item) => item.id === 'start').top);
@@ -1777,26 +1775,23 @@ test('day timeline layout uses consistent anchors for the same time across spars
   const solo = layoutDayTimelineItems([
     { id: 'solo-shift', start_minute: (13 * 60) + 30, end_minute: (21 * 60) + 30 },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
   const mixed = layoutDayTimelineItems([
     { id: 'morning', start_minute: 8 * 60 },
     { id: 'mixed-shift', start_minute: (13 * 60) + 30, end_minute: (21 * 60) + 30 },
     { id: 'evening', start_minute: 18 * 60 },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
   const single_time_same_anchor = layoutDayTimelineItems([
     { id: 'single-time', start_minute: (13 * 60) + 30 },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
 
-  assert.equal(solo.overflow, false);
-  assert.equal(mixed.overflow, false);
+  assert.ok(solo.items.at(-1).bottom <= 120);
+  assert.ok(mixed.items.at(-1).bottom <= 120);
   assert.equal(solo.items[0].top, mixed.items.find((item) => item.id === 'mixed-shift').top);
   assert.equal(solo.items[0].top, single_time_same_anchor.items[0].top);
 });
@@ -1805,14 +1800,12 @@ test('day timeline layout positions time ranges by start time', () => {
   const range = layoutDayTimelineItems([
     { id: 'range', start_time: '13:30', end_time: '21:30' },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
   const start_only = layoutDayTimelineItems([
     { id: 'start', start_time: '13:30' },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
 
   assert.equal(range.items[0].top, start_only.items[0].top);
@@ -1820,29 +1813,25 @@ test('day timeline layout positions time ranges by start time', () => {
   assert.equal(range.items[0].end_minute, (21 * 60) + 30);
 });
 
-test('day timeline layout compacts whitespace before shifting the viewport', () => {
+test('day timeline layout compacts whitespace to keep late items within the time scale', () => {
   const layout = layoutDayTimelineItems([
     { id: 'morning-shift', start_time: '06:30', end_time: '14:30' },
     { id: 'evening-item', start_time: '17:00' },
     { id: 'night-item', start_time: '21:00' },
   ], {
-    visible_height: 104,
-    current_minute: 12 * 60,
+    time_scale_height: 104,
   });
   const natural_first = layoutDayTimelineItems([
     { id: 'morning-shift', start_time: '06:30', end_time: '14:30' },
   ], {
-    visible_height: 104,
-    current_minute: 12 * 60,
+    time_scale_height: 104,
   }).items[0];
   const by_id = new Map(layout.items.map((item) => [item.id, item]));
 
-  assert.equal(layout.viewport_offset, 0);
-  assert.equal(layout.overflow, false);
   assert.equal(by_id.get('morning-shift').top, natural_first.top);
   assert.ok(by_id.get('morning-shift').top >= 2 && by_id.get('morning-shift').top <= 4);
   assert.ok(by_id.get('evening-item').top < 68);
-  assert.ok(by_id.get('night-item').bottom <= layout.visible_height);
+  assert.ok(by_id.get('night-item').bottom <= 104);
   for (let index = 1; index < layout.items.length; index += 1) {
     assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
   }
@@ -1852,14 +1841,12 @@ test('day timeline layout aligns semantic morning with 08:00', () => {
   const semantic = layoutDayTimelineItems([
     { id: 'label-morning', start_time: 'morning' },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
   const exact = layoutDayTimelineItems([
     { id: 'clock-morning', start_time: '08:00' },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
 
   assert.equal(semantic.items[0].top, exact.items[0].top);
@@ -1872,11 +1859,10 @@ test('day timeline layout places semantic morning above 13:30 items', () => {
     { id: 'morning', start_time: 'morning' },
     { id: 'shift', start_time: '13:30' },
   ], {
-    visible_height: 100,
-    current_minute: 12 * 60,
+    time_scale_height: 100,
   });
 
-  assert.equal(layout.overflow, false);
+  assert.ok(layout.items.at(-1).bottom <= 100);
   assert.ok(layout.items.find((item) => item.id === 'morning').top < layout.items.find((item) => item.id === 'shift').top);
   assert.ok(layout.items.find((item) => item.id === 'shift').top > 35);
 });
@@ -1896,8 +1882,7 @@ test('day timeline layout stacks dense morning items without overlap', () => {
       start_minute: (8 * 60) + (index * 5),
     })),
     {
-      visible_height: 80,
-      current_minute: 8 * 60,
+      time_scale_height: 80,
     },
   );
 
@@ -1905,7 +1890,7 @@ test('day timeline layout stacks dense morning items without overlap', () => {
   for (let index = 1; index < layout.items.length; index += 1) {
     assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
   }
-  assert.equal(layout.overflow_below, true);
+  assert.ok(layout.items.at(-1).bottom > 80);
 });
 
 test('day timeline layout stacks dense afternoon items without overlap', () => {
@@ -1915,8 +1900,7 @@ test('day timeline layout stacks dense afternoon items without overlap', () => {
       start_minute: (14 * 60) + (index * 5),
     })),
     {
-      visible_height: 80,
-      current_minute: 14 * 60,
+      time_scale_height: 80,
     },
   );
 
@@ -1924,26 +1908,24 @@ test('day timeline layout stacks dense afternoon items without overlap', () => {
   for (let index = 1; index < layout.items.length; index += 1) {
     assert.ok(layout.items[index].top >= layout.items[index - 1].bottom + 4);
   }
-  assert.equal(layout.overflow, true);
+  assert.ok(layout.items.at(-1).bottom > 80);
 });
 
 test('day timeline layout stacks close times locally without moving unrelated later items', () => {
   const later_only = layoutDayTimelineItems([
     { id: 'later', start_minute: 18 * 60 },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
   const clustered = layoutDayTimelineItems([
     { id: 'early-1', start_minute: 8 * 60 },
     { id: 'early-2', start_minute: (8 * 60) + 5 },
     { id: 'later', start_minute: 18 * 60 },
   ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+    time_scale_height: 120,
   });
 
-  assert.equal(clustered.overflow, false);
+  assert.ok(clustered.items.at(-1).bottom <= 120);
   assert.ok(clustered.items[1].top >= clustered.items[0].bottom + 4);
   assert.equal(clustered.items.find((item) => item.id === 'later').top, later_only.items[0].top);
 });
@@ -1955,8 +1937,7 @@ test('day timeline layout preserves chronological order for mixed dense and spar
     { id: 'cluster-1', start_minute: 8 * 60, order: 1 },
     { id: 'midday', start_minute: 12 * 60, order: 4 },
   ], {
-    visible_height: 96,
-    current_minute: 12 * 60,
+    time_scale_height: 96,
   });
 
   assert.deepEqual(layout.items.map((item) => item.id), ['cluster-1', 'cluster-2', 'midday', 'late']);
@@ -1965,74 +1946,60 @@ test('day timeline layout preserves chronological order for mixed dense and spar
   }
 });
 
-test('day timeline layout overflows only when stacked content cannot fit', () => {
-  const sparse = layoutDayTimelineItems([
-    { id: 'early-1', start_minute: 8 * 60 },
-    { id: 'early-2', start_minute: (8 * 60) + 5 },
-    { id: 'later', start_minute: 18 * 60 },
-  ], {
-    visible_height: 120,
-    current_minute: 12 * 60,
+test('a full timeline packs all entries in order, including shifts across midnight', () => {
+  const { items } = layoutDayTimelineItems([
+    { id: 'overnight', start_time: '23:00', end_time: '02:00' },
+    { id: 'evening', start_time: '21:30' },
+    { id: 'dinner', start_time: '20:00' },
+    { id: 'morning', start_time: '09:00' },
+    { id: 'afternoon', start_time: '14:00' },
+  ]);
+  assert.deepEqual(items.map((item) => item.id), ['morning', 'afternoon', 'dinner', 'evening', 'overnight']);
+  assert.deepEqual(items.map((item) => item.gap_before), [0, 4, 4, 4, 4]);
+  assert.equal(items.at(-1).height, 30);
+  assert.equal(items.at(-1).bottom, 118);
+});
+
+test('month and week cards render every timed and untimed entry on busy dates', (context) => {
+  const original_document = globalThis.document;
+  globalThis.document = { createElement: (tag) => new FakeElement(tag) };
+  context.after(() => {
+    if (original_document === undefined) delete globalThis.document;
+    else globalThis.document = original_document;
   });
-  const dense = layoutDayTimelineItems(
-    Array.from({ length: 8 }, (_, index) => ({
-      id: `dense-${index}`,
-      start_minute: (8 * 60) + (index * 5),
-    })),
-    {
-      visible_height: 80,
-      current_minute: 12 * 60,
-    },
-  );
-
-  assert.equal(sparse.overflow, false);
-  assert.equal(dense.overflow, true);
-  assert.ok(dense.virtual_height > dense.visible_height);
-});
-
-test('day timeline layout reports overflow above, below, and both directions', () => {
-  const items = Array.from({ length: 8 }, (_, index) => ({
-    id: String(index),
-    start_minute: (8 * 60) + (index * 5),
-  }));
-
-  const top_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 0 });
-  assert.equal(top_view.overflow_above, false);
-  assert.equal(top_view.overflow_below, true);
-
-  const bottom_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 1439 });
-  assert.equal(bottom_view.overflow_above, true);
-  assert.equal(bottom_view.overflow_below, false);
-
-  const middle_view = layoutDayTimelineItems(items, { visible_height: 80, current_minute: 12 * 60 });
-  assert.equal(middle_view.overflow_above, true);
-  assert.equal(middle_view.overflow_below, true);
-});
-
-test('day timeline layout anchors current time near top when overflowed', () => {
-  const layout = layoutDayTimelineItems(
-    Array.from({ length: 8 }, (_, index) => ({
-      id: String(index),
-      start_minute: (8 * 60) + (index * 5),
-    })),
-    {
-      visible_height: 80,
-      current_minute: 12 * 60,
-    },
-  );
-
-  assert.ok(layout.overflow);
-  assert.ok(layout.current_marker_y >= 8);
-  assert.ok(layout.current_marker_y <= 12);
+  const date = '2026-12-20';
+  const day = {
+    date,
+    entries: Array.from({ length: 8 }, (_, i) => ({ kind: 'activity', title: 'All day ' + i })),
+    meals: Array.from({ length: 41 }, (_, i) => ({ id: i + 1, kind: 'plan', title: 'Meal ' + i, start_time: '12:00' })),
+    finance: { debits_cents: 300 },
+  };
+  for (const density of ['standard', 'roomy']) {
+    const cell = new FakeElement('button');
+    cell.dataset.date = date;
+    cell.closest = (selector) => selector === '.calendar-range-section--' + density ? cell : null;
+    for (const part of ['top', 'body']) {
+      const element = new FakeElement();
+      element.className = 'calendar-day__' + part;
+      cell.appendChild(element);
+    }
+    render_calendar_day_cell(cell, { day_data_by_date: new Map([[date, day]]) });
+    const lines = cell.querySelector('.calendar-day__timeline').children;
+    assert.equal(lines.length, 41);
+    assert.equal(lines.at(-1).dataset.calendarDragId, '41');
+    assert.equal(lines.at(-1).style.marginTop, '4px');
+    assert.equal(cell.querySelector('.calendar-day__untimed').children.length, 8);
+    assert.equal(cell.querySelector('.calendar-line--more'), null);
+    assert.ok(cell.querySelector('.calendar-day__finance'));
+  }
 });
 
 test('day timeline layout separates untimed items from timed track', () => {
   const layout = layoutDayTimelineItems([
     { id: 'timed', start_minute: 9 * 60 },
-    { id: 'untimed', title: 'All day note' },
+    { id: 'untimed', title: 'All day note', start_minute: null },
   ], {
-    visible_height: 80,
-    current_minute: 9 * 60,
+    time_scale_height: 80,
   });
 
   assert.deepEqual(layout.items.map((item) => item.id), ['timed']);

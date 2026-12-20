@@ -31,6 +31,16 @@ test('day-detail work shifts expose a compact edit affordance', async () => {
   assert.match(edit_block, /cursor:\s*pointer/);
 });
 
+test('calendar schedules contribute their full height to the row', async () => {
+  const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  const timeline = css_block(css, '.calendar-day__timeline');
+
+  assert.match(timeline, /display:\s*grid/);
+  assert.doesNotMatch(timeline, /\bheight:|overflow:\s*hidden/);
+  assert.doesNotMatch(css_block(css, '.calendar-line--timeline'), /position:\s*absolute/);
+  assert.match(css_block(css, '.calendar-line'), /overflow-wrap:\s*anywhere/);
+});
+
 test('desktop calendar width and balance label stay readable', async () => {
   const css = await readFile(new URL('../public/css/app.css', import.meta.url), 'utf8');
   const balance_block = css_block(css, '.day-card-finance-balance');
